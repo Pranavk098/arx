@@ -1,0 +1,25 @@
+{
+  "name": "@skillforge/hardener",
+  "version": "0.1.0",
+  "description": "Outcome-B deterministic hardener: OP-3 URL vendoring, OP-4 least-privilege/HITL wrappers, client-side scoped SKILLCLASH cluster compiler, activation index generator, anchor-free overlay patches and the mandatory M6 post-hardening audit.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/ir": "0.1.0",
+    "@skillforge/static-gate": "0.1.0"
+  }
+}

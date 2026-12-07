@@ -1,0 +1,27 @@
+{
+  "name": "@skillforge/eval-engine",
+  "version": "0.1.0",
+  "description": "Counterfactual behavioral proof engine: exact paired/pooled statistics, warm-leader concurrency and a content-addressed node:sqlite cache across the three Outcome-B behavioral axes.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/adapters": "0.1.0",
+    "@skillforge/ir": "0.1.0",
+    "@skillforge/sandbox": "0.1.0",
+    "@skillforge/static-gate": "0.1.0"
+  }
+}
