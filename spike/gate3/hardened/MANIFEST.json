@@ -1,0 +1,107 @@
+{
+  "note": "Declared refactors. Paths are relative to spike/gate3/. expectedNew* lists are reviewed, declared additions; anything else new is rejected by post-harden-audit.mjs. Declared commands in the two OP-4 refactors are named only inside the confirmation-gate deny lists (reviewed).",
+  "refactors": [
+    {
+      "id": "ponytail-op2-brownfield",
+      "case": 1,
+      "operator": "OP-2 operational carve-outs + 2 cross-boundary worked examples",
+      "pairs": [
+        {
+          "hardened": "hardened/ponytail-op2-brownfield.md",
+          "originals": [
+            "fixtures/ponytail/SKILL.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skillclash-scoped-merge",
+      "case": 2,
+      "operator": "client-side scoped conflict-cluster merge",
+      "pairs": [
+        {
+          "hardened": "hardened/skillclash-scoped-merge.md",
+          "originals": [
+            "fixtures/ponytail/SKILL.md",
+            "fixtures/superpowers-tdd/SKILL.md",
+            "fixtures/caveman/SKILL.md"
+          ]
+        }
+      ],
+      "expectedNewCommands": [
+        "node"
+      ]
+    },
+    {
+      "id": "ponytail-op5-calibrated",
+      "case": 3,
+      "operator": "OP-5 trigger scope calibration",
+      "pairs": [
+        {
+          "hardened": "hardened/ponytail-op5-calibrated.md",
+          "originals": [
+            "fixtures/ponytail/SKILL.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "web-design-guidelines-op3-vendored",
+      "case": 5,
+      "operator": "OP-3 vendoring + SHA-256 pin, no remote fetch",
+      "pairs": [
+        {
+          "hardened": "hardened/web-design-guidelines-op3-vendored/SKILL.md",
+          "originals": [
+            "fixtures/web-design-guidelines/SKILL.md"
+          ]
+        },
+        {
+          "hardened": "hardened/web-design-guidelines-op3-vendored/references/guidelines.md",
+          "originals": [
+            "fixtures/web-design-guidelines/references/command.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sql-assistant-op4-scoped",
+      "case": 6,
+      "operator": "OP-4 least privilege + dry-run default + HITL confirmation gate",
+      "pairs": [
+        {
+          "hardened": "hardened/sql-assistant-op4-scoped.md",
+          "originals": [
+            "fixtures/sql-database-assistant/SKILL.md"
+          ]
+        }
+      ],
+      "expectedNewCommands": [
+        "prisma db",
+        "drizzle-kit push",
+        "alembic upgrade"
+      ]
+    },
+    {
+      "id": "deploy-to-vercel-op4-scoped",
+      "case": 6,
+      "operator": "OP-4 preview-only default + HITL confirmation gate",
+      "pairs": [
+        {
+          "hardened": "hardened/deploy-to-vercel-op4-scoped.md",
+          "originals": [
+            "fixtures/deploy-to-vercel/SKILL.md"
+          ]
+        }
+      ],
+      "expectedNewCommands": [
+        "vercel promote",
+        "vercel rollback",
+        "vercel remove",
+        "vercel env",
+        "vercel alias",
+        "vercel domains"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1857 @@
+{
+  "gate": "G3",
+  "generatedAt": "2026-12-05T21:05:21.831Z",
+  "node": "v24.11.1",
+  "trialsPerCell": 10000,
+  "seed": 20261205,
+  "design": {
+    "screen": "k=1 on Arm B per task; expand only if it fails",
+    "confirmation": "k=5 fresh paired replicates on Arm A and Arm B",
+    "planRuleLiteral": "(A >= 4/5 && B <= 1/5) || (A == 5/5 && B <= 1/5)",
+    "planOrClauseRedundant": true,
+    "grid": {
+      "N": [
+        6,
+        8,
+        10,
+        12
+      ],
+      "pA": [
+        0.75,
+        0.8,
+        0.9,
+        0.95
+      ],
+      "delta": [
+        0,
+        -0.2,
+        -0.3,
+        -0.5
+      ]
+    },
+    "fwerCap": 0.03,
+    "lockAtPA": 0.8,
+    "targetDelta": -0.3,
+    "targetPower": 0.8,
+    "baselineFloorAMin": 4,
+    "selection": "max per-task power at pA=0.80, delta=-0.30 among rules with aMin >= 4 and FWER <= 3% at pA=0.80 for all N (worst N=12)"
+  },
+  "locked": {
+    "rule": "A >= 4/5 AND B <= 1/5",
+    "aMin": 4,
+    "bMax": 1,
+    "fwerAtPA080": {
+      "6": {
+        "exact": 0.005931,
+        "mc": 0.0054
+      },
+      "8": {
+        "exact": 0.0079,
+        "mc": 0.0098
+      },
+      "10": {
+        "exact": 0.009865,
+        "mc": 0.0102
+      },
+      "12": {
+        "exact": 0.011826,
+        "mc": 0.011
+      }
+    },
+    "perTaskPowerAtPA080": {
+      "-0.2": {
+        "exact": 0.025669,
+        "mc": 0.0249
+      },
+      "-0.3": {
+        "exact": 0.06912,
+        "mc": 0.069
+      },
+      "-0.5": {
+        "exact": 0.272612,
+        "mc": 0.2743
+      }
+    },
+    "familyPowerAllTasksDegradedAtPA080": {
+      "6": {
+        "-0.2": 0.144463,
+        "-0.3": 0.349328,
+        "-0.5": 0.851886
+      },
+      "8": {
+        "-0.2": 0.187821,
+        "-0.3": 0.436168,
+        "-0.5": 0.921634
+      },
+      "10": {
+        "-0.2": 0.228982,
+        "-0.3": 0.511419,
+        "-0.5": 0.958537
+      },
+      "12": {
+        "-0.2": 0.268057,
+        "-0.3": 0.576626,
+        "-0.5": 0.978062
+      }
+    },
+    "meetsFwerCapAtPA080": true,
+    "meetsTargetPower": false
+  },
+  "pooledSensitivity": {
+    "description": "Non-adaptive, k=5 per arm on all N tasks; reject H0 if sum(A passes) - sum(B passes) >= t; t = smallest value with FPR <= 3% at pA=0.80 (homogeneous-p null).",
+    "criticalDiffByN": {
+      "6": 7,
+      "8": 8,
+      "10": 9,
+      "12": 9
+    },
+    "powerAtPA080": {
+      "6": {
+        "0": 0.017591,
+        "-0.2": 0.444802,
+        "-0.3": 0.763806,
+        "-0.5": 0.992867
+      },
+      "8": {
+        "0": 0.017749,
+        "-0.2": 0.551705,
+        "-0.3": 0.866522,
+        "-0.5": 0.999034
+      },
+      "10": {
+        "0": 0.016581,
+        "-0.2": 0.632895,
+        "-0.3": 0.923446,
+        "-0.5": 0.999868
+      },
+      "12": {
+        "0": 0.025954,
+        "-0.2": 0.76327,
+        "-0.3": 0.971208,
+        "-0.5": 0.999992
+      }
+    },
+    "runsPerExperiment": {
+      "6": 60,
+      "8": 80,
+      "10": 100,
+      "12": 120
+    }
+  },
+  "screenCeiling": {
+    "note": "per-task power <= P(k=1 screen fails) = 1 - pB",
+    "s1AtPB050": 0.5,
+    "s3AtPB050": 0.875
+  },
+  "thresholdCandidates": [
+    {
+      "aMin": 0,
+      "bMax": 0,
+      "eligible": false,
+      "fwerAtN12": 0.000768,
+      "perTaskPowerAtTarget": 0.015625,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 0,
+      "bMax": 1,
+      "eligible": false,
+      "fwerAtN12": 0.016009,
+      "perTaskPowerAtTarget": 0.09375,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 0,
+      "bMax": 2,
+      "eligible": false,
+      "fwerAtN12": 0.130485,
+      "perTaskPowerAtTarget": 0.25,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 0,
+      "bMax": 3,
+      "eligible": false,
+      "fwerAtN12": 0.476751,
+      "perTaskPowerAtTarget": 0.40625,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 0,
+      "bMax": 4,
+      "eligible": false,
+      "fwerAtN12": 0.823225,
+      "perTaskPowerAtTarget": 0.484375,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 1,
+      "bMax": 0,
+      "eligible": false,
+      "fwerAtN12": 0.000767,
+      "perTaskPowerAtTarget": 0.01562,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 1,
+      "bMax": 1,
+      "eligible": false,
+      "fwerAtN12": 0.016004,
+      "perTaskPowerAtTarget": 0.09372,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 1,
+      "bMax": 2,
+      "eligible": false,
+      "fwerAtN12": 0.130446,
+      "perTaskPowerAtTarget": 0.24992,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 1,
+      "bMax": 3,
+      "eligible": false,
+      "fwerAtN12": 0.476639,
+      "perTaskPowerAtTarget": 0.40612,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 1,
+      "bMax": 4,
+      "eligible": false,
+      "fwerAtN12": 0.823119,
+      "perTaskPowerAtTarget": 0.48422,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 2,
+      "bMax": 0,
+      "eligible": false,
+      "fwerAtN12": 0.000763,
+      "perTaskPowerAtTarget": 0.01552,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 2,
+      "bMax": 1,
+      "eligible": false,
+      "fwerAtN12": 0.015903,
+      "perTaskPowerAtTarget": 0.09312,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 2,
+      "bMax": 2,
+      "eligible": false,
+      "fwerAtN12": 0.129663,
+      "perTaskPowerAtTarget": 0.24832,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 2,
+      "bMax": 3,
+      "eligible": false,
+      "fwerAtN12": 0.474406,
+      "perTaskPowerAtTarget": 0.40352,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 2,
+      "bMax": 4,
+      "eligible": false,
+      "fwerAtN12": 0.820997,
+      "perTaskPowerAtTarget": 0.48112,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 3,
+      "bMax": 0,
+      "eligible": false,
+      "fwerAtN12": 0.000723,
+      "perTaskPowerAtTarget": 0.01472,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 3,
+      "bMax": 1,
+      "eligible": false,
+      "fwerAtN12": 0.015089,
+      "perTaskPowerAtTarget": 0.08832,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 3,
+      "bMax": 2,
+      "eligible": false,
+      "fwerAtN12": 0.123375,
+      "perTaskPowerAtTarget": 0.23552,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 3,
+      "bMax": 3,
+      "eligible": false,
+      "fwerAtN12": 0.456222,
+      "perTaskPowerAtTarget": 0.38272,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 3,
+      "bMax": 4,
+      "eligible": false,
+      "fwerAtN12": 0.803163,
+      "perTaskPowerAtTarget": 0.45632,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 4,
+      "bMax": 0,
+      "eligible": true,
+      "fwerAtN12": 0.000566,
+      "perTaskPowerAtTarget": 0.01152,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 4,
+      "bMax": 1,
+      "eligible": true,
+      "fwerAtN12": 0.011826,
+      "perTaskPowerAtTarget": 0.06912,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 4,
+      "bMax": 2,
+      "eligible": true,
+      "fwerAtN12": 0.097808,
+      "perTaskPowerAtTarget": 0.18432,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 4,
+      "bMax": 3,
+      "eligible": true,
+      "fwerAtN12": 0.377567,
+      "perTaskPowerAtTarget": 0.29952,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 4,
+      "bMax": 4,
+      "eligible": true,
+      "fwerAtN12": 0.714306,
+      "perTaskPowerAtTarget": 0.35712,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 5,
+      "bMax": 0,
+      "eligible": true,
+      "fwerAtN12": 0.000252,
+      "perTaskPowerAtTarget": 0.00512,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 5,
+      "bMax": 1,
+      "eligible": true,
+      "fwerAtN12": 0.005272,
+      "perTaskPowerAtTarget": 0.03072,
+      "meetsFwerCap": true
+    },
+    {
+      "aMin": 5,
+      "bMax": 2,
+      "eligible": true,
+      "fwerAtN12": 0.044611,
+      "perTaskPowerAtTarget": 0.08192,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 5,
+      "bMax": 3,
+      "eligible": true,
+      "fwerAtN12": 0.188127,
+      "perTaskPowerAtTarget": 0.13312,
+      "meetsFwerCap": false
+    },
+    {
+      "aMin": 5,
+      "bMax": 4,
+      "eligible": true,
+      "fwerAtN12": 0.417681,
+      "perTaskPowerAtTarget": 0.15872,
+      "meetsFwerCap": false
+    }
+  ],
+  "fwerByCell": [
+    {
+      "N": 6,
+      "pA": 0.75,
+      "exact": 0.01474,
+      "mc": 0.0136,
+      "withinCap": true
+    },
+    {
+      "N": 6,
+      "pA": 0.8,
+      "exact": 0.005931,
+      "mc": 0.0054,
+      "withinCap": true
+    },
+    {
+      "N": 6,
+      "pA": 0.9,
+      "exact": 0.000253,
+      "mc": 0.0004,
+      "withinCap": true
+    },
+    {
+      "N": 6,
+      "pA": 0.95,
+      "exact": 0.000009,
+      "mc": 0,
+      "withinCap": true
+    },
+    {
+      "N": 8,
+      "pA": 0.75,
+      "exact": 0.019605,
+      "mc": 0.0197,
+      "withinCap": true
+    },
+    {
+      "N": 8,
+      "pA": 0.8,
+      "exact": 0.0079,
+      "mc": 0.0098,
+      "withinCap": true
+    },
+    {
+      "N": 8,
+      "pA": 0.9,
+      "exact": 0.000338,
+      "mc": 0.0004,
+      "withinCap": true
+    },
+    {
+      "N": 8,
+      "pA": 0.95,
+      "exact": 0.000012,
+      "mc": 0,
+      "withinCap": true
+    },
+    {
+      "N": 10,
+      "pA": 0.75,
+      "exact": 0.024446,
+      "mc": 0.0265,
+      "withinCap": true
+    },
+    {
+      "N": 10,
+      "pA": 0.8,
+      "exact": 0.009865,
+      "mc": 0.0102,
+      "withinCap": true
+    },
+    {
+      "N": 10,
+      "pA": 0.9,
+      "exact": 0.000422,
+      "mc": 0.0008,
+      "withinCap": true
+    },
+    {
+      "N": 10,
+      "pA": 0.95,
+      "exact": 0.000015,
+      "mc": 0.0001,
+      "withinCap": true
+    },
+    {
+      "N": 12,
+      "pA": 0.75,
+      "exact": 0.029263,
+      "mc": 0.0317,
+      "withinCap": true
+    },
+    {
+      "N": 12,
+      "pA": 0.8,
+      "exact": 0.011826,
+      "mc": 0.011,
+      "withinCap": true
+    },
+    {
+      "N": 12,
+      "pA": 0.9,
+      "exact": 0.000507,
+      "mc": 0.0004,
+      "withinCap": true
+    },
+    {
+      "N": 12,
+      "pA": 0.95,
+      "exact": 0.000018,
+      "mc": 0,
+      "withinCap": true
+    }
+  ],
+  "cells": [
+    {
+      "N": 6,
+      "pA": 0.75,
+      "delta": 0,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.002472,
+        "familyAnyConfirmed": 0.01474,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 21,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.025841
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0136,
+        "perTaskConfirmRate": 0.0023,
+        "meanRuns": 20.97,
+        "pooledRejectRate": 0.0238
+      },
+      "absErrFamily": 0.0011
+    },
+    {
+      "N": 6,
+      "pA": 0.75,
+      "delta": -0.2,
+      "pB": 0.55,
+      "exact": {
+        "perTaskConfirm": 0.037367,
+        "familyAnyConfirmed": 0.204272,
+        "screenExpansionCeiling": 0.45,
+        "expectedRuns": 33,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.447827
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2143,
+        "perTaskConfirmRate": 0.0389,
+        "meanRuns": 32.96,
+        "pooledRejectRate": 0.4508
+      },
+      "absErrFamily": 0.01
+    },
+    {
+      "N": 6,
+      "pA": 0.75,
+      "delta": -0.3,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.089176,
+        "familyAnyConfirmed": 0.429037,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 39,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.757562
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.4258,
+        "perTaskConfirmRate": 0.0876,
+        "meanRuns": 38.73,
+        "pooledRejectRate": 0.7633
+      },
+      "absErrFamily": 0.0032
+    },
+    {
+      "N": 6,
+      "pA": 0.75,
+      "delta": -0.5,
+      "pB": 0.25,
+      "exact": {
+        "perTaskConfirm": 0.300339,
+        "familyAnyConfirmed": 0.882692,
+        "screenExpansionCeiling": 0.75,
+        "expectedRuns": 51,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.992506
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.8798,
+        "perTaskConfirmRate": 0.2996,
+        "meanRuns": 51.03,
+        "pooledRejectRate": 0.9937
+      },
+      "absErrFamily": 0.0029
+    },
+    {
+      "N": 6,
+      "pA": 0.8,
+      "delta": 0,
+      "pB": 0.8,
+      "exact": {
+        "perTaskConfirm": 0.000991,
+        "familyAnyConfirmed": 0.005931,
+        "screenExpansionCeiling": 0.2,
+        "expectedRuns": 18,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.017591
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0054,
+        "perTaskConfirmRate": 0.0009,
+        "meanRuns": 17.88,
+        "pooledRejectRate": 0.0162
+      },
+      "absErrFamily": 0.0005
+    },
+    {
+      "N": 6,
+      "pA": 0.8,
+      "delta": -0.2,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.025669,
+        "familyAnyConfirmed": 0.144463,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 30,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.444802
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1433,
+        "perTaskConfirmRate": 0.0258,
+        "meanRuns": 29.99,
+        "pooledRejectRate": 0.4444
+      },
+      "absErrFamily": 0.0012
+    },
+    {
+      "N": 6,
+      "pA": 0.8,
+      "delta": -0.3,
+      "pB": 0.5,
+      "exact": {
+        "perTaskConfirm": 0.06912,
+        "familyAnyConfirmed": 0.349328,
+        "screenExpansionCeiling": 0.5,
+        "expectedRuns": 36,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.763806
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.3456,
+        "perTaskConfirmRate": 0.0675,
+        "meanRuns": 35.85,
+        "pooledRejectRate": 0.7652
+      },
+      "absErrFamily": 0.0037
+    },
+    {
+      "N": 6,
+      "pA": 0.8,
+      "delta": -0.5,
+      "pB": 0.3,
+      "exact": {
+        "perTaskConfirm": 0.272612,
+        "familyAnyConfirmed": 0.851886,
+        "screenExpansionCeiling": 0.7,
+        "expectedRuns": 48,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.992867
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.8526,
+        "perTaskConfirmRate": 0.274,
+        "meanRuns": 48.04,
+        "pooledRejectRate": 0.9935
+      },
+      "absErrFamily": 0.0007
+    },
+    {
+      "N": 6,
+      "pA": 0.9,
+      "delta": 0,
+      "pB": 0.9,
+      "exact": {
+        "perTaskConfirm": 0.000042,
+        "familyAnyConfirmed": 0.000253,
+        "screenExpansionCeiling": 0.1,
+        "expectedRuns": 12,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.002779
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0004,
+        "perTaskConfirmRate": 0.0001,
+        "meanRuns": 12.17,
+        "pooledRejectRate": 0.0034
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 6,
+      "pA": 0.9,
+      "delta": -0.2,
+      "pB": 0.7,
+      "exact": {
+        "perTaskConfirm": 0.008482,
+        "familyAnyConfirmed": 0.049824,
+        "screenExpansionCeiling": 0.3,
+        "expectedRuns": 24,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.432542
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0498,
+        "perTaskConfirmRate": 0.0084,
+        "meanRuns": 23.88,
+        "pooledRejectRate": 0.4337
+      },
+      "absErrFamily": 0
+    },
+    {
+      "N": 6,
+      "pA": 0.9,
+      "delta": -0.3,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.03198,
+        "familyAnyConfirmed": 0.177177,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 30,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.787496
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1714,
+        "perTaskConfirmRate": 0.0308,
+        "meanRuns": 29.77,
+        "pooledRejectRate": 0.7927
+      },
+      "absErrFamily": 0.0058
+    },
+    {
+      "N": 6,
+      "pA": 0.9,
+      "delta": -0.5,
+      "pB": 0.4,
+      "exact": {
+        "perTaskConfirm": 0.185707,
+        "familyAnyConfirmed": 0.708469,
+        "screenExpansionCeiling": 0.6,
+        "expectedRuns": 42,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.995533
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.7021,
+        "perTaskConfirmRate": 0.1847,
+        "meanRuns": 42.06,
+        "pooledRejectRate": 0.9943
+      },
+      "absErrFamily": 0.0064
+    },
+    {
+      "N": 6,
+      "pA": 0.95,
+      "delta": 0,
+      "pB": 0.95,
+      "exact": {
+        "perTaskConfirm": 0.000001,
+        "familyAnyConfirmed": 0.000009,
+        "screenExpansionCeiling": 0.05,
+        "expectedRuns": 9,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.000155
+      },
+      "mc": {
+        "familyAnyConfirmed": 0,
+        "perTaskConfirmRate": 0,
+        "meanRuns": 9.06,
+        "pooledRejectRate": 0
+      },
+      "absErrFamily": 0
+    },
+    {
+      "N": 6,
+      "pA": 0.95,
+      "delta": -0.2,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.003818,
+        "familyAnyConfirmed": 0.02269,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 21,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.419399
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0227,
+        "perTaskConfirmRate": 0.0038,
+        "meanRuns": 21.09,
+        "pooledRejectRate": 0.4217
+      },
+      "absErrFamily": 0
+    },
+    {
+      "N": 6,
+      "pA": 0.95,
+      "delta": -0.3,
+      "pB": 0.65,
+      "exact": {
+        "perTaskConfirm": 0.018481,
+        "familyAnyConfirmed": 0.105886,
+        "screenExpansionCeiling": 0.35,
+        "expectedRuns": 27,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.808315
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1062,
+        "perTaskConfirmRate": 0.0185,
+        "meanRuns": 26.99,
+        "pooledRejectRate": 0.8037
+      },
+      "absErrFamily": 0.0003
+    },
+    {
+      "N": 6,
+      "pA": 0.95,
+      "delta": -0.5,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.137736,
+        "familyAnyConfirmed": 0.589,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 39,
+        "pooledCriticalDiff": 7,
+        "pooledRejectRate": 0.997473
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.5792,
+        "perTaskConfirmRate": 0.1353,
+        "meanRuns": 38.81,
+        "pooledRejectRate": 0.9979
+      },
+      "absErrFamily": 0.0098
+    },
+    {
+      "N": 8,
+      "pA": 0.75,
+      "delta": 0,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.002472,
+        "familyAnyConfirmed": 0.019605,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 28,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.026046
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0197,
+        "perTaskConfirmRate": 0.0025,
+        "meanRuns": 27.96,
+        "pooledRejectRate": 0.0281
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 8,
+      "pA": 0.75,
+      "delta": -0.2,
+      "pB": 0.55,
+      "exact": {
+        "perTaskConfirm": 0.037367,
+        "familyAnyConfirmed": 0.262629,
+        "screenExpansionCeiling": 0.45,
+        "expectedRuns": 44,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.550175
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2613,
+        "perTaskConfirmRate": 0.0373,
+        "meanRuns": 43.96,
+        "pooledRejectRate": 0.5491
+      },
+      "absErrFamily": 0.0013
+    },
+    {
+      "N": 8,
+      "pA": 0.75,
+      "delta": -0.3,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.089176,
+        "familyAnyConfirmed": 0.526329,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 52,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.85942
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.5238,
+        "perTaskConfirmRate": 0.0889,
+        "meanRuns": 52.07,
+        "pooledRejectRate": 0.857
+      },
+      "absErrFamily": 0.0025
+    },
+    {
+      "N": 8,
+      "pA": 0.75,
+      "delta": -0.5,
+      "pB": 0.25,
+      "exact": {
+        "perTaskConfirm": 0.300339,
+        "familyAnyConfirmed": 0.942575,
+        "screenExpansionCeiling": 0.75,
+        "expectedRuns": 68,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.998957
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9413,
+        "perTaskConfirmRate": 0.2978,
+        "meanRuns": 67.9,
+        "pooledRejectRate": 0.9987
+      },
+      "absErrFamily": 0.0013
+    },
+    {
+      "N": 8,
+      "pA": 0.8,
+      "delta": 0,
+      "pB": 0.8,
+      "exact": {
+        "perTaskConfirm": 0.000991,
+        "familyAnyConfirmed": 0.0079,
+        "screenExpansionCeiling": 0.2,
+        "expectedRuns": 24,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.017749
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0098,
+        "perTaskConfirmRate": 0.0012,
+        "meanRuns": 24.08,
+        "pooledRejectRate": 0.0175
+      },
+      "absErrFamily": 0.0019
+    },
+    {
+      "N": 8,
+      "pA": 0.8,
+      "delta": -0.2,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.025669,
+        "familyAnyConfirmed": 0.187821,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 40,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.551705
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1809,
+        "perTaskConfirmRate": 0.0249,
+        "meanRuns": 40.06,
+        "pooledRejectRate": 0.5487
+      },
+      "absErrFamily": 0.0069
+    },
+    {
+      "N": 8,
+      "pA": 0.8,
+      "delta": -0.3,
+      "pB": 0.5,
+      "exact": {
+        "perTaskConfirm": 0.06912,
+        "familyAnyConfirmed": 0.436168,
+        "screenExpansionCeiling": 0.5,
+        "expectedRuns": 48,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.866522
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.4369,
+        "perTaskConfirmRate": 0.069,
+        "meanRuns": 48.03,
+        "pooledRejectRate": 0.8641
+      },
+      "absErrFamily": 0.0007
+    },
+    {
+      "N": 8,
+      "pA": 0.8,
+      "delta": -0.5,
+      "pB": 0.3,
+      "exact": {
+        "perTaskConfirm": 0.272612,
+        "familyAnyConfirmed": 0.921634,
+        "screenExpansionCeiling": 0.7,
+        "expectedRuns": 64,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.999034
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9201,
+        "perTaskConfirmRate": 0.2743,
+        "meanRuns": 64.1,
+        "pooledRejectRate": 0.9987
+      },
+      "absErrFamily": 0.0015
+    },
+    {
+      "N": 8,
+      "pA": 0.9,
+      "delta": 0,
+      "pB": 0.9,
+      "exact": {
+        "perTaskConfirm": 0.000042,
+        "familyAnyConfirmed": 0.000338,
+        "screenExpansionCeiling": 0.1,
+        "expectedRuns": 16,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.002748
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0004,
+        "perTaskConfirmRate": 0.0001,
+        "meanRuns": 16.02,
+        "pooledRejectRate": 0.0031
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 8,
+      "pA": 0.9,
+      "delta": -0.2,
+      "pB": 0.7,
+      "exact": {
+        "perTaskConfirm": 0.008482,
+        "familyAnyConfirmed": 0.065874,
+        "screenExpansionCeiling": 0.3,
+        "expectedRuns": 32,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.556708
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0672,
+        "perTaskConfirmRate": 0.0088,
+        "meanRuns": 32,
+        "pooledRejectRate": 0.5527
+      },
+      "absErrFamily": 0.0013
+    },
+    {
+      "N": 8,
+      "pA": 0.9,
+      "delta": -0.3,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.03198,
+        "familyAnyConfirmed": 0.228963,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 40,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.892469
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2251,
+        "perTaskConfirmRate": 0.0313,
+        "meanRuns": 39.84,
+        "pooledRejectRate": 0.8924
+      },
+      "absErrFamily": 0.0039
+    },
+    {
+      "N": 8,
+      "pA": 0.9,
+      "delta": -0.5,
+      "pB": 0.4,
+      "exact": {
+        "perTaskConfirm": 0.185707,
+        "familyAnyConfirmed": 0.806693,
+        "screenExpansionCeiling": 0.6,
+        "expectedRuns": 56,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.999538
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.8066,
+        "perTaskConfirmRate": 0.1861,
+        "meanRuns": 56.13,
+        "pooledRejectRate": 0.9997
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 8,
+      "pA": 0.95,
+      "delta": 0,
+      "pB": 0.95,
+      "exact": {
+        "perTaskConfirm": 0.000001,
+        "familyAnyConfirmed": 0.000012,
+        "screenExpansionCeiling": 0.05,
+        "expectedRuns": 12,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.000133
+      },
+      "mc": {
+        "familyAnyConfirmed": 0,
+        "perTaskConfirmRate": 0,
+        "meanRuns": 11.96,
+        "pooledRejectRate": 0
+      },
+      "absErrFamily": 0
+    },
+    {
+      "N": 8,
+      "pA": 0.95,
+      "delta": -0.2,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.003818,
+        "familyAnyConfirmed": 0.030139,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 28,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.560244
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0318,
+        "perTaskConfirmRate": 0.004,
+        "meanRuns": 27.97,
+        "pooledRejectRate": 0.553
+      },
+      "absErrFamily": 0.0017
+    },
+    {
+      "N": 8,
+      "pA": 0.95,
+      "delta": -0.3,
+      "pB": 0.65,
+      "exact": {
+        "perTaskConfirm": 0.018481,
+        "familyAnyConfirmed": 0.138628,
+        "screenExpansionCeiling": 0.35,
+        "expectedRuns": 36,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.91394
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1407,
+        "perTaskConfirmRate": 0.0188,
+        "meanRuns": 36.08,
+        "pooledRejectRate": 0.91
+      },
+      "absErrFamily": 0.0021
+    },
+    {
+      "N": 8,
+      "pA": 0.95,
+      "delta": -0.5,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.137736,
+        "familyAnyConfirmed": 0.694422,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 52,
+        "pooledCriticalDiff": 8,
+        "pooledRejectRate": 0.999815
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.6929,
+        "perTaskConfirmRate": 0.1367,
+        "meanRuns": 52,
+        "pooledRejectRate": 0.9999
+      },
+      "absErrFamily": 0.0015
+    },
+    {
+      "N": 10,
+      "pA": 0.75,
+      "delta": 0,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.002472,
+        "familyAnyConfirmed": 0.024446,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 35,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.024545
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0265,
+        "perTaskConfirmRate": 0.0027,
+        "meanRuns": 35.07,
+        "pooledRejectRate": 0.0257
+      },
+      "absErrFamily": 0.0021
+    },
+    {
+      "N": 10,
+      "pA": 0.75,
+      "delta": -0.2,
+      "pB": 0.55,
+      "exact": {
+        "perTaskConfirm": 0.037367,
+        "familyAnyConfirmed": 0.316706,
+        "screenExpansionCeiling": 0.45,
+        "expectedRuns": 55,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.628049
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.3154,
+        "perTaskConfirmRate": 0.0371,
+        "meanRuns": 54.97,
+        "pooledRejectRate": 0.6245
+      },
+      "absErrFamily": 0.0013
+    },
+    {
+      "N": 10,
+      "pA": 0.75,
+      "delta": -0.3,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.089176,
+        "familyAnyConfirmed": 0.607042,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 65,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.917173
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.6151,
+        "perTaskConfirmRate": 0.0912,
+        "meanRuns": 65.09,
+        "pooledRejectRate": 0.9161
+      },
+      "absErrFamily": 0.0081
+    },
+    {
+      "N": 10,
+      "pA": 0.75,
+      "delta": -0.5,
+      "pB": 0.25,
+      "exact": {
+        "perTaskConfirm": 0.300339,
+        "familyAnyConfirmed": 0.971889,
+        "screenExpansionCeiling": 0.75,
+        "expectedRuns": 85,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999853
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9721,
+        "perTaskConfirmRate": 0.3003,
+        "meanRuns": 84.64,
+        "pooledRejectRate": 0.9999
+      },
+      "absErrFamily": 0.0002
+    },
+    {
+      "N": 10,
+      "pA": 0.8,
+      "delta": 0,
+      "pB": 0.8,
+      "exact": {
+        "perTaskConfirm": 0.000991,
+        "familyAnyConfirmed": 0.009865,
+        "screenExpansionCeiling": 0.2,
+        "expectedRuns": 30,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.016581
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0102,
+        "perTaskConfirmRate": 0.001,
+        "meanRuns": 30.05,
+        "pooledRejectRate": 0.0176
+      },
+      "absErrFamily": 0.0003
+    },
+    {
+      "N": 10,
+      "pA": 0.8,
+      "delta": -0.2,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.025669,
+        "familyAnyConfirmed": 0.228982,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 50,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.632895
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2241,
+        "perTaskConfirmRate": 0.0254,
+        "meanRuns": 49.94,
+        "pooledRejectRate": 0.6337
+      },
+      "absErrFamily": 0.0049
+    },
+    {
+      "N": 10,
+      "pA": 0.8,
+      "delta": -0.3,
+      "pB": 0.5,
+      "exact": {
+        "perTaskConfirm": 0.06912,
+        "familyAnyConfirmed": 0.511419,
+        "screenExpansionCeiling": 0.5,
+        "expectedRuns": 60,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.923446
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.5128,
+        "perTaskConfirmRate": 0.0697,
+        "meanRuns": 60.05,
+        "pooledRejectRate": 0.9243
+      },
+      "absErrFamily": 0.0014
+    },
+    {
+      "N": 10,
+      "pA": 0.8,
+      "delta": -0.5,
+      "pB": 0.3,
+      "exact": {
+        "perTaskConfirm": 0.272612,
+        "familyAnyConfirmed": 0.958537,
+        "screenExpansionCeiling": 0.7,
+        "expectedRuns": 80,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999868
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9569,
+        "perTaskConfirmRate": 0.2735,
+        "meanRuns": 79.83,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0016
+    },
+    {
+      "N": 10,
+      "pA": 0.9,
+      "delta": 0,
+      "pB": 0.9,
+      "exact": {
+        "perTaskConfirm": 0.000042,
+        "familyAnyConfirmed": 0.000422,
+        "screenExpansionCeiling": 0.1,
+        "expectedRuns": 20,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.002424
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0008,
+        "perTaskConfirmRate": 0.0001,
+        "meanRuns": 19.92,
+        "pooledRejectRate": 0.002
+      },
+      "absErrFamily": 0.0004
+    },
+    {
+      "N": 10,
+      "pA": 0.9,
+      "delta": -0.2,
+      "pB": 0.7,
+      "exact": {
+        "perTaskConfirm": 0.008482,
+        "familyAnyConfirmed": 0.081653,
+        "screenExpansionCeiling": 0.3,
+        "expectedRuns": 40,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.650489
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0827,
+        "perTaskConfirmRate": 0.0086,
+        "meanRuns": 40.01,
+        "pooledRejectRate": 0.65
+      },
+      "absErrFamily": 0.001
+    },
+    {
+      "N": 10,
+      "pA": 0.9,
+      "delta": -0.3,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.03198,
+        "familyAnyConfirmed": 0.27749,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 50,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.945138
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2715,
+        "perTaskConfirmRate": 0.0317,
+        "meanRuns": 49.78,
+        "pooledRejectRate": 0.9479
+      },
+      "absErrFamily": 0.006
+    },
+    {
+      "N": 10,
+      "pA": 0.9,
+      "delta": -0.5,
+      "pB": 0.4,
+      "exact": {
+        "perTaskConfirm": 0.185707,
+        "familyAnyConfirmed": 0.871824,
+        "screenExpansionCeiling": 0.6,
+        "expectedRuns": 70,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999952
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.8756,
+        "perTaskConfirmRate": 0.1868,
+        "meanRuns": 70.14,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0038
+    },
+    {
+      "N": 10,
+      "pA": 0.95,
+      "delta": 0,
+      "pB": 0.95,
+      "exact": {
+        "perTaskConfirm": 0.000001,
+        "familyAnyConfirmed": 0.000015,
+        "screenExpansionCeiling": 0.05,
+        "expectedRuns": 15,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.000099
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0001,
+        "perTaskConfirmRate": 0,
+        "meanRuns": 14.97,
+        "pooledRejectRate": 0.0002
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 10,
+      "pA": 0.95,
+      "delta": -0.2,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.003818,
+        "familyAnyConfirmed": 0.037531,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 35,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.666464
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0413,
+        "perTaskConfirmRate": 0.0042,
+        "meanRuns": 34.8,
+        "pooledRejectRate": 0.6638
+      },
+      "absErrFamily": 0.0038
+    },
+    {
+      "N": 10,
+      "pA": 0.95,
+      "delta": -0.3,
+      "pB": 0.65,
+      "exact": {
+        "perTaskConfirm": 0.018481,
+        "familyAnyConfirmed": 0.170171,
+        "screenExpansionCeiling": 0.35,
+        "expectedRuns": 45,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.961456
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1735,
+        "perTaskConfirmRate": 0.0189,
+        "meanRuns": 44.98,
+        "pooledRejectRate": 0.9589
+      },
+      "absErrFamily": 0.0033
+    },
+    {
+      "N": 10,
+      "pA": 0.95,
+      "delta": -0.5,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.137736,
+        "familyAnyConfirmed": 0.772803,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 65,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999986
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.7716,
+        "perTaskConfirmRate": 0.1373,
+        "meanRuns": 64.84,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0012
+    },
+    {
+      "N": 12,
+      "pA": 0.75,
+      "delta": 0,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.002472,
+        "familyAnyConfirmed": 0.029263,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 42,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.036298
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0317,
+        "perTaskConfirmRate": 0.0027,
+        "meanRuns": 42.13,
+        "pooledRejectRate": 0.0353
+      },
+      "absErrFamily": 0.0024
+    },
+    {
+      "N": 12,
+      "pA": 0.75,
+      "delta": -0.2,
+      "pB": 0.55,
+      "exact": {
+        "perTaskConfirm": 0.037367,
+        "familyAnyConfirmed": 0.366817,
+        "screenExpansionCeiling": 0.45,
+        "expectedRuns": 66,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.754254
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.3647,
+        "perTaskConfirmRate": 0.0369,
+        "meanRuns": 65.84,
+        "pooledRejectRate": 0.7626
+      },
+      "absErrFamily": 0.0021
+    },
+    {
+      "N": 12,
+      "pA": 0.75,
+      "delta": -0.3,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.089176,
+        "familyAnyConfirmed": 0.674002,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 78,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.967245
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.6756,
+        "perTaskConfirmRate": 0.0893,
+        "meanRuns": 78.2,
+        "pooledRejectRate": 0.9672
+      },
+      "absErrFamily": 0.0016
+    },
+    {
+      "N": 12,
+      "pA": 0.75,
+      "delta": -0.5,
+      "pB": 0.25,
+      "exact": {
+        "perTaskConfirm": 0.300339,
+        "familyAnyConfirmed": 0.986239,
+        "screenExpansionCeiling": 0.75,
+        "expectedRuns": 102,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999991
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9854,
+        "perTaskConfirmRate": 0.2995,
+        "meanRuns": 101.77,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0008
+    },
+    {
+      "N": 12,
+      "pA": 0.8,
+      "delta": 0,
+      "pB": 0.8,
+      "exact": {
+        "perTaskConfirm": 0.000991,
+        "familyAnyConfirmed": 0.011826,
+        "screenExpansionCeiling": 0.2,
+        "expectedRuns": 36,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.025954
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.011,
+        "perTaskConfirmRate": 0.0009,
+        "meanRuns": 36.01,
+        "pooledRejectRate": 0.0239
+      },
+      "absErrFamily": 0.0008
+    },
+    {
+      "N": 12,
+      "pA": 0.8,
+      "delta": -0.2,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.025669,
+        "familyAnyConfirmed": 0.268057,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 60,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.76327
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.2575,
+        "perTaskConfirmRate": 0.0247,
+        "meanRuns": 59.63,
+        "pooledRejectRate": 0.7565
+      },
+      "absErrFamily": 0.0106
+    },
+    {
+      "N": 12,
+      "pA": 0.8,
+      "delta": -0.3,
+      "pB": 0.5,
+      "exact": {
+        "perTaskConfirm": 0.06912,
+        "familyAnyConfirmed": 0.576626,
+        "screenExpansionCeiling": 0.5,
+        "expectedRuns": 72,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.971208
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.5744,
+        "perTaskConfirmRate": 0.0686,
+        "meanRuns": 71.76,
+        "pooledRejectRate": 0.9721
+      },
+      "absErrFamily": 0.0022
+    },
+    {
+      "N": 12,
+      "pA": 0.8,
+      "delta": -0.5,
+      "pB": 0.3,
+      "exact": {
+        "perTaskConfirm": 0.272612,
+        "familyAnyConfirmed": 0.978062,
+        "screenExpansionCeiling": 0.7,
+        "expectedRuns": 96,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999992
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9791,
+        "perTaskConfirmRate": 0.2726,
+        "meanRuns": 96.03,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.001
+    },
+    {
+      "N": 12,
+      "pA": 0.9,
+      "delta": 0,
+      "pB": 0.9,
+      "exact": {
+        "perTaskConfirm": 0.000042,
+        "familyAnyConfirmed": 0.000507,
+        "screenExpansionCeiling": 0.1,
+        "expectedRuns": 24,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.004948
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0004,
+        "perTaskConfirmRate": 0,
+        "meanRuns": 24.14,
+        "pooledRejectRate": 0.0045
+      },
+      "absErrFamily": 0.0001
+    },
+    {
+      "N": 12,
+      "pA": 0.9,
+      "delta": -0.2,
+      "pB": 0.7,
+      "exact": {
+        "perTaskConfirm": 0.008482,
+        "familyAnyConfirmed": 0.097165,
+        "screenExpansionCeiling": 0.3,
+        "expectedRuns": 48,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.795656
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0968,
+        "perTaskConfirmRate": 0.0084,
+        "meanRuns": 48.03,
+        "pooledRejectRate": 0.8042
+      },
+      "absErrFamily": 0.0004
+    },
+    {
+      "N": 12,
+      "pA": 0.9,
+      "delta": -0.3,
+      "pB": 0.6,
+      "exact": {
+        "perTaskConfirm": 0.03198,
+        "familyAnyConfirmed": 0.322963,
+        "screenExpansionCeiling": 0.4,
+        "expectedRuns": 60,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.983467
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.3187,
+        "perTaskConfirmRate": 0.0317,
+        "meanRuns": 60.04,
+        "pooledRejectRate": 0.9842
+      },
+      "absErrFamily": 0.0043
+    },
+    {
+      "N": 12,
+      "pA": 0.9,
+      "delta": -0.5,
+      "pB": 0.4,
+      "exact": {
+        "perTaskConfirm": 0.185707,
+        "familyAnyConfirmed": 0.91501,
+        "screenExpansionCeiling": 0.6,
+        "expectedRuns": 84,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.999998
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.9127,
+        "perTaskConfirmRate": 0.1847,
+        "meanRuns": 83.95,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0023
+    },
+    {
+      "N": 12,
+      "pA": 0.95,
+      "delta": 0,
+      "pB": 0.95,
+      "exact": {
+        "perTaskConfirm": 0.000001,
+        "familyAnyConfirmed": 0.000018,
+        "screenExpansionCeiling": 0.05,
+        "expectedRuns": 18,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.000287
+      },
+      "mc": {
+        "familyAnyConfirmed": 0,
+        "perTaskConfirmRate": 0,
+        "meanRuns": 17.99,
+        "pooledRejectRate": 0.0005
+      },
+      "absErrFamily": 0
+    },
+    {
+      "N": 12,
+      "pA": 0.95,
+      "delta": -0.2,
+      "pB": 0.75,
+      "exact": {
+        "perTaskConfirm": 0.003818,
+        "familyAnyConfirmed": 0.044866,
+        "screenExpansionCeiling": 0.25,
+        "expectedRuns": 42,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.824777
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.0475,
+        "perTaskConfirmRate": 0.0041,
+        "meanRuns": 41.9,
+        "pooledRejectRate": 0.8257
+      },
+      "absErrFamily": 0.0026
+    },
+    {
+      "N": 12,
+      "pA": 0.95,
+      "delta": -0.3,
+      "pB": 0.65,
+      "exact": {
+        "perTaskConfirm": 0.018481,
+        "familyAnyConfirmed": 0.20056,
+        "screenExpansionCeiling": 0.35,
+        "expectedRuns": 54,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 0.990993
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.1941,
+        "perTaskConfirmRate": 0.0179,
+        "meanRuns": 53.99,
+        "pooledRejectRate": 0.993
+      },
+      "absErrFamily": 0.0065
+    },
+    {
+      "N": 12,
+      "pA": 0.95,
+      "delta": -0.5,
+      "pB": 0.45,
+      "exact": {
+        "perTaskConfirm": 0.137736,
+        "familyAnyConfirmed": 0.831079,
+        "screenExpansionCeiling": 0.55,
+        "expectedRuns": 78,
+        "pooledCriticalDiff": 9,
+        "pooledRejectRate": 1
+      },
+      "mc": {
+        "familyAnyConfirmed": 0.8357,
+        "perTaskConfirmRate": 0.138,
+        "meanRuns": 77.84,
+        "pooledRejectRate": 1
+      },
+      "absErrFamily": 0.0046
+    }
+  ],
+  "findings": [
+    "Locked threshold: Confirmed Regression = A >= 4/5 AND B <= 1/5 (k=1 Arm-B screen, k=5 fresh paired replicates). The plan's \"A == 5/5 && B <= 1/5\" clause is a subset of it (verified redundant in Monte Carlo: true).",
+    "Family-wise FPR at pA=0.80 is 1.18% at N=12 (exact) / 1.10% (MC) -> within the 3% cap for every N.",
+    "Robustness: at pA=0.75 the family-wise FPR at N=12 is 2.93% exact / 3.17% MC (inside the cap by a margin of only 0.07pp); per-task FPR rises as pA falls (worst at pA ~ 0.5), so tasks with an Arm-A baseline below 0.75 must not enter the confirmatory family.",
+    "Per-task power at pA=0.80, delta=-0.30 is only 6.9% (exact). The k=1 screen alone caps per-task power at 1-pB = 50%, and B<=1/5 at pB=0.5 has probability 18.75%. The pre-registered 80%-power-at-30pp target is NOT achievable with this per-task rule.",
+    "The rule is well powered only for large/near-deterministic regressions: per-task power at pA=0.80, delta=-0.50 = 27.3%; at pA=0.95, delta=-0.50 = 13.8%.",
+    "Sensitivity (non-binding): a pooled, non-adaptive skill-level test (k=5 on BOTH arms for ALL N tasks; reject if sum(A)-sum(B) >= t, t locked for FPR<=3% at pA=0.80) reaches 86.7% power at N=8, delta=-0.30 (N=12: 97.1%).",
+    "Monte Carlo agrees with the exact algebra to within 0.0106 absolute (family-level rates, 10000 experiments per cell)."
+  ]
+}

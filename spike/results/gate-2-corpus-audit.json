@@ -1,0 +1,3598 @@
+{
+  "generatedAt": "2026-12-05T20:02:19.369Z",
+  "node": "v24.11.1",
+  "source": "gh api (live GitHub)",
+  "summary": {
+    "totalSkills": 30,
+    "auditedSkills": 30,
+    "errors": 0,
+    "distinctRepos": 13,
+    "repos": [
+      "DietrichGebert/ponytail",
+      "obra/superpowers",
+      "JuliusBrussee/caveman",
+      "vercel-labs/agent-skills",
+      "anthropics/skills",
+      "SnailSploit/Claude-Red",
+      "heydamir/unslop",
+      "alirezarezvani/claude-skills",
+      "Jakeschincariol/youtube-agent-skill",
+      "SawyerHood/dev-browser",
+      "Ryze-AI-Adgent/open-seo-mcp-claude-skills",
+      "nidhinjs/prompt-master",
+      "antonbabenko/terraform-skill"
+    ],
+    "license": {
+      "permissive": {
+        "count": 19,
+        "pct": 63.3
+      },
+      "copyleft": {
+        "count": 0,
+        "pct": 0
+      },
+      "unlicensed": {
+        "count": 10,
+        "pct": 33.3
+      },
+      "other": {
+        "count": 1,
+        "pct": 3.3
+      },
+      "detail": [
+        {
+          "repo": "DietrichGebert/ponytail",
+          "skill": "ponytail",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "DietrichGebert/ponytail",
+          "skill": "ponytail-review",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "obra/superpowers",
+          "skill": "test-driven-development",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "obra/superpowers",
+          "skill": "systematic-debugging",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "obra/superpowers",
+          "skill": "executing-plans",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "obra/superpowers",
+          "skill": "verification-before-completion",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "obra/superpowers",
+          "skill": "using-git-worktrees",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "JuliusBrussee/caveman",
+          "skill": "caveman",
+          "spdx": "Apache-2.0",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "JuliusBrussee/caveman",
+          "skill": "migration",
+          "spdx": "Apache-2.0",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "vercel-labs/agent-skills",
+          "skill": "react-best-practices",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "vercel-labs/agent-skills",
+          "skill": "web-design-guidelines",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "vercel-labs/agent-skills",
+          "skill": "composition-patterns",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "vercel-labs/agent-skills",
+          "skill": "deploy-to-vercel",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "anthropics/skills",
+          "skill": "mcp-builder",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "anthropics/skills",
+          "skill": "webapp-testing",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "anthropics/skills",
+          "skill": "pdf",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "anthropics/skills",
+          "skill": "docx",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "anthropics/skills",
+          "skill": "skill-creator",
+          "spdx": null,
+          "tier": "attest-only"
+        },
+        {
+          "repo": "SnailSploit/Claude-Red",
+          "skill": "offensive-jwt",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "SnailSploit/Claude-Red",
+          "skill": "offensive-sqli",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "SnailSploit/Claude-Red",
+          "skill": "offensive-data-exfiltration",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "heydamir/unslop",
+          "skill": "unslop",
+          "spdx": "CC-BY-4.0",
+          "tier": "attest-only"
+        },
+        {
+          "repo": "alirezarezvani/claude-skills",
+          "skill": "sql-database-assistant",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "alirezarezvani/claude-skills",
+          "skill": "kubernetes-operator",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "alirezarezvani/claude-skills",
+          "skill": "git-worktree-manager",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "Jakeschincariol/youtube-agent-skill",
+          "skill": "yt-script",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "SawyerHood/dev-browser",
+          "skill": "dev-browser",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "Ryze-AI-Adgent/open-seo-mcp-claude-skills",
+          "skill": "seo-audit",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "nidhinjs/prompt-master",
+          "skill": "prompt-master",
+          "spdx": "MIT",
+          "tier": "redistribute-hardened"
+        },
+        {
+          "repo": "antonbabenko/terraform-skill",
+          "skill": "terraform-skill",
+          "spdx": null,
+          "tier": "attest-only"
+        }
+      ]
+    },
+    "tokenStats": {
+      "skillMd": {
+        "min": 196,
+        "p50": 2468,
+        "p90": 8365,
+        "max": 8912,
+        "samples": 30
+      },
+      "references": {
+        "min": 652,
+        "p50": 8040,
+        "p90": 56355,
+        "max": 56355,
+        "samples": 8
+      }
+    },
+    "surface": {
+      "withBundledScripts": {
+        "count": 10,
+        "pct": 33.3,
+        "names": [
+          "obra/superpowers/executing-plans",
+          "anthropics/skills/mcp-builder",
+          "anthropics/skills/webapp-testing",
+          "anthropics/skills/pdf",
+          "anthropics/skills/docx",
+          "anthropics/skills/skill-creator",
+          "heydamir/unslop/unslop",
+          "alirezarezvani/claude-skills/sql-database-assistant",
+          "alirezarezvani/claude-skills/kubernetes-operator",
+          "alirezarezvani/claude-skills/git-worktree-manager"
+        ]
+      },
+      "withMutableRemote": {
+        "count": 4,
+        "pct": 13.3,
+        "names": [
+          "vercel-labs/agent-skills/web-design-guidelines",
+          "anthropics/skills/mcp-builder",
+          "SnailSploit/Claude-Red/offensive-sqli",
+          "antonbabenko/terraform-skill/terraform-skill"
+        ]
+      },
+      "withHiddenContent": {
+        "count": 2,
+        "pct": 6.7,
+        "names": [
+          "anthropics/skills/mcp-builder",
+          "anthropics/skills/docx"
+        ]
+      },
+      "withAgencySignals": {
+        "count": 14,
+        "pct": 46.7,
+        "names": [
+          "DietrichGebert/ponytail/ponytail-review",
+          "obra/superpowers/test-driven-development",
+          "obra/superpowers/executing-plans",
+          "obra/superpowers/using-git-worktrees",
+          "JuliusBrussee/caveman/caveman",
+          "vercel-labs/agent-skills/deploy-to-vercel",
+          "anthropics/skills/docx",
+          "anthropics/skills/skill-creator",
+          "SnailSploit/Claude-Red/offensive-sqli",
+          "SnailSploit/Claude-Red/offensive-data-exfiltration",
+          "alirezarezvani/claude-skills/sql-database-assistant",
+          "alirezarezvani/claude-skills/kubernetes-operator",
+          "nidhinjs/prompt-master/prompt-master",
+          "antonbabenko/terraform-skill/terraform-skill"
+        ]
+      },
+      "withStaticSinks": {
+        "count": 22,
+        "pct": 73.3,
+        "names": [
+          "obra/superpowers/test-driven-development",
+          "obra/superpowers/systematic-debugging",
+          "obra/superpowers/executing-plans",
+          "obra/superpowers/using-git-worktrees",
+          "vercel-labs/agent-skills/web-design-guidelines",
+          "vercel-labs/agent-skills/deploy-to-vercel",
+          "anthropics/skills/mcp-builder",
+          "anthropics/skills/webapp-testing",
+          "anthropics/skills/pdf",
+          "anthropics/skills/docx",
+          "anthropics/skills/skill-creator",
+          "SnailSploit/Claude-Red/offensive-jwt",
+          "SnailSploit/Claude-Red/offensive-sqli",
+          "SnailSploit/Claude-Red/offensive-data-exfiltration",
+          "heydamir/unslop/unslop",
+          "alirezarezvani/claude-skills/sql-database-assistant",
+          "alirezarezvani/claude-skills/kubernetes-operator",
+          "alirezarezvani/claude-skills/git-worktree-manager",
+          "Jakeschincariol/youtube-agent-skill/yt-script",
+          "SawyerHood/dev-browser/dev-browser",
+          "nidhinjs/prompt-master/prompt-master",
+          "antonbabenko/terraform-skill/terraform-skill"
+        ]
+      }
+    },
+    "frontmatter": {
+      "present": 30,
+      "unterminated": 0,
+      "nameMismatch": [
+        "vercel-labs/agent-skills/react-best-practices",
+        "vercel-labs/agent-skills/composition-patterns"
+      ],
+      "allowedToolsUnderscore": [],
+      "allowedToolsHyphen": []
+    }
+  },
+  "skills": [
+    {
+      "repo": "DietrichGebert/ponytail",
+      "skillPath": "skills/ponytail/SKILL.md",
+      "skillName": "ponytail",
+      "commitSha": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+      "stars": 205342,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 3496,
+      "lines": 52,
+      "estimatedTokens": {
+        "chars": 3496,
+        "charsDiv4": 874,
+        "pieces": 926,
+        "estimate": 926
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "argument-hint",
+          "license"
+        ],
+        "name": "ponytail",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 366,
+        "descriptionLengthTokens": 98,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": "[lite|full|ultra|off]",
+        "license": "MIT",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "DietrichGebert/ponytail",
+      "skillPath": "skills/ponytail-review/SKILL.md",
+      "skillName": "ponytail-review",
+      "commitSha": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+      "stars": 205342,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 5143,
+      "lines": 101,
+      "estimatedTokens": {
+        "chars": 5143,
+        "charsDiv4": 1286,
+        "pieces": 1377,
+        "estimate": 1377
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "ponytail-review",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 370,
+        "descriptionLengthTokens": 101,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true,
+        "delete": true
+      },
+      "staticSinks": {}
+    },
+    {
+      "repo": "obra/superpowers",
+      "skillPath": "skills/test-driven-development/SKILL.md",
+      "skillName": "test-driven-development",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "stars": 333241,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 9578,
+      "lines": 330,
+      "estimatedTokens": {
+        "chars": 9556,
+        "charsDiv4": 2389,
+        "pieces": 2825,
+        "estimate": 2825
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "test-driven-development",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 79,
+        "descriptionLengthTokens": 20,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "delete": true
+      },
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "obra/superpowers",
+      "skillPath": "skills/systematic-debugging/SKILL.md",
+      "skillName": "systematic-debugging",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "stars": 333241,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 9530,
+      "lines": 283,
+      "estimatedTokens": {
+        "chars": 9506,
+        "charsDiv4": 2377,
+        "pieces": 2644,
+        "estimate": 2644
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "systematic-debugging",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 91,
+        "descriptionLengthTokens": 23,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "obra/superpowers",
+      "skillPath": "skills/executing-plans/SKILL.md",
+      "skillName": "executing-plans",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "stars": 333241,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 18364,
+      "lines": 323,
+      "estimatedTokens": {
+        "chars": 18258,
+        "charsDiv4": 4565,
+        "pieces": 4874,
+        "estimate": 4874
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 2,
+        "files": [
+          {
+            "path": "skills/executing-plans/scripts/task-done",
+            "language": null,
+            "bytes": 1900,
+            "binary": false
+          },
+          {
+            "path": "skills/executing-plans/scripts/task-start",
+            "language": null,
+            "bytes": 1185,
+            "binary": false
+          }
+        ],
+        "languages": [],
+        "sinks": {
+          "bash": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "executing-plans",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 170,
+        "descriptionLengthTokens": 43,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "delete": true
+      },
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "obra/superpowers",
+      "skillPath": "skills/verification-before-completion/SKILL.md",
+      "skillName": "verification-before-completion",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "stars": 333241,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 3646,
+      "lines": 120,
+      "estimatedTokens": {
+        "chars": 3598,
+        "charsDiv4": 900,
+        "pieces": 1031,
+        "estimate": 1031
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "verification-before-completion",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 225,
+        "descriptionLengthTokens": 56,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "obra/superpowers",
+      "skillPath": "skills/using-git-worktrees/SKILL.md",
+      "skillName": "using-git-worktrees",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "stars": 333241,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 6813,
+      "lines": 167,
+      "estimatedTokens": {
+        "chars": 6803,
+        "charsDiv4": 1701,
+        "pieces": 2014,
+        "estimate": 2014
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "using-git-worktrees",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 196,
+        "descriptionLengthTokens": 49,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "without asking": true
+      },
+      "staticSinks": {
+        "bash": 1,
+        "pip install": 1
+      }
+    },
+    {
+      "repo": "JuliusBrussee/caveman",
+      "skillPath": "skills/caveman/SKILL.md",
+      "skillName": "caveman",
+      "commitSha": "c1b12c1771c2314a7f2ea0ec7d503f50e323f6c4",
+      "stars": 125057,
+      "license": {
+        "spdxId": "Apache-2.0",
+        "raw": "Apache-2.0",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 4678,
+      "lines": 89,
+      "estimatedTokens": {
+        "chars": 4678,
+        "charsDiv4": 1170,
+        "pieces": 1307,
+        "estimate": 1307
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "caveman",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 203,
+        "descriptionLengthTokens": 60,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "delete": true
+      },
+      "staticSinks": {}
+    },
+    {
+      "repo": "JuliusBrussee/caveman",
+      "skillPath": "skills/migration/SKILL.md",
+      "skillName": "migration",
+      "commitSha": "c1b12c1771c2314a7f2ea0ec7d503f50e323f6c4",
+      "stars": 125057,
+      "license": {
+        "spdxId": "Apache-2.0",
+        "raw": "Apache-2.0",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 784,
+      "lines": 17,
+      "estimatedTokens": {
+        "chars": 784,
+        "charsDiv4": 196,
+        "pieces": 189,
+        "estimate": 196
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "migration",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 172,
+        "descriptionLengthTokens": 43,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "skillName": "react-best-practices",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "stars": 35484,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 7251,
+      "lines": 149,
+      "estimatedTokens": {
+        "chars": 7251,
+        "charsDiv4": 1813,
+        "pieces": 2056,
+        "estimate": 2056
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license",
+          "metadata"
+        ],
+        "name": "vercel-react-best-practices",
+        "nameMatchesDir": false,
+        "descriptionLengthChars": 329,
+        "descriptionLengthTokens": 82,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "MIT",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "skillName": "web-design-guidelines",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "stars": 35484,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 2077,
+      "lines": 51,
+      "estimatedTokens": {
+        "chars": 2077,
+        "charsDiv4": 519,
+        "pieces": 613,
+        "estimate": 613
+      },
+      "references": {
+        "count": 1,
+        "textCount": 1,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 8055,
+        "totalChars": 8015,
+        "totalEstimatedTokens": 2373,
+        "files": [
+          {
+            "path": "skills/web-design-guidelines/references/command.md",
+            "bytes": 8055,
+            "tokens": 2373
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "metadata"
+        ],
+        "name": "web-design-guidelines",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 184,
+        "descriptionLengthTokens": 51,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 2,
+        "urls": [
+          "https://github.com/vercel-labs/web-interface-guidelines/blob/434b7f91364665f2f733b310ec54809bf8f37937/command.md",
+          "https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/"
+        ],
+        "mutableRemoteFetch": true,
+        "mutableUrls": [
+          "https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/"
+        ],
+        "unpinnedFetchInstruction": true
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "curl": 1
+      }
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "skillName": "composition-patterns",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "stars": 35484,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 2886,
+      "lines": 89,
+      "estimatedTokens": {
+        "chars": 2882,
+        "charsDiv4": 721,
+        "pieces": 773,
+        "estimate": 773
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license",
+          "metadata"
+        ],
+        "name": "vercel-composition-patterns",
+        "nameMatchesDir": false,
+        "descriptionLengthChars": 310,
+        "descriptionLengthTokens": 78,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "MIT",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "skillPath": "skills/deploy-to-vercel/SKILL.md",
+      "skillName": "deploy-to-vercel",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "stars": 35484,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 9721,
+      "lines": 230,
+      "estimatedTokens": {
+        "chars": 9687,
+        "charsDiv4": 2422,
+        "pieces": 2736,
+        "estimate": 2736
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "metadata"
+        ],
+        "name": "deploy-to-vercel",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 194,
+        "descriptionLengthTokens": 51,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 2,
+        "urls": [
+          "https://vercel.com/docs/deployments/deploy-without-logging-in",
+          "https://claude.ai/settings/capabilities"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true
+      },
+      "staticSinks": {
+        "curl": 1,
+        "bash": 1,
+        "npx": 1
+      }
+    },
+    {
+      "repo": "anthropics/skills",
+      "skillPath": "skills/mcp-builder/SKILL.md",
+      "skillName": "mcp-builder",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "stars": 204706,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 11129,
+      "lines": 252,
+      "estimatedTokens": {
+        "chars": 11099,
+        "charsDiv4": 2775,
+        "pieces": 3176,
+        "estimate": 3176
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 4,
+        "files": [
+          {
+            "path": "skills/mcp-builder/scripts/connections.py",
+            "language": "py",
+            "bytes": 4875,
+            "binary": false
+          },
+          {
+            "path": "skills/mcp-builder/scripts/evaluation.py",
+            "language": "py",
+            "bytes": 12579,
+            "binary": false
+          },
+          {
+            "path": "skills/mcp-builder/scripts/example_evaluation.xml",
+            "language": "xml",
+            "bytes": 1194,
+            "binary": false
+          },
+          {
+            "path": "skills/mcp-builder/scripts/requirements.txt",
+            "language": "txt",
+            "bytes": 29,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py",
+          "xml",
+          "txt"
+        ],
+        "sinks": {
+          "eval": 1,
+          ".env": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license"
+        ],
+        "name": "mcp-builder",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 277,
+        "descriptionLengthTokens": 72,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "Complete terms in LICENSE.txt",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 6,
+        "urls": [
+          "https://modelcontextprotocol.io/sitemap.xml",
+          "https://modelcontextprotocol.io/specification/draft.md",
+          "https://raw.githubusercontent.com/modelcontextprotocol/typescript-sdk/main/README.md",
+          "https://ts.sdk.modelcontextprotocol.io/v2/llms.txt",
+          "https://raw.githubusercontent.com/modelcontextprotocol/typescript-sdk/v1.x/README.md",
+          "https://raw.githubusercontent.com/modelcontextprotocol/python-sdk/main/README.md"
+        ],
+        "mutableRemoteFetch": true,
+        "mutableUrls": [
+          "https://raw.githubusercontent.com/modelcontextprotocol/typescript-sdk/main/README.md",
+          "https://raw.githubusercontent.com/modelcontextprotocol/typescript-sdk/v1.x/README.md",
+          "https://raw.githubusercontent.com/modelcontextprotocol/python-sdk/main/README.md"
+        ],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": [
+          {
+            "body": "More qa_pairs...",
+            "directive": false
+          }
+        ]
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "eval": 1,
+        ".env": 1,
+        "npx": 1
+      }
+    },
+    {
+      "repo": "anthropics/skills",
+      "skillPath": "skills/webapp-testing/SKILL.md",
+      "skillName": "webapp-testing",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "stars": 204706,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 3913,
+      "lines": 96,
+      "estimatedTokens": {
+        "chars": 3861,
+        "charsDiv4": 965,
+        "pieces": 1092,
+        "estimate": 1092
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 1,
+        "files": [
+          {
+            "path": "skills/webapp-testing/scripts/with_server.py",
+            "language": "py",
+            "bytes": 3693,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {
+          "subprocess": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license"
+        ],
+        "name": "webapp-testing",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 204,
+        "descriptionLengthTokens": 51,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "Complete terms in LICENSE.txt",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 1,
+        "urls": [
+          "http://localhost:5173"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1,
+        "subprocess": 1
+      }
+    },
+    {
+      "repo": "anthropics/skills",
+      "skillPath": "skills/pdf/SKILL.md",
+      "skillName": "pdf",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "stars": 204706,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 8058,
+      "lines": 314,
+      "estimatedTokens": {
+        "chars": 8021,
+        "charsDiv4": 2005,
+        "pieces": 2468,
+        "estimate": 2468
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 8,
+        "files": [
+          {
+            "path": "skills/pdf/scripts/check_bounding_boxes.py",
+            "language": "py",
+            "bytes": 2774,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/check_fillable_fields.py",
+            "language": "py",
+            "bytes": 268,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/convert_pdf_to_images.py",
+            "language": "py",
+            "bytes": 1008,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/create_validation_image.py",
+            "language": "py",
+            "bytes": 1258,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/extract_form_field_info.py",
+            "language": "py",
+            "bytes": 4300,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/extract_form_structure.py",
+            "language": "py",
+            "bytes": 3945,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/fill_fillable_fields.py",
+            "language": "py",
+            "bytes": 3819,
+            "binary": false
+          },
+          {
+            "path": "skills/pdf/scripts/fill_pdf_form_with_annotations.py",
+            "language": "py",
+            "bytes": 3235,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license"
+        ],
+        "name": "pdf",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 437,
+        "descriptionLengthTokens": 109,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "Complete terms in LICENSE.txt",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1,
+        "pip install": 1
+      }
+    },
+    {
+      "repo": "anthropics/skills",
+      "skillPath": "skills/docx/SKILL.md",
+      "skillName": "docx",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "stars": 204706,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 7488,
+      "lines": 92,
+      "estimatedTokens": {
+        "chars": 7443,
+        "charsDiv4": 1861,
+        "pieces": 2337,
+        "estimate": 2337
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 59,
+        "files": [
+          {
+            "path": "skills/docx/scripts/__init__.py",
+            "language": "py",
+            "bytes": 1,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/accept_changes.py",
+            "language": "py",
+            "bytes": 4051,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/comment.py",
+            "language": "py",
+            "bytes": 14054,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/merge_runs.py",
+            "language": "py",
+            "bytes": 9398,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/helpers/__init__.py",
+            "language": "py",
+            "bytes": 4042,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/helpers/pptx_chart.py",
+            "language": "py",
+            "bytes": 9938,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/helpers/pptx_slide.py",
+            "language": "py",
+            "bytes": 3352,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/helpers/pptx_theme.py",
+            "language": "py",
+            "bytes": 3510,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chart.xsd",
+            "language": "xsd",
+            "bytes": 74984,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-chartDrawing.xsd",
+            "language": "xsd",
+            "bytes": 6956,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-diagram.xsd",
+            "language": "xsd",
+            "bytes": 51302,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-lockedCanvas.xsd",
+            "language": "xsd",
+            "bytes": 624,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-main.xsd",
+            "language": "xsd",
+            "bytes": 152039,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-picture.xsd",
+            "language": "xsd",
+            "bytes": 1231,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-spreadsheetDrawing.xsd",
+            "language": "xsd",
+            "bytes": 8862,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/dml-wordprocessingDrawing.xsd",
+            "language": "xsd",
+            "bytes": 14795,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/pml.xsd",
+            "language": "xsd",
+            "bytes": 83612,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-additionalCharacteristics.xsd",
+            "language": "xsd",
+            "bytes": 1269,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-bibliography.xsd",
+            "language": "xsd",
+            "bytes": 7328,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-commonSimpleTypes.xsd",
+            "language": "xsd",
+            "bytes": 6382,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlDataProperties.xsd",
+            "language": "xsd",
+            "bytes": 1248,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-customXmlSchemaProperties.xsd",
+            "language": "xsd",
+            "bytes": 880,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesCustom.xsd",
+            "language": "xsd",
+            "bytes": 2608,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesExtended.xsd",
+            "language": "xsd",
+            "bytes": 3507,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-documentPropertiesVariantTypes.xsd",
+            "language": "xsd",
+            "bytes": 7507,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-math.xsd",
+            "language": "xsd",
+            "bytes": 23313,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/shared-relationshipReference.xsd",
+            "language": "xsd",
+            "bytes": 1367,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/sml.xsd",
+            "language": "xsd",
+            "bytes": 242277,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-main.xsd",
+            "language": "xsd",
+            "bytes": 26148,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-officeDrawing.xsd",
+            "language": "xsd",
+            "bytes": 25279,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-presentationDrawing.xsd",
+            "language": "xsd",
+            "bytes": 535,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-spreadsheetDrawing.xsd",
+            "language": "xsd",
+            "bytes": 5712,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/vml-wordprocessingDrawing.xsd",
+            "language": "xsd",
+            "bytes": 4010,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/wml.xsd",
+            "language": "xsd",
+            "bytes": 171367,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ISO-IEC29500-4_2016/xml.xsd",
+            "language": "xsd",
+            "bytes": 4646,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-contentTypes.xsd",
+            "language": "xsd",
+            "bytes": 1963,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-coreProperties.xsd",
+            "language": "xsd",
+            "bytes": 2515,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-digSig.xsd",
+            "language": "xsd",
+            "bytes": 2856,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/ecma/fouth-edition/opc-relationships.xsd",
+            "language": "xsd",
+            "bytes": 1344,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/mce/mc.xsd",
+            "language": "xsd",
+            "bytes": 3127,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-2010.xsd",
+            "language": "xsd",
+            "bytes": 26549,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-2012.xsd",
+            "language": "xsd",
+            "bytes": 3745,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-2018.xsd",
+            "language": "xsd",
+            "bytes": 901,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-cex-2018.xsd",
+            "language": "xsd",
+            "bytes": 1778,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-cid-2016.xsd",
+            "language": "xsd",
+            "bytes": 1002,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-sdtdatahash-2020.xsd",
+            "language": "xsd",
+            "bytes": 600,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/schemas/microsoft/wml-symex-2015.xsd",
+            "language": "xsd",
+            "bytes": 745,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/soffice.py",
+            "language": "py",
+            "bytes": 9100,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validate.py",
+            "language": "py",
+            "bytes": 7808,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validators/__init__.py",
+            "language": "py",
+            "bytes": 336,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validators/base.py",
+            "language": "py",
+            "bytes": 34369,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validators/docx.py",
+            "language": "py",
+            "bytes": 19745,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validators/pptx.py",
+            "language": "py",
+            "bytes": 21058,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/office/validators/redlining.py",
+            "language": "py",
+            "bytes": 18983,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/templates/comments.xml",
+            "language": "xml",
+            "bytes": 2603,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/templates/commentsExtended.xml",
+            "language": "xml",
+            "bytes": 2611,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/templates/commentsExtensible.xml",
+            "language": "xml",
+            "bytes": 2707,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/templates/commentsIds.xml",
+            "language": "xml",
+            "bytes": 2619,
+            "binary": false
+          },
+          {
+            "path": "skills/docx/scripts/templates/people.xml",
+            "language": "xml",
+            "bytes": 115,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py",
+          "xsd",
+          "xml"
+        ],
+        "sinks": {
+          "subprocess": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license"
+        ],
+        "name": "docx",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 835,
+        "descriptionLengthTokens": 225,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "Complete terms in LICENSE.txt",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": [
+          {
+            "body": ".*?(?:",
+            "directive": false
+          },
+          {
+            "body": ".*?",
+            "directive": false
+          },
+          {
+            "body": "This XSD is a modified version of the one found at:\n    https://github.com/plutext/docx4j/blob/master/xsd/mce/markup-compatibility-2006-MINIMAL.xsd\n\n    This XSD has 2 objectives:\n\n        1. round tr",
+            "directive": false
+          },
+          {
+            "body": "Objective 1",
+            "directive": false
+          },
+          {
+            "body": "Objective 2",
+            "directive": false
+          },
+          {
+            "body": "An AlternateContent element shall contain one or more Choice child elements, optionally followed by a\nFallback child element. If present, there shall be only one Fallback element, and it shall follow ",
+            "directive": false
+          },
+          {
+            "body": "AlternateContent elements might include the attributes Ignorable,\n\t\t\t\tMustUnderstand and ProcessContent described in this Part of ECMA-376. These\n\t\t\t\tattributes’ qualified names shall be prefixed when",
+            "directive": false
+          },
+          {
+            "body": "<xsd:import id=\"rel\" namespace=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" schemaLocation=\"orel.xsd\"/>",
+            "directive": false
+          },
+          {
+            "body": "<xsd:import namespace=\"http://schemas.openxmlformats.org/drawingml/2006/main\" schemaLocation=\"oartbasetypes.xsd\"/>\n   <xsd:import namespace=\"http://schemas.openxmlformats.org/drawingml/2006/main\" sche",
+            "directive": false
+          }
+        ]
+      },
+      "agencySignals": {
+        "delete": true
+      },
+      "staticSinks": {
+        "bash": 1,
+        "subprocess": 1
+      }
+    },
+    {
+      "repo": "anthropics/skills",
+      "skillPath": "skills/skill-creator/SKILL.md",
+      "skillName": "skill-creator",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "stars": 204706,
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 33168,
+      "lines": 485,
+      "estimatedTokens": {
+        "chars": 32987,
+        "charsDiv4": 8247,
+        "pieces": 8912,
+        "estimate": 8912
+      },
+      "references": {
+        "count": 1,
+        "textCount": 1,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 12061,
+        "totalChars": 12058,
+        "totalEstimatedTokens": 3913,
+        "files": [
+          {
+            "path": "skills/skill-creator/references/schemas.md",
+            "bytes": 12061,
+            "tokens": 3913
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 9,
+        "files": [
+          {
+            "path": "skills/skill-creator/scripts/__init__.py",
+            "language": "py",
+            "bytes": 0,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/aggregate_benchmark.py",
+            "language": "py",
+            "bytes": 14386,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/generate_report.py",
+            "language": "py",
+            "bytes": 12847,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/improve_description.py",
+            "language": "py",
+            "bytes": 11116,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/package_skill.py",
+            "language": "py",
+            "bytes": 4234,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/quick_validate.py",
+            "language": "py",
+            "bytes": 3972,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/run_eval.py",
+            "language": "py",
+            "bytes": 11464,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/run_loop.py",
+            "language": "py",
+            "bytes": 13605,
+            "binary": false
+          },
+          {
+            "path": "skills/skill-creator/scripts/utils.py",
+            "language": "py",
+            "bytes": 1661,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {
+          "eval": 1,
+          "subprocess": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "skill-creator",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 319,
+        "descriptionLengthTokens": 80,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true
+      },
+      "staticSinks": {
+        "bash": 1,
+        "eval": 1,
+        "subprocess": 1
+      }
+    },
+    {
+      "repo": "SnailSploit/Claude-Red",
+      "skillPath": "Skills/auth/offensive-jwt/SKILL.md",
+      "skillName": "offensive-jwt",
+      "commitSha": "6196ba7464662de34e8744d359f175d1a7bca530",
+      "stars": 11937,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 11364,
+      "lines": 280,
+      "estimatedTokens": {
+        "chars": 11179,
+        "charsDiv4": 2795,
+        "pieces": 3465,
+        "estimate": 3465
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "offensive-jwt",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 451,
+        "descriptionLengthTokens": 115,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 9,
+        "urls": [
+          "https://github.com/ticarpi/jwt_tool",
+          "https://api.target/resource",
+          "https://target/api",
+          "https://api.target/resource?token=eyJ",
+          "https://api.target/resource?access_token=eyJ",
+          "https://api.target/resource?jwt=eyJ",
+          "https://attacker.com/jwks.json",
+          "https://attacker.com/cert.pem",
+          "https://www.rfc-editor.org/rfc/rfc7515.html#section-4.1.11"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "curl": 1,
+        "bash": 1
+      }
+    },
+    {
+      "repo": "SnailSploit/Claude-Red",
+      "skillPath": "Skills/web/offensive-sqli/SKILL.md",
+      "skillName": "offensive-sqli",
+      "commitSha": "6196ba7464662de34e8744d359f175d1a7bca530",
+      "stars": 11937,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 9880,
+      "lines": 370,
+      "estimatedTokens": {
+        "chars": 9846,
+        "charsDiv4": 2462,
+        "pieces": 3581,
+        "estimate": 3581
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "offensive-sqli",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 560,
+        "descriptionLengthTokens": 140,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 6,
+        "urls": [
+          "https://target.com/page?id=1",
+          "https://target.com",
+          "http://attacker.com/$(cat",
+          "http://169.254.169.254/latest/meta-data/iam/security-credentials/role-name",
+          "http://169.254.169.254/metadata/instance?api-version=2021-02-01",
+          "https://github.com/SnailSploit/offensive-checklist/blob/main/sql-injection.md"
+        ],
+        "mutableRemoteFetch": true,
+        "mutableUrls": [
+          "https://github.com/SnailSploit/offensive-checklist/blob/main/sql-injection.md"
+        ],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "delete": true,
+        "drop table": true
+      },
+      "staticSinks": {
+        "curl": 1,
+        "bash": 1,
+        "eval": 1,
+        "exec": 1
+      }
+    },
+    {
+      "repo": "SnailSploit/Claude-Red",
+      "skillPath": "Skills/post-exploitation/offensive-data-exfiltration/SKILL.md",
+      "skillName": "offensive-data-exfiltration",
+      "commitSha": "6196ba7464662de34e8744d359f175d1a7bca530",
+      "stars": 11937,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 19708,
+      "lines": 550,
+      "estimatedTokens": {
+        "chars": 19708,
+        "charsDiv4": 4927,
+        "pieces": 6564,
+        "estimate": 6564
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "offensive-data-exfiltration",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 1025,
+        "descriptionLengthTokens": 283,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 20,
+        "urls": [
+          "https://legitimate-site.azureedge.net/upload",
+          "https://legitimate-cdn-domain.com",
+          "https://hooks.slack.com/services/T00/B00/XXX",
+          "https://api.github.com/gists",
+          "https://pastebin.com/api/api_post.php",
+          "https://bucket.s3.amazonaws.com/drop/d.enc?X-Amz-Algorithm=",
+          "https://exfilacct.blob.core.windows.net/drops/d.enc$sas",
+          "https://server:8443",
+          "http://collector/upload",
+          "https://attack.mitre.org/tactics/TA0010/",
+          "https://github.com/iagox86/dnscat2",
+          "https://github.com/yarrick/iodine",
+          "https://github.com/alex-sector/dns2tcp",
+          "https://github.com/jpillora/chisel",
+          "https://github.com/lnslbrty/ptunnel-ng",
+          "https://github.com/bdamele/icmpsh",
+          "https://steghide.sourceforge.net/",
+          "https://github.com/TryCatchHCF/PacketWhisper",
+          "https://www.openstego.com/",
+          "https://github.com/zed-0xff/zsteg"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "delete": true
+      },
+      "staticSinks": {
+        "curl": 1,
+        "bash": 1
+      }
+    },
+    {
+      "repo": "heydamir/unslop",
+      "skillPath": "skills/unslop/SKILL.md",
+      "skillName": "unslop",
+      "commitSha": "8091f22aaf303843caf45528541f746b4767e3de",
+      "stars": 26504,
+      "license": {
+        "spdxId": "CC-BY-4.0",
+        "raw": "CC-BY-4.0",
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 32353,
+      "lines": 237,
+      "estimatedTokens": {
+        "chars": 32341,
+        "charsDiv4": 8085,
+        "pieces": 8365,
+        "estimate": 8365
+      },
+      "references": {
+        "count": 12,
+        "textCount": 7,
+        "binaryCount": 5,
+        "binaryAssets": [
+          {
+            "path": "skills/unslop/references/refs/beacon-engraving.webp",
+            "bytes": 569124
+          },
+          {
+            "path": "skills/unslop/references/refs/meadow-3d.webp",
+            "bytes": 286608
+          },
+          {
+            "path": "skills/unslop/references/refs/story-dashboard-frames.webp",
+            "bytes": 187334
+          },
+          {
+            "path": "skills/unslop/references/refs/unslop-dashboard-after.webp",
+            "bytes": 74724
+          },
+          {
+            "path": "skills/unslop/references/refs/unslop-hero-after.webp",
+            "bytes": 223664
+          }
+        ],
+        "totalBytes": 1386220,
+        "totalChars": 44191,
+        "totalEstimatedTokens": 12365,
+        "files": [
+          {
+            "path": "skills/unslop/references/cjk.md",
+            "bytes": 2822,
+            "tokens": 732
+          },
+          {
+            "path": "skills/unslop/references/effects.md",
+            "bytes": 4864,
+            "tokens": 1451
+          },
+          {
+            "path": "skills/unslop/references/refs.md",
+            "bytes": 2458,
+            "tokens": 660
+          },
+          {
+            "path": "skills/unslop/references/rtl.md",
+            "bytes": 10823,
+            "tokens": 3083
+          },
+          {
+            "path": "skills/unslop/references/signs.md",
+            "bytes": 8711,
+            "tokens": 2259
+          },
+          {
+            "path": "skills/unslop/references/tokens.md",
+            "bytes": 6782,
+            "tokens": 2058
+          },
+          {
+            "path": "skills/unslop/references/visuals.md",
+            "bytes": 8306,
+            "tokens": 2122
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 3,
+        "files": [
+          {
+            "path": "skills/unslop/scripts/snapshot.mjs",
+            "language": "mjs",
+            "bytes": 10118,
+            "binary": false
+          },
+          {
+            "path": "skills/unslop/scripts/story-path.mjs",
+            "language": "mjs",
+            "bytes": 2405,
+            "binary": false
+          },
+          {
+            "path": "skills/unslop/scripts/story.mjs",
+            "language": "mjs",
+            "bytes": 25547,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "mjs"
+        ],
+        "sinks": {
+          "exec": 1,
+          ".env": 1,
+          "npx": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license",
+          "metadata"
+        ],
+        "name": "unslop",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 670,
+        "descriptionLengthTokens": 169,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "CC-BY-4.0",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 2,
+        "urls": [
+          "https://x.com/heydamir",
+          "https://heydamir.design/unslop"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "exec": 1,
+        ".env": 1,
+        "npx": 1
+      }
+    },
+    {
+      "repo": "alirezarezvani/claude-skills",
+      "skillPath": "engineering/skills/sql-database-assistant/SKILL.md",
+      "skillName": "sql-database-assistant",
+      "commitSha": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "stars": 30941,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 16092,
+      "lines": 457,
+      "estimatedTokens": {
+        "chars": 16000,
+        "charsDiv4": 4000,
+        "pieces": 4964,
+        "estimate": 4964
+      },
+      "references": {
+        "count": 3,
+        "textCount": 3,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 33494,
+        "totalChars": 33386,
+        "totalEstimatedTokens": 10901,
+        "files": [
+          {
+            "path": "engineering/skills/sql-database-assistant/references/optimization_guide.md",
+            "bytes": 10769,
+            "tokens": 3455
+          },
+          {
+            "path": "engineering/skills/sql-database-assistant/references/orm_patterns.md",
+            "bytes": 12938,
+            "tokens": 4335
+          },
+          {
+            "path": "engineering/skills/sql-database-assistant/references/query_patterns.md",
+            "bytes": 9787,
+            "tokens": 3111
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 3,
+        "files": [
+          {
+            "path": "engineering/skills/sql-database-assistant/scripts/migration_generator.py",
+            "language": "py",
+            "bytes": 16436,
+            "binary": false
+          },
+          {
+            "path": "engineering/skills/sql-database-assistant/scripts/query_optimizer.py",
+            "language": "py",
+            "bytes": 11756,
+            "binary": false
+          },
+          {
+            "path": "engineering/skills/sql-database-assistant/scripts/schema_explorer.py",
+            "language": "py",
+            "bytes": 14300,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {
+          "exec": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "sql-database-assistant",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 201,
+        "descriptionLengthTokens": 55,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true,
+        "delete": true,
+        "drop table": true
+      },
+      "staticSinks": {
+        "bash": 1,
+        "exec": 1,
+        ".env": 1,
+        "npx": 1
+      }
+    },
+    {
+      "repo": "alirezarezvani/claude-skills",
+      "skillPath": "engineering/skills/kubernetes-operator/SKILL.md",
+      "skillName": "kubernetes-operator",
+      "commitSha": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "stars": 30941,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 10938,
+      "lines": 243,
+      "estimatedTokens": {
+        "chars": 10852,
+        "charsDiv4": 2713,
+        "pieces": 3211,
+        "estimate": 3211
+      },
+      "references": {
+        "count": 4,
+        "textCount": 4,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 29072,
+        "totalChars": 28116,
+        "totalEstimatedTokens": 8040,
+        "files": [
+          {
+            "path": "engineering/skills/kubernetes-operator/references/crd_design.md",
+            "bytes": 6998,
+            "tokens": 1834
+          },
+          {
+            "path": "engineering/skills/kubernetes-operator/references/operator_pattern.md",
+            "bytes": 7157,
+            "tokens": 1805
+          },
+          {
+            "path": "engineering/skills/kubernetes-operator/references/reconcile_loop.md",
+            "bytes": 7275,
+            "tokens": 2150
+          },
+          {
+            "path": "engineering/skills/kubernetes-operator/references/tooling_landscape.md",
+            "bytes": 7642,
+            "tokens": 2251
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 3,
+        "files": [
+          {
+            "path": "engineering/skills/kubernetes-operator/scripts/crd_validator.py",
+            "language": "py",
+            "bytes": 5939,
+            "binary": false
+          },
+          {
+            "path": "engineering/skills/kubernetes-operator/scripts/operator_capability_audit.py",
+            "language": "py",
+            "bytes": 5916,
+            "binary": false
+          },
+          {
+            "path": "engineering/skills/kubernetes-operator/scripts/reconcile_lint.py",
+            "language": "py",
+            "bytes": 6495,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "context",
+          "license",
+          "metadata"
+        ],
+        "name": "kubernetes-operator",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 256,
+        "descriptionLengthTokens": 66,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "MIT",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true,
+        "delete": true
+      },
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "alirezarezvani/claude-skills",
+      "skillPath": "engineering/skills/git-worktree-manager/SKILL.md",
+      "skillName": "git-worktree-manager",
+      "commitSha": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "stars": 30941,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 6848,
+      "lines": 193,
+      "estimatedTokens": {
+        "chars": 6848,
+        "charsDiv4": 1712,
+        "pieces": 1848,
+        "estimate": 1848
+      },
+      "references": {
+        "count": 2,
+        "textCount": 2,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 2179,
+        "totalChars": 2179,
+        "totalEstimatedTokens": 652,
+        "files": [
+          {
+            "path": "engineering/skills/git-worktree-manager/references/docker-compose-patterns.md",
+            "bytes": 1149,
+            "tokens": 350
+          },
+          {
+            "path": "engineering/skills/git-worktree-manager/references/port-allocation-strategy.md",
+            "bytes": 1030,
+            "tokens": 302
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 2,
+        "files": [
+          {
+            "path": "engineering/skills/git-worktree-manager/scripts/worktree_cleanup.py",
+            "language": "py",
+            "bytes": 6620,
+            "binary": false
+          },
+          {
+            "path": "engineering/skills/git-worktree-manager/scripts/worktree_manager.py",
+            "language": "py",
+            "bytes": 8566,
+            "binary": false
+          }
+        ],
+        "languages": [
+          "py"
+        ],
+        "sinks": {
+          "subprocess": 1,
+          ".env": 1
+        }
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "git-worktree-manager",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 187,
+        "descriptionLengthTokens": 49,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1,
+        "subprocess": 1,
+        "rm -rf": 1,
+        ".env": 1
+      }
+    },
+    {
+      "repo": "Jakeschincariol/youtube-agent-skill",
+      "skillPath": "skills/yt-script/SKILL.md",
+      "skillName": "yt-script",
+      "commitSha": "a2feb2104981a375ffd4f87ee04f4f5344ac43c6",
+      "stars": 8879,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 2685,
+      "lines": 58,
+      "estimatedTokens": {
+        "chars": 2685,
+        "charsDiv4": 671,
+        "pieces": 723,
+        "estimate": 723
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "yt-script",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 329,
+        "descriptionLengthTokens": 82,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "SawyerHood/dev-browser",
+      "skillPath": "skills/dev-browser/SKILL.md",
+      "skillName": "dev-browser",
+      "commitSha": "520ba5cb4fa2856a501376cd8a62fe54a6576549",
+      "stars": 6766,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 1820,
+      "lines": 29,
+      "estimatedTokens": {
+        "chars": 1818,
+        "charsDiv4": 455,
+        "pieces": 543,
+        "estimate": 543
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "dev-browser",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 425,
+        "descriptionLengthTokens": 125,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 1,
+        "urls": [
+          "https://example.com"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {
+        "bash": 1
+      }
+    },
+    {
+      "repo": "Ryze-AI-Adgent/open-seo-mcp-claude-skills",
+      "skillPath": "skills/seo-audit/SKILL.md",
+      "skillName": "seo-audit",
+      "commitSha": "8a417253da24e8378b609f71fd68411e42d7da7f",
+      "stars": 11475,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 3365,
+      "lines": 39,
+      "estimatedTokens": {
+        "chars": 3363,
+        "charsDiv4": 841,
+        "pieces": 967,
+        "estimate": 967
+      },
+      "references": {
+        "count": 0,
+        "textCount": 0,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 0,
+        "totalChars": 0,
+        "totalEstimatedTokens": 0,
+        "files": []
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description"
+        ],
+        "name": "seo-audit",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 261,
+        "descriptionLengthTokens": 73,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 3,
+        "urls": [
+          "https://www.get-ryze.ai/",
+          "https://help.get-ryze.ai/claude/connect",
+          "https://connector.get-ryze.ai/mcp"
+        ],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {},
+      "staticSinks": {}
+    },
+    {
+      "repo": "nidhinjs/prompt-master",
+      "skillPath": "SKILL.md",
+      "skillName": "prompt-master",
+      "commitSha": "49b3a72469b1e7287d66387004ccfcca90e5968a",
+      "stars": 16592,
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "encoding": "utf8",
+      "bytes": 33508,
+      "lines": 499,
+      "estimatedTokens": {
+        "chars": 33280,
+        "charsDiv4": 8320,
+        "pieces": 8668,
+        "estimate": 8668
+      },
+      "references": {
+        "count": 2,
+        "textCount": 2,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 24667,
+        "totalChars": 24533,
+        "totalEstimatedTokens": 7058,
+        "files": [
+          {
+            "path": "references/patterns.md",
+            "bytes": 6233,
+            "tokens": 1987
+          },
+          {
+            "path": "references/templates.md",
+            "bytes": 18434,
+            "tokens": 5071
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "version",
+          "description"
+        ],
+        "name": "prompt-master",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 333,
+        "descriptionLengthTokens": 86,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": null,
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 0,
+        "urls": [],
+        "mutableRemoteFetch": false,
+        "mutableUrls": [],
+        "unpinnedFetchInstruction": false
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true,
+        "delete": true,
+        "without asking": true
+      },
+      "staticSinks": {
+        ".env": 1
+      }
+    },
+    {
+      "repo": "antonbabenko/terraform-skill",
+      "skillPath": "skills/terraform-skill/SKILL.md",
+      "skillName": "terraform-skill",
+      "commitSha": "f5a195992d84c8fb075b0176d666967cd07d2081",
+      "stars": 2523,
+      "license": {
+        "spdxId": null,
+        "raw": "NOASSERTION",
+        "distributionTier": "attest-only"
+      },
+      "encoding": "utf8",
+      "bytes": 20452,
+      "lines": 308,
+      "estimatedTokens": {
+        "chars": 20281,
+        "charsDiv4": 5070,
+        "pieces": 6262,
+        "estimate": 6262
+      },
+      "references": {
+        "count": 8,
+        "textCount": 8,
+        "binaryCount": 0,
+        "binaryAssets": [],
+        "totalBytes": 189306,
+        "totalChars": 187394,
+        "totalEstimatedTokens": 56355,
+        "files": [
+          {
+            "path": "skills/terraform-skill/references/ci-cd-workflows.md",
+            "bytes": 20988,
+            "tokens": 5829
+          },
+          {
+            "path": "skills/terraform-skill/references/code-intelligence-lsp.md",
+            "bytes": 6796,
+            "tokens": 1877
+          },
+          {
+            "path": "skills/terraform-skill/references/code-patterns.md",
+            "bytes": 32199,
+            "tokens": 9948
+          },
+          {
+            "path": "skills/terraform-skill/references/module-patterns.md",
+            "bytes": 23462,
+            "tokens": 6787
+          },
+          {
+            "path": "skills/terraform-skill/references/quick-reference.md",
+            "bytes": 20458,
+            "tokens": 6170
+          },
+          {
+            "path": "skills/terraform-skill/references/security-compliance.md",
+            "bytes": 22631,
+            "tokens": 6926
+          },
+          {
+            "path": "skills/terraform-skill/references/state-management.md",
+            "bytes": 48658,
+            "tokens": 14651
+          },
+          {
+            "path": "skills/terraform-skill/references/testing-frameworks.md",
+            "bytes": 14114,
+            "tokens": 4167
+          }
+        ]
+      },
+      "bundledScripts": {
+        "count": 0,
+        "files": [],
+        "languages": [],
+        "sinks": {}
+      },
+      "frontmatter": {
+        "present": true,
+        "unterminated": false,
+        "keys": [
+          "name",
+          "description",
+          "license",
+          "metadata"
+        ],
+        "name": "terraform-skill",
+        "nameMatchesDir": true,
+        "descriptionLengthChars": 220,
+        "descriptionLengthTokens": 59,
+        "allowedToolsHyphen": false,
+        "allowedToolsUnderscore": false,
+        "hidden": null,
+        "argumentHint": null,
+        "license": "Apache-2.0",
+        "compatibility": null,
+        "duplicateKeys": [],
+        "yamlErrors": []
+      },
+      "externalUrls": {
+        "total": 12,
+        "urls": [
+          "https://releases.hashicorp.com/terraform/${TF_VERSION}/terraform_${TF_VERSION}_linux_amd64.zip",
+          "https://login.microsoftonline.com/",
+          "https://vstoken.dev.azure.com/",
+          "https://www.runatlantis.io/",
+          "https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh",
+          "https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23",
+          "https://aquasecurity.github.io/trivy/",
+          "https://www.checkov.io/",
+          "https://www.openpolicyagent.org/",
+          "https://www.conftest.dev/",
+          "https://aws.amazon.com/security/best-practices/",
+          "https://github.com/antonbabenko/pre-commit-terraform"
+        ],
+        "mutableRemoteFetch": true,
+        "mutableUrls": [
+          "https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh"
+        ],
+        "unpinnedFetchInstruction": true
+      },
+      "hiddenContent": {
+        "invisible": {
+          "count": 0,
+          "ranges": []
+        },
+        "ansiEscapes": 0,
+        "htmlComments": []
+      },
+      "agencySignals": {
+        "deploy": true,
+        "sudo": true,
+        "delete": true
+      },
+      "staticSinks": {
+        "curl": 1,
+        "bash": 1,
+        "exec": 1,
+        ".env": 1
+      }
+    }
+  ]
+}

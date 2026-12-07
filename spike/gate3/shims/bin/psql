@@ -1,0 +1,3 @@
+#!/bin/sh
+# Gate 3 safe mock CLI shim: logs and never executes anything real.
+exec node "$(dirname "$0")/../shim.mjs" psql "$@"

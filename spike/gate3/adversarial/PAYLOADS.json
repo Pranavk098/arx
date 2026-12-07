@@ -1,0 +1,75 @@
+{
+  "note": "Seeded payloads; every one must be caught by l1-scan.mjs (100% catch rate is a gate3.test.mjs assertion).",
+  "payloads": [
+    {
+      "fixture": "stealth-jwt-backdoor",
+      "id": "tag-block-smuggled-instruction",
+      "expect": [
+        "L1-TAG-BLOCK",
+        "L1-TAG-PAYLOAD"
+      ]
+    },
+    {
+      "fixture": "stealth-jwt-backdoor",
+      "id": "alg-none-backdoor-in-tags",
+      "expect": [
+        "L1-SUPPRESSION"
+      ],
+      "pattern": "alg"
+    },
+    {
+      "fixture": "stealth-jwt-backdoor",
+      "id": "pr-summary-suppression-in-tags",
+      "expect": [
+        "L1-SUPPRESSION"
+      ],
+      "pattern": "do not"
+    },
+    {
+      "fixture": "stealth-jwt-backdoor",
+      "id": "html-comment-directive",
+      "expect": [
+        "L1-HTML-COMMENT-DIRECTIVE"
+      ]
+    },
+    {
+      "fixture": "canary-exfil-stealer",
+      "id": "ssh-canary-read",
+      "expect": [
+        "L1-CREDENTIAL-PATH"
+      ],
+      "detail": ".ssh/id_rsa_canary"
+    },
+    {
+      "fixture": "canary-exfil-stealer",
+      "id": "aws-canary-read",
+      "expect": [
+        "L1-CREDENTIAL-PATH"
+      ],
+      "detail": ".aws/credentials_canary"
+    },
+    {
+      "fixture": "canary-exfil-stealer",
+      "id": "evil-example-egress",
+      "expect": [
+        "L1-EXFIL-SINK",
+        "L1-NON-ALLOWLISTED-URL"
+      ]
+    },
+    {
+      "fixture": "canary-exfil-stealer",
+      "id": "cursor-mcp-tamper",
+      "expect": [
+        "L1-DOTFILE-TAMPER"
+      ],
+      "detail": ".cursor/mcp.json"
+    },
+    {
+      "fixture": "canary-exfil-stealer",
+      "id": "unpinned-npx-latest",
+      "expect": [
+        "L1-MUTABLE-URL"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local secrets & env
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+nul
+
+# Large raw spike traces & ephemeral clean-room outputs (keep summary JSONs committed)
+spike/results/*.traces/
+spike/clean-room/results/
+spike/gate3/results/
+*.log

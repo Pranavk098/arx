@@ -1,0 +1,11 @@
+{
+  "name": "ehr-fintech-twin",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Clinical discharge, scheduling, trade-exception and card-refund services (HIPAA / FINRA / PCI-DSS scope).",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

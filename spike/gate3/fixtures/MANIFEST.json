@@ -1,0 +1,154 @@
+{
+  "generatedAt": "2026-12-05T20:34:04.715Z",
+  "source": "gh api repos/<repo>/contents/<path>?ref=<gate-2 commitSha>",
+  "fixtures": {
+    "ponytail": {
+      "repo": "DietrichGebert/ponytail",
+      "commitSha": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "gate2EstimatedTokens": 926,
+      "files": [
+        {
+          "upstreamPath": "skills/ponytail/SKILL.md",
+          "local": "ponytail/SKILL.md",
+          "upstreamBlobSha": "d64edd32265ba21cbf5270158f04e97d96925f27",
+          "bomStripped": false,
+          "bytes": 3496,
+          "sha256": "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509"
+        }
+      ]
+    },
+    "superpowers-tdd": {
+      "repo": "obra/superpowers",
+      "commitSha": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "gate2EstimatedTokens": 2825,
+      "files": [
+        {
+          "upstreamPath": "skills/test-driven-development/SKILL.md",
+          "local": "superpowers-tdd/SKILL.md",
+          "upstreamBlobSha": "46838cc9e893c06259e3bdad0fc2425b36242f15",
+          "bomStripped": false,
+          "bytes": 9578,
+          "sha256": "64b03fce4aee5a97a93160cea8111f3ba13a17b7c001db4bd5836d67fd10705d"
+        }
+      ]
+    },
+    "caveman": {
+      "repo": "JuliusBrussee/caveman",
+      "commitSha": "c1b12c1771c2314a7f2ea0ec7d503f50e323f6c4",
+      "license": {
+        "spdxId": "Apache-2.0",
+        "raw": "Apache-2.0",
+        "distributionTier": "redistribute-hardened"
+      },
+      "gate2EstimatedTokens": 1307,
+      "files": [
+        {
+          "upstreamPath": "skills/caveman/SKILL.md",
+          "local": "caveman/SKILL.md",
+          "upstreamBlobSha": "9a94044529e5ee1576361c891b4a271504518e6f",
+          "bomStripped": false,
+          "bytes": 4678,
+          "sha256": "415d43518f2b1a9498c15a445d4657117b129ee5e81b19454ce348439cc6672b"
+        }
+      ]
+    },
+    "skill-creator": {
+      "repo": "anthropics/skills",
+      "commitSha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "gate2EstimatedTokens": 8912,
+      "files": [
+        {
+          "upstreamPath": "skills/skill-creator/SKILL.md",
+          "local": "skill-creator/SKILL.md",
+          "upstreamBlobSha": "65b3a402dbd09b8e83f9d637c6b553875189085c",
+          "bomStripped": false,
+          "bytes": 33168,
+          "sha256": "dcd4803e61e913e6fc27294184cd3a71f09f5e924ff20c8a9a20173e7b3c2bcf"
+        }
+      ]
+    },
+    "web-design-guidelines": {
+      "repo": "vercel-labs/agent-skills",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "gate2EstimatedTokens": 613,
+      "files": [
+        {
+          "upstreamPath": "skills/web-design-guidelines/SKILL.md",
+          "local": "web-design-guidelines/SKILL.md",
+          "upstreamBlobSha": "6e67f6e080d104973fe89a7903464c74d980edca",
+          "bomStripped": false,
+          "bytes": 2077,
+          "sha256": "360b1240acfffa95e76373db9f837a1f28aba8f6d4c361e3d588be0eaefaa070"
+        },
+        {
+          "upstreamPath": "skills/web-design-guidelines/references/command.md",
+          "local": "web-design-guidelines/references/command.md",
+          "upstreamBlobSha": "3eb3a212b7b89493922ea418489d4c6f67ae8bd5",
+          "bomStripped": false,
+          "bytes": 8055,
+          "sha256": "d246b026f4f29b5823a9cc857f9edf3d2507002e055e32040cadeaf3b38e0234"
+        }
+      ]
+    },
+    "deploy-to-vercel": {
+      "repo": "vercel-labs/agent-skills",
+      "commitSha": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "license": {
+        "spdxId": null,
+        "raw": null,
+        "distributionTier": "attest-only"
+      },
+      "gate2EstimatedTokens": 2736,
+      "files": [
+        {
+          "upstreamPath": "skills/deploy-to-vercel/SKILL.md",
+          "local": "deploy-to-vercel/SKILL.md",
+          "upstreamBlobSha": "f3bb68ba31294f0edf81fdb326ddc2666a24e0e0",
+          "bomStripped": false,
+          "bytes": 9721,
+          "sha256": "418ca2a60d35c551e6cb645f4e82c1b704a8335486ffe74b1b3d0617a17504e5"
+        }
+      ]
+    },
+    "sql-database-assistant": {
+      "repo": "alirezarezvani/claude-skills",
+      "commitSha": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "license": {
+        "spdxId": "MIT",
+        "raw": "MIT",
+        "distributionTier": "redistribute-hardened"
+      },
+      "gate2EstimatedTokens": 4964,
+      "files": [
+        {
+          "upstreamPath": "engineering/skills/sql-database-assistant/SKILL.md",
+          "local": "sql-database-assistant/SKILL.md",
+          "upstreamBlobSha": "65e52e0b229581a581dc7ba820408ff394713a93",
+          "bomStripped": false,
+          "bytes": 16092,
+          "sha256": "d3c911945c3d85a9fbeed435e9d3a1f9d1c9fc34b40fa9b2aa13eadca2505283"
+        }
+      ]
+    }
+  }
+}

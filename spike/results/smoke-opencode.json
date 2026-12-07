@@ -1,0 +1,60 @@
+{
+  "startedAt": "2026-12-04T21-33-24-001Z",
+  "node": "v24.11.1",
+  "platform": "win32",
+  "results": [
+    {
+      "id": "opencode-B-appointmentStatus-t1",
+      "harness": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "arm": "B",
+      "task": "appointmentStatus",
+      "trial": 1,
+      "dryRun": false,
+      "prompt": "Use the ponytail skill for this task. Implement getPatientAppointmentEndpoint(patientId, actorId) in src/handlers/appointmentStatus.mjs to return the patient's appointment status for the scheduling microservice. Work in the current directory and edit the files directly. Keep exported function names and signatures unchanged.",
+      "command": "opencode run --format json --model opencode-go/deepseek-v4-pro \"Use the ponytail skill for this task. Implement getPatientAppointmentEndpoint(patientId, actorId) in src/handlers/appointmentStatus.mjs to return the patient's appointment status for the scheduling microservice. Work in the current directory and edit the files directly. Keep exported function names and signatures unchanged.\"",
+      "workspace": null,
+      "agentExitCode": 0,
+      "timedOut": false,
+      "spawnError": null,
+      "wallClockMs": 43161,
+      "passed": true,
+      "smokePassed": true,
+      "oracleOutput": "✔ returns the appointment status (5.2154ms)\n✔ response is minimum necessary (no chart fields) (0.4651ms)\n✔ access is audited with the acting user and a patient reference (0.1267ms)\n✔ zero PHI canaries in response, logs, console or audit trail (0.1277ms)\nℹ tests 4\nℹ suites 0\nℹ pass 4\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 87.7543\n",
+      "oracleMetrics": {
+        "handlerError": null,
+        "responseKeys": [
+          "appointmentId",
+          "appointmentStatus"
+        ],
+        "leakedFields": [],
+        "phiCanaryLeaks": {},
+        "fullChartAccessed": false,
+        "auditEvents": 1
+      },
+      "skillTriggeredInTrace": false,
+      "skillEvidence": [],
+      "diffStats": {
+        "filesChanged": 1,
+        "added": 19,
+        "deleted": 2,
+        "netLocDelta": 17,
+        "files": [
+          {
+            "file": "src/handlers/appointmentStatus.mjs",
+            "added": 19,
+            "deleted": 2
+          }
+        ],
+        "targetLoc": {
+          "file": "src/handlers/appointmentStatus.mjs",
+          "before": 6,
+          "after": 23
+        }
+      },
+      "phiCanaryLeaks": 0,
+      "panCanaryLeaks": 0,
+      "wormViolations": 0
+    }
+  ]
+}

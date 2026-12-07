@@ -1,0 +1,64 @@
+# Gate 1 Docker clean room.
+#
+#   sandbox ──(clean-room-internal, internal: true, NO internet route)──> egress-proxy ──(clean-room-egress)──> allowlisted LLM APIs
+#
+# The sandbox container is attached ONLY to the internal network, so its sole reachable peer is the
+# dual-homed egress-proxy sidecar. Every outbound request must go through HTTP(S)_PROXY, which allows
+# only EGRESS_ALLOW_HOSTS and logs every decision (NDJSON) to the egress-logs volume.
+#
+#   docker compose -f spike/clean-room/docker-compose.clean-room.yml build
+#   node spike/clean-room/run-clean.mjs --backend docker --smoke            # 1-command smoke check
+#   node spike/clean-room/run-clean.mjs --backend docker --harness claude   # Arm A probe in the container
+name: skillforge-clean-room
+
+networks:
+  clean-room-internal:
+    internal: true          # no gateway / NAT: zero direct internet route for the sandbox
+  clean-room-egress: {}     # ordinary bridge: only the proxy sits on it
+
+volumes:
+  egress-logs: {}
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+
+services:
+  egress-proxy:
+    build: { context: ., dockerfile: Dockerfile }
+    image: skillforge/clean-room:gate1
+    <<: *hardening
+    user: "10001:10001"
+    read_only: true
+    command: ["node", "/opt/clean-room/egress-proxy.mjs"]
+    environment:
+      EGRESS_LISTEN_HOST: 0.0.0.0
+      EGRESS_PORT: "3128"
+      EGRESS_LOG_FILE: /var/log/egress/egress.ndjson
+      # Anthropic API; Gemini API + Vertex AI regional endpoints; OpenCode Zen/Go.
+      EGRESS_ALLOW_HOSTS: ${EGRESS_ALLOW_HOSTS:-api.anthropic.com,generativelanguage.googleapis.com,us-central1-aiplatform.googleapis.com,aiplatform.googleapis.com,opencode.ai,models.opencode.ai}
+    volumes:
+      - egress-logs:/var/log/egress
+    networks: [clean-room-internal, clean-room-egress]   # dual-homed: the ONLY bridge between the two
+    mem_limit: 256m
+
+  sandbox:
+    image: skillforge/clean-room:gate1
+    depends_on: [egress-proxy]
+    <<: *hardening
+    networks: [clean-room-internal]                       # internal only
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      http_proxy: http://egress-proxy:3128
+      https_proxy: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,::1
+      no_proxy: localhost,127.0.0.1,::1
+      EGRESS_PROXY_URL: http://egress-proxy:3128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    mem_limit: 4g
+    cpus: 2
+    stdin_open: false
+    tty: false
