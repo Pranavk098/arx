@@ -1,0 +1,28 @@
+{
+  "name": "@skillforge/attest",
+  "version": "0.1.0",
+  "description": "Offline-verifiable evidence bundles: CycloneDX 1.6 AIBOM, SLSA v1.0 provenance, in-toto v1 DeltaScorecard statement, DSSE v1 envelope (Ed25519 / ECDSA P-256) and SARIF 2.1.0 reports.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -b ../hardener && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/ir": "0.1.0",
+    "@skillforge/static-gate": "0.1.0"
+  },
+  "devDependencies": {
+    "@skillforge/hardener": "0.1.0"
+  }
+}

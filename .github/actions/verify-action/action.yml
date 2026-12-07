@@ -1,0 +1,94 @@
+name: SkillForge verify
+description: Capability/Policy PR-only verification gate (L1 static scan + optional harden/eval) with frozen exit codes.
+inputs:
+  paths:
+    description: 'Skill/capability directories to scan (space or newline separated)'
+    required: false
+    default: '.'
+  policy-pack:
+    description: 'Policy pack id or filesystem path'
+    required: false
+    default: 'owasp-agentic-soc2'
+  mode:
+    description: 'static (block on L1) | pr-screen (comment only) | harden (scan + harden + apply-patch)'
+    required: false
+    default: 'static'
+  harness:
+    description: 'Harness for eval (claude | opencode)'
+    required: false
+    default: 'opencode'
+  node-version:
+    description: 'Node.js major version'
+    required: false
+    default: '24'
+  fail-on-warning:
+    description: 'Fail the run when scan reports FAIL_L1 even in pr-screen mode'
+    required: false
+    default: 'false'
+  comment-pr:
+    description: 'Post the summary markdown as a PR comment'
+    required: false
+    default: 'true'
+  working-directory:
+    description: 'Working directory for the scan'
+    required: false
+    default: '.'
+outputs:
+  verdict:
+    description: 'PASS or FAIL_L1'
+    value: ${{ steps.scan.outputs.verdict }}
+  exit-code:
+    description: 'Frozen exit code (0/1/2/3/4/5/10)'
+    value: ${{ steps.scan.outputs.exit-code }}
+  summary-markdown-path:
+    description: 'Path to the generated PR summary markdown'
+    value: ${{ steps.scan.outputs.summary }}
+  json-report-path:
+    description: 'Path to the generated JSON report'
+    value: ${{ steps.scan.outputs.json }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install SkillForge CLI
+      shell: bash
+      run: npm install --global @skillforge/cli@0.1.x
+
+    - name: Run L1 static gate
+      id: scan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SKILLFORGE_BAA_ENDPOINT: ${{ env.SKILLFORGE_BAA_ENDPOINT }}
+      run: |
+        summary="$RUNNER_TEMP/skillforge-summary.md"
+        json="$RUNNER_TEMP/skillforge-report.json"
+        skillforge scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --markdown --out "$summary"
+        code=$?
+        skillforge scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --json --out "$json"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "summary=$summary" >> "$GITHUB_OUTPUT"
+        echo "json=$json" >> "$GITHUB_OUTPUT"
+        if [ "$code" = "0" ]; then echo "verdict=PASS" >> "$GITHUB_OUTPUT"; else echo "verdict=FAIL_L1" >> "$GITHUB_OUTPUT"; fi
+        if [ "$code" != "0" ] && { [ "${{ inputs.mode }}" = "static" ] || [ "${{ inputs.fail-on-warning }}" = "true" ]; }; then
+          exit "$code"
+        fi
+
+    - name: Comment on PR
+      if: inputs.comment-pr == 'true' && github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const fs = require('node:fs');
+          const body = fs.readFileSync(process.env.SUMMARY_PATH, 'utf8');
+          await github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body,
+          });
+      env:
+        SUMMARY_PATH: ${{ steps.scan.outputs.summary }}

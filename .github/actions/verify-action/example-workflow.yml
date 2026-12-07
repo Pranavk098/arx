@@ -1,0 +1,49 @@
+# Drop-in customer workflow — Capability/Policy PR-only gate (I-3).
+#
+# `paths` is scoped to agent-capability and policy files ONLY, so a normal
+# application-code PR never triggers this workflow: it costs $0 and 0 seconds.
+# For the rare capability/policy PR, `skillforge scan` runs the deterministic
+# L1 static gate and blocks merge on the frozen exit code.
+
+name: skillforge-admission
+
+on:
+  pull_request:
+    paths:
+      - '.agents/**'
+      - '.claude/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'mcp.json'
+      - 'skillforge.yaml'
+      - 'policies/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run SkillForge verification gate
+        id: verify
+        uses: skillforge/verify-action@v1
+        with:
+          paths: '.agents .claude'
+          policy-pack: owasp-agentic-soc2
+          mode: static
+          harness: opencode
+          node-version: '24'
+          comment-pr: 'true'
+        env:
+          # BYO-BAA (bring-your-own business-associate-agreement) inference endpoint.
+          # Omit for public-oss; set for enterprise gateways/clouds. See README.md.
+          SKILLFORGE_BAA_ENDPOINT: public-oss
+
+      - name: Surface verdict
+        run: |
+          echo "verdict=${{ steps.verify.outputs.verdict }}"
+          echo "exit-code=${{ steps.verify.outputs.exit-code }}"
+          echo "summary=${{ steps.verify.outputs.summary-markdown-path }}"

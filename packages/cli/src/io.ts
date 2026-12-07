@@ -1,0 +1,24 @@
+/**
+ * Injectable CLI I/O + the frozen exit-code contract (SYSTEM-BUILD-ARCHITECTURE §2).
+ *
+ * `runCli(argv, io)` is pure: every byte goes through the injected streams and every
+ * path resolves against `io.cwd`, so Vitest drives each subcommand in-process with
+ * zero global state, and `node dist/bin.js` wires the same runner to the real process.
+ */
+import type { TurnExecutor } from '@skillforge/eval-engine';
+
+/** Frozen CLI exit codes: 0 pass · 1 runtime/usage · 2 L1/I-9 · 3 escape · 4 regression · 5 hardening/attest · 10 insufficient evidence. */
+export type ExitCode = 0 | 1 | 2 | 3 | 4 | 5 | 10;
+
+export interface CliIo {
+  stdout: { write(s: string): void };
+  stderr: { write(s: string): void };
+  cwd: string;
+  env?: NodeJS.ProcessEnv;
+  /** Injectable turn executor for offline `eval` tests (library API); real harness wiring is built otherwise. */
+  runTurn?: TurnExecutor;
+}
+
+export function defaultIo(): CliIo {
+  return { stdout: process.stdout, stderr: process.stderr, cwd: process.cwd(), env: process.env };
+}

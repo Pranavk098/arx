@@ -1,0 +1,33 @@
+{
+  "name": "@skillforge/cli",
+  "version": "0.1.0",
+  "description": "SkillForge single-binary self-hosted CLI (`skillforge`) wiring IR ingestion, the L1 static gate, deterministic hardening, client-side patching, SKILLCLASH compilation, activation indexing and behavioral evaluation.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "bin": {
+    "skillforge": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/adapters": "0.1.0",
+    "@skillforge/attest": "0.1.0",
+    "@skillforge/eval-engine": "0.1.0",
+    "@skillforge/hardener": "0.1.0",
+    "@skillforge/ir": "0.1.0",
+    "@skillforge/sandbox": "0.1.0",
+    "@skillforge/static-gate": "0.1.0"
+  }
+}
