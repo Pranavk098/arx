@@ -1,0 +1,28 @@
+{
+  "name": "@skillforge/ir",
+  "version": "0.1.0",
+  "description": "Format-agnostic, content-addressed CapabilityIR, SKILL.md ingestor, and the six frozen v0.1 SkillForge contracts.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schemas/*": "./schemas/*"
+  },
+  "files": [
+    "dist",
+    "schemas"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "schemas:export": "tsx src/export-schemas.ts"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}

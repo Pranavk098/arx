@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.skillforge.local/v0.1/attestation-bundle.schema.json",
+  "title": "attestation-bundle",
+  "type": "object",
+  "properties": {
+    "bundleVersion": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "irId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "patchDigestSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scorecardSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "irId",
+        "patchDigestSha256",
+        "scorecardSha256"
+      ]
+    },
+    "aibom": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "format": {
+          "type": "string",
+          "const": "CycloneDX"
+        },
+        "specVersion": {
+          "type": "string",
+          "pattern": "^1\\.(?:[6-9]|\\d{2,})$"
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "format",
+        "specVersion"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "predicateType": {
+          "type": "string",
+          "const": "https://slsa.dev/provenance/v1"
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "predicateType"
+      ]
+    },
+    "scorecardStatement": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "statementType": {
+          "type": "string",
+          "const": "https://in-toto.io/Statement/v1"
+        },
+        "predicateType": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "statementType",
+        "predicateType"
+      ]
+    },
+    "dsse": {
+      "type": "object",
+      "properties": {
+        "payloadType": {
+          "type": "string",
+          "const": "application/vnd.in-toto+json"
+        },
+        "envelopeSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "signingMode": {
+          "type": "string",
+          "enum": [
+            "keyless-oidc",
+            "customer-ca",
+            "offline-key"
+          ]
+        },
+        "certificateIdentity": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rekorLogIndex": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "payloadType",
+        "envelopeSha256",
+        "signingMode",
+        "certificateIdentity",
+        "rekorLogIndex"
+      ]
+    },
+    "evidenceDisclaimer": {
+      "type": "string",
+      "const": "This bundle is verifiable empirical test evidence of the behaviors measured under the recorded protocol, harness version and model snapshot. It makes no warranty of regulatory compliance, and dynamic runs do not prove the absence of time-bombed or sandbox-evading malware."
+    }
+  },
+  "required": [
+    "bundleVersion",
+    "createdAt",
+    "subject",
+    "aibom",
+    "provenance",
+    "scorecardStatement",
+    "dsse",
+    "evidenceDisclaimer"
+  ]
+}

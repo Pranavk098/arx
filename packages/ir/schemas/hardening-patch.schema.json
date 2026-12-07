@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.skillforge.local/v0.1/hardening-patch.schema.json",
+  "title": "hardening-patch",
+  "type": "object",
+  "properties": {
+    "targetIrId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "licenseTier": {
+      "type": "string",
+      "enum": [
+        "redistribute-hardened",
+        "attest+patch",
+        "attest-only"
+      ]
+    },
+    "operatorsApplied": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "OP-3",
+          "OP-4",
+          "SCOPED-MERGE",
+          "ACTIVATION-INDEX",
+          "OP-1",
+          "OP-2"
+        ]
+      }
+    },
+    "distributionMode": {
+      "type": "string",
+      "enum": [
+        "client-side-patch",
+        "redistribute-hardened",
+        "attest-only"
+      ]
+    },
+    "postHardenAudit": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACCEPT",
+            "REJECT"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string",
+                "enum": [
+                  "diff-injection",
+                  "l1-rescan",
+                  "red-team-escape",
+                  "human-review"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "check",
+              "severity",
+              "message"
+            ]
+          }
+        },
+        "auditedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      },
+      "required": [
+        "status",
+        "findings",
+        "auditedAt"
+      ]
+    },
+    "semanticDiffMarkdown": {
+      "type": "string",
+      "minLength": 1
+    },
+    "patchDigestSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "tokenDelta": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "delta": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "delta"
+      ]
+    }
+  },
+  "required": [
+    "targetIrId",
+    "licenseTier",
+    "operatorsApplied",
+    "distributionMode",
+    "postHardenAudit",
+    "semanticDiffMarkdown",
+    "patchDigestSha256",
+    "tokenDelta"
+  ]
+}

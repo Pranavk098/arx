@@ -1,0 +1,24 @@
+{
+  "name": "skillforge",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "ci:guards": "node scripts/ci-guards.mjs",
+    "schemas:export": "npm run schemas:export --workspace @skillforge/ir"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
+    "typescript": "~5.7.3",
+    "vitest": "^5.1.2"
+  }
+}

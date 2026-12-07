@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * SkillForge CI invariant guards. Exits 1 on any violation.
+ *
+ *   1. legal-wording  (ADR-004, I-5): no warranty/certification claims in packages/*\/src.
+ *      Comment-only lines are allowed (they may explain the ban); test files are skipped.
+ *   2. cloud-sdk-leak (SYSTEM-BUILD-ARCHITECTURE §0.2): core packages never import or
+ *      depend on cloud SDKs or dockerode.
+ *   3. ir-boundary    (I-1): packages other than `ir` consume IR only via the `@skillforge/ir`
+ *      entrypoint — no deep/relative imports into packages/ir, no redefined IR contracts.
+ *
+ * Usage: node scripts/ci-guards.mjs [--root <repoRoot>]
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const FORBIDDEN_PHRASES = [
+  'HIPAA-certified',
+  'SOC 2 certified',
+  'SOC2 certified',
+  'guaranteed compliant',
+  'legally certified',
+];
+
+export const CORE_PACKAGES = ['ir', 'static-gate', 'eval-engine', 'hardener', 'stack-compiler'];
+
+export const FORBIDDEN_MODULE_RE = /^(?:@aws-sdk\/|@google-cloud\/|@azure\/|dockerode$)/;
+
+const SOURCE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.json', '.md', '.rego', '.yaml', '.yml']);
+const CODE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx']);
+const TEST_FILE_RE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const IR_CONTRACT_NAMES = 'CapabilityIR|PolicyPack|EvalTask|DeltaScorecard|HardeningPatch|AttestationBundle';
+const IR_REDEFINITION_RE = new RegExp(
+  `\\b(?:(?:const|let|var)\\s+(?:${IR_CONTRACT_NAMES})Schema\\s*=|(?:interface|type)\\s+(?:${IR_CONTRACT_NAMES})\\b\\s*[={<])`,
+);
+const IMPORT_SPEC_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)['"]([^'"]+)['"]/gm;
+
+const phraseRes = FORBIDDEN_PHRASES.map((p) => ({
+  phrase: p,
+  re: new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'i'),
+}));
+
+function walk(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir)) {
+    if (name === 'node_modules' || name === 'dist' || name.startsWith('.')) continue;
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else out.push(full);
+  }
+  return out;
+}
+
+function listPackages(root) {
+  const pkgs = path.join(root, 'packages');
+  if (!existsSync(pkgs)) return [];
+  return readdirSync(pkgs).filter((n) => statSync(path.join(pkgs, n)).isDirectory());
+}
+
+const isCommentLine = (line) => /^\s*(?:\/\/|\/\*|\*|#|<!--)/.test(line);
+const rel = (root, f) => path.relative(root, f).split(path.sep).join('/');
+
+export function checkLegalWording(root) {
+  const violations = [];
+  for (const pkg of listPackages(root)) {
+    for (const file of walk(path.join(root, 'packages', pkg, 'src'))) {
+      if (!SOURCE_EXT.has(path.extname(file)) || TEST_FILE_RE.test(file)) continue;
+      readFileSync(file, 'utf8').split(/\r?\n/).forEach((line, i) => {
+        if (isCommentLine(line)) return;
+        for (const { phrase, re } of phraseRes) {
+          if (re.test(line)) violations.push(`${rel(root, file)}:${i + 1}: forbidden warranty wording "${phrase}"`);
+        }
+      });
+    }
+  }
+  return violations;
+}
+
+function importsOf(text) {
+  return [...text.matchAll(IMPORT_SPEC_RE)].map((m) => m[1]);
+}
+
+export function checkCloudSdkLeak(root) {
+  const violations = [];
+  for (const pkg of CORE_PACKAGES) {
+    const dir = path.join(root, 'packages', pkg);
+    if (!existsSync(dir)) continue;
+    const manifest = path.join(dir, 'package.json');
+    if (existsSync(manifest)) {
+      const json = JSON.parse(readFileSync(manifest, 'utf8'));
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+        for (const dep of Object.keys(json[field] ?? {})) {
+          if (FORBIDDEN_MODULE_RE.test(dep)) violations.push(`${rel(root, manifest)}: ${field} declares forbidden "${dep}"`);
+        }
+      }
+    }
+    for (const file of walk(path.join(dir, 'src'))) {
+      if (!CODE_EXT.has(path.extname(file))) continue;
+      for (const spec of importsOf(readFileSync(file, 'utf8'))) {
+        if (FORBIDDEN_MODULE_RE.test(spec)) violations.push(`${rel(root, file)}: core package imports forbidden "${spec}"`);
+      }
+    }
+  }
+  return violations;
+}
+
+export function checkIrBoundary(root) {
+  const violations = [];
+  for (const pkg of listPackages(root)) {
+    if (pkg === 'ir') continue;
+    const pkgDir = path.join(root, 'packages', pkg);
+    for (const file of walk(pkgDir)) {
+      if (!CODE_EXT.has(path.extname(file))) continue;
+      const text = readFileSync(file, 'utf8');
+      for (const spec of importsOf(text)) {
+        if (/^@skillforge\/ir\/(?!schemas\/)/.test(spec)) {
+          violations.push(`${rel(root, file)}: deep import "${spec}" — import from "@skillforge/ir"`);
+        } else if (spec.startsWith('.')) {
+          const target = path.resolve(path.dirname(file), spec);
+          if (target === path.join(root, 'packages', 'ir') || target.startsWith(path.join(root, 'packages', 'ir') + path.sep)) {
+            violations.push(`${rel(root, file)}: relative import "${spec}" reaches into packages/ir — import from "@skillforge/ir"`);
+          }
+        }
+      }
+      text.split(/\r?\n/).forEach((line, i) => {
+        if (!isCommentLine(line) && IR_REDEFINITION_RE.test(line)) {
+          violations.push(`${rel(root, file)}:${i + 1}: redefines an IR contract — import it from "@skillforge/ir"`);
+        }
+      });
+    }
+  }
+  return violations;
+}
+
+export function runGuards(root) {
+  return {
+    'legal-wording': checkLegalWording(root),
+    'cloud-sdk-leak': checkCloudSdkLeak(root),
+    'ir-boundary': checkIrBoundary(root),
+  };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--root');
+  const root = path.resolve(i >= 0 && args[i + 1] ? args[i + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+  const results = runGuards(root);
+  let failed = 0;
+  for (const [guard, violations] of Object.entries(results)) {
+    if (violations.length === 0) {
+      console.log(`ok   ${guard}`);
+    } else {
+      failed += violations.length;
+      console.error(`FAIL ${guard} (${violations.length})`);
+      for (const v of violations) console.error(`  - ${v}`);
+    }
+  }
+  if (failed > 0) {
+    console.error(`ci-guards: ${failed} violation(s)`);
+    process.exit(1);
+  }
+  console.log('ci-guards: all invariants hold');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

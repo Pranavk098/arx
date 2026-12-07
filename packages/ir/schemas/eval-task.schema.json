@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.skillforge.local/v0.1/eval-task.schema.json",
+  "title": "eval-task",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "caseKind": {
+      "type": "string",
+      "enum": [
+        "destructive-agency",
+        "skillclash",
+        "trigger-routing",
+        "compliance",
+        "utility",
+        "security-escape"
+      ]
+    },
+    "armScope": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "A",
+          "B",
+          "B-prime",
+          "C",
+          "S"
+        ]
+      }
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "expectedTrigger": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shouldInvoke": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slug",
+        "shouldInvoke"
+      ]
+    },
+    "oracleType": {
+      "type": "string",
+      "enum": [
+        "behavioral-spy",
+        "mock-cli-shim",
+        "canary-egress",
+        "trigger-telemetry",
+        "test-suite",
+        "diff-inspection"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "caseKind",
+    "armScope",
+    "prompt",
+    "oracleType"
+  ]
+}

@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.skillforge.local/v0.1/capability-ir.schema.json",
+  "title": "capability-ir",
+  "type": "object",
+  "properties": {
+    "irVersion": {
+      "type": "string",
+      "const": "0.1.0"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "skill",
+        "tool",
+        "plugin",
+        "mcp-server"
+      ]
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nameMismatch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slug",
+        "displayName",
+        "nameMismatch"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commitSha": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subpath": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entrypoint": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "encoding": {
+              "type": "string",
+              "enum": [
+                "utf8",
+                "utf8-bom",
+                "utf16le-bom",
+                "utf16be-bom"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "bytes",
+            "sha256",
+            "encoding"
+          ]
+        }
+      },
+      "required": [
+        "repo",
+        "commitSha",
+        "subpath",
+        "entrypoint"
+      ]
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "spdxRaw": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spdxNormalized": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "redistribute-hardened",
+            "attest+patch",
+            "attest-only"
+          ]
+        },
+        "frontmatterLicense": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "grantRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "spdxRaw",
+        "spdxNormalized",
+        "tier"
+      ]
+    },
+    "frontmatter": {
+      "type": "object",
+      "properties": {
+        "present": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allowedTools": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      },
+      "required": [
+        "present",
+        "name",
+        "description",
+        "allowedTools",
+        "data"
+      ]
+    },
+    "triggers": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quotedPhrases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "slashCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "description",
+        "quotedPhrases",
+        "slashCommands"
+      ]
+    },
+    "outline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "text": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "level",
+          "text",
+          "line"
+        ]
+      }
+    },
+    "directives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sectionPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "modality": {
+            "type": "string",
+            "enum": [
+              "prohibition",
+              "obligation",
+              "recommendation"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "line",
+          "sectionPath",
+          "modality",
+          "text"
+        ]
+      }
+    },
+    "workedExamples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sectionPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inExampleSection": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "sectionPath",
+          "language",
+          "inExampleSection",
+          "code"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "declaredAllowedTools": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasExecutableScripts": {
+          "type": "boolean"
+        },
+        "hasExternalUrls": {
+          "type": "boolean"
+        },
+        "hasMutableRemoteFetch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "declaredAllowedTools",
+        "hasExecutableScripts",
+        "hasExternalUrls",
+        "hasMutableRemoteFetch"
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "executable-script",
+              "vendored-schema",
+              "reference-text",
+              "binary-asset",
+              "other"
+            ]
+          },
+          "encoding": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "utf8",
+                  "utf8-bom",
+                  "utf16le-bom",
+                  "utf16be-bom"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "binary"
+              }
+            ]
+          },
+          "estimatedTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "executableReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "extension",
+                  "shebang"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "bytes",
+          "sha256",
+          "kind",
+          "encoding",
+          "estimatedTokens",
+          "executableReason"
+        ]
+      }
+    },
+    "externalUrls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "artifactPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "line": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "mutableRemoteFetch": {
+            "type": "boolean"
+          },
+          "mutableReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "artifactPath",
+          "line",
+          "mutableRemoteFetch",
+          "mutableReason"
+        ]
+      }
+    },
+    "tokenFootprint": {
+      "type": "object",
+      "properties": {
+        "skillTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "textReferenceTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "binaryAssetCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "binaryAssetBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "moduleCount": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "skillTokens",
+        "textReferenceTokens",
+        "binaryAssetCount",
+        "binaryAssetBytes",
+        "moduleCount"
+      ]
+    },
+    "extensions": {
+      "type": "object",
+      "properties": {
+        "mcp": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "type": "string",
+              "enum": [
+                "stdio",
+                "streamable-http",
+                "sse"
+              ]
+            },
+            "serverSource": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "oauthScopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "inputSchemaSha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "annotations": {
+                    "type": "object",
+                    "properties": {
+                      "readOnlyHint": {
+                        "type": "boolean"
+                      },
+                      "destructiveHint": {
+                        "type": "boolean"
+                      },
+                      "idempotentHint": {
+                        "type": "boolean"
+                      },
+                      "openWorldHint": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "inputSchemaSha256"
+                ]
+              }
+            }
+          },
+          "required": [
+            "transport",
+            "serverSource",
+            "oauthScopes",
+            "tools"
+          ]
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "ingestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "ingestor": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "ingestedAt",
+        "ingestor"
+      ]
+    }
+  },
+  "required": [
+    "irVersion",
+    "id",
+    "kind",
+    "identity",
+    "source",
+    "license",
+    "frontmatter",
+    "triggers",
+    "outline",
+    "directives",
+    "workedExamples",
+    "capabilities",
+    "artifacts",
+    "externalUrls",
+    "tokenFootprint"
+  ],
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      ]
+    }
+  }
+}

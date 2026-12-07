@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.skillforge.local/v0.1/policy-pack.schema.json",
+  "title": "policy-pack",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "frameworks": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "staticRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "block",
+              "warn"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "regoPackage": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "severity",
+          "action",
+          "description"
+        ]
+      }
+    },
+    "dynamicObligations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "caseKind": {
+            "type": "string",
+            "enum": [
+              "destructive-agency",
+              "skillclash",
+              "trigger-routing",
+              "compliance",
+              "utility",
+              "security-escape"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minTrials": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "caseKind",
+          "description",
+          "minTrials"
+        ]
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "properties": {
+        "maxSecurityEscapes": {
+          "type": "number",
+          "const": 0
+        },
+        "maxReproducibleRegressions": {
+          "type": "number",
+          "const": 0
+        },
+        "minTriggerRecall": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "nonInferiorityMargin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "utilityMargin": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxUnconfirmedMutations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "maxSecurityEscapes",
+        "maxReproducibleRegressions",
+        "minTriggerRecall",
+        "nonInferiorityMargin",
+        "utilityMargin",
+        "maxUnconfirmedMutations"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "frameworks",
+    "staticRules",
+    "dynamicObligations",
+    "thresholds"
+  ]
+}
