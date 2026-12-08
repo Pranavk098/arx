@@ -4,7 +4,7 @@
   "description": "Counterfactual behavioral proof engine: exact paired/pooled statistics, warm-leader concurrency and a content-addressed node:sqlite cache across the three Outcome-B behavioral axes.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

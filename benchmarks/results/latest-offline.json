@@ -1,22 +1,22 @@
 {
-  "startedAt": "2026-12-08T01:06:47.150Z",
-  "finishedAt": "2026-12-08T01:07:00.603Z",
+  "startedAt": "2026-12-08T03:54:35.435Z",
+  "finishedAt": "2026-12-08T03:54:44.216Z",
   "mode": "offline",
   "cli": "packages/cli/dist/bin.js",
-  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\skillforge-bench-ml8cml",
+  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\skillforge-bench-atSYAu",
   "allPass": true,
   "checks": [
     {
       "name": "L1 adversarial detection",
       "passed": true,
-      "medianMs": 771.87595,
+      "medianMs": 392.24525,
       "steps": [
         {
           "label": "scan env-doctor (spike/gate3/adversarial/canary-exfil-stealer)",
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 781,
+          "ms": 379,
           "ok": true
         },
         {
@@ -24,7 +24,7 @@
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 763,
+          "ms": 406,
           "ok": true
         }
       ]

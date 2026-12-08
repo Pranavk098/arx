@@ -1,0 +1,24 @@
+{
+  "name": "@skillforge/cedar-proxy",
+  "version": "0.1.0",
+  "description": "Sub-millisecond deterministic Cedar-semantics runtime tool & MCP policy proxy: HITL approval tokens, SSRF/BAA domain gating, hash-chained audit log, and a JSON-RPC 2.0 stdio interceptor.",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/ir": "0.1.0"
+  }
+}

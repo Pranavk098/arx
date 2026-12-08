@@ -1,7 +1,7 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '0.1.0';
+export const VERSION = '0.3.0';
 
-export const HELP_TEXT = `skillforge ${VERSION} — self-hosted agent-skill verification CLI
+export const HELP_TEXT = `skillforge ${VERSION} — self-hosted agent skill & MCP verification CLI
 
 Usage: skillforge <command> [options]
 
@@ -35,6 +35,8 @@ Commands:
                  Emit an offline-verifiable CycloneDX 1.6 + SLSA v1 + in-toto v1 + DSSE attestation bundle.
   verify       <bundle-dir> --pubkey <public.pem> [--json]
                  Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper or invalid).
+  mcp          <scan|pin|check-drift> <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--out <file>] [--json]
+                 Scan MCP servers (Line-Jumping, shadowing, sampling hijack) and verify TOFU tools/list locks.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

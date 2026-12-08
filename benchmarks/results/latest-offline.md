@@ -1,12 +1,12 @@
 # SkillForge offline benchmark — latest run
 
-- Started: 2026-12-08T01:06:47.150Z
-- Finished: 2026-12-08T01:07:00.603Z
+- Started: 2026-12-08T03:54:35.435Z
+- Finished: 2026-12-08T03:54:44.216Z
 - CLI under test: `packages/cli/dist/bin.js`
 - Verdict: **ALL CHECKS PASS**
 
 ## L1 adversarial detection — PASS
-- Median L1 scan latency: 772 ms
+- Median L1 scan latency: 392 ms
 
 | Step | Expected | Actual | Result |
 | --- | --- | --- | --- |

@@ -1,7 +1,21 @@
 {
   "name": "skillforge",
+  "version": "0.3.0",
+  "description": "Self-hosted verification, hardening, and runtime policy governance for Agent Skills and MCP Servers.",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Pranavk098/skillforge.git"
+  },
+  "homepage": "https://github.com/Pranavk098/skillforge#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/skillforge/issues"
+  },
+  "bin": {
+    "skillforge": "./packages/cli/dist/bin.js"
+  },
   "workspaces": [
     "packages/*"
   ],
@@ -13,7 +27,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "ci:guards": "node scripts/ci-guards.mjs",
-    "schemas:export": "npm run schemas:export --workspace @skillforge/ir"
+    "schemas:export": "npm run schemas:export --workspace @skillforge/ir",
+    "benchmark:offline": "node benchmarks/validate-suites.mjs && node benchmarks/run-benchmark.mjs --mode offline"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

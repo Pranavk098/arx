@@ -1,0 +1,25 @@
+{
+  "name": "@skillforge/mcp-ingest",
+  "version": "0.1.0",
+  "description": "MCP server ingestion into CapabilityIR with line-jumping sanitization, TOFU tools/list rug-pull pinning, sampling-hijack and cross-server shadowing detection.",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@skillforge/ir": "0.1.0",
+    "@skillforge/static-gate": "0.1.0"
+  }
+}

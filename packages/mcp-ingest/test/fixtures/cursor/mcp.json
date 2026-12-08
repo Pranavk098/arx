@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "memory": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["mcp-server-memory"],
+      "env": { "MEMORY_PATH": "/tmp/memory.json", "API_KEY": "${env:MEMORY_API_KEY}" }
+    },
+    "linear": {
+      "type": "sse",
+      "url": "https://mcp.linear.app/sse"
+    }
+  }
+}

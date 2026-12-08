@@ -4,7 +4,7 @@
   "description": "Offline-verifiable evidence bundles: CycloneDX 1.6 AIBOM, SLSA v1.0 provenance, in-toto v1 DeltaScorecard statement, DSSE v1 envelope (Ed25519 / ECDSA P-256) and SARIF 2.1.0 reports.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

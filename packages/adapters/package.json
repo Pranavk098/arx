@@ -4,7 +4,7 @@
   "description": "Pinned v1 headless harness adapters (Claude Code 2.1.336, OpenCode 2.4.4): CapabilityIR lowering, BYO-BAA endpoint routing, trace parsing and clean-loadout verification.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

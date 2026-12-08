@@ -4,7 +4,7 @@
   "description": "SkillForge single-binary self-hosted CLI (`skillforge`) wiring IR ingestion, the L1 static gate, deterministic hardening, client-side patching, SKILLCLASH compilation, activation indexing and behavioral evaluation.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "bin": {
     "skillforge": "./dist/bin.js"
   },
@@ -24,9 +24,11 @@
   "dependencies": {
     "@skillforge/adapters": "0.1.0",
     "@skillforge/attest": "0.1.0",
+    "@skillforge/cedar-proxy": "0.1.0",
     "@skillforge/eval-engine": "0.1.0",
     "@skillforge/hardener": "0.1.0",
     "@skillforge/ir": "0.1.0",
+    "@skillforge/mcp-ingest": "0.1.0",
     "@skillforge/sandbox": "0.1.0",
     "@skillforge/static-gate": "0.1.0"
   }

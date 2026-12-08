@@ -13,6 +13,7 @@ import { diffCommand } from './diff.js';
 import { hardenCommand } from './harden.js';
 import { ingestCommand } from './ingest.js';
 import { initCommand } from './init.js';
+import { mcpCommand } from './mcp.js';
 import { scanCommand } from './scan.js';
 import { verifyCommand } from './verify.js';
 
@@ -32,4 +33,5 @@ export const COMMANDS: Record<string, Command> = {
   eval: { run: async (args, io) => (await import('./eval.js')).evalCommand(args, io) },
   attest: { run: attestCommand },
   verify: { run: verifyCommand },
+  mcp: { run: mcpCommand },
 };

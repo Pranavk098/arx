@@ -4,7 +4,7 @@
   "description": "Outcome-B deterministic hardener: OP-3 URL vendoring, OP-4 least-privilege/HITL wrappers, client-side scoped SKILLCLASH cluster compiler, activation index generator, anchor-free overlay patches and the mandatory M6 post-hardening audit.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -4,7 +4,7 @@
   "description": "Format-agnostic, content-addressed CapabilityIR, SKILL.md ingestor, and the six frozen v0.1 SkillForge contracts.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

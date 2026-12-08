@@ -4,7 +4,7 @@
   "description": "Clean-room detonation sandbox: isolated-home and Docker providers, HTTPS egress-allowlist proxy, canaries/decoys and safe mock destructive CLI shims.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

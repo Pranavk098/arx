@@ -1,6 +1,6 @@
 # SkillForge
 
-SkillForge is a self-hosted CLI that tests agent skills (`SKILL.md` capability folders for Claude Code, OpenCode and similar harnesses) before you merge them. It runs a deterministic static gate, builds client-side hardening patches, compiles conflicting skill stacks, and runs sandboxed behavioral evals. The output is **verifiable empirical test evidence**: scorecards, overlay patches and signed attestation bundles you can check offline.
+SkillForge is a self-hosted CLI and runtime policy toolkit that verifies **Agent Skills** (`SKILL.md` bundles for Claude Code, OpenCode, and similar harnesses) and **MCP Servers** (`mcp.json` / `tools/list`) before you merge or invoke them. It runs deterministic static gates, TOFU rug-pull pinning, client-side hardening patches, scoped `SKILLCLASH` stack compilation, sandboxed behavioral evals, sub-millisecond runtime tool gating, and offline cryptographic attestation. The output is **verifiable empirical test evidence**: scorecards, overlay patches, and signed DSSE bundles you can check offline.
 
 It does not make compliance determinations. It shows what a skill actually did in a clean sandbox, so a reviewer can decide.
 
@@ -47,6 +47,11 @@ npx skillforge eval path/to/skill --harness opencode --model opencode-go/deepsee
 # 6. Sign and verify an attestation bundle, fully offline
 npx skillforge attest path/to/skill --scorecard .skillforge/eval/scorecard.json --generate-key --out .skillforge/attest
 npx skillforge verify .skillforge/attest --pubkey .skillforge/attest/public.pem
+
+# 7. Scan MCP servers and pin tools/list against rug-pull drift
+npx skillforge mcp scan mcp.json --tools tools-snapshot.json
+npx skillforge mcp pin mcp.json --tools tools-snapshot.json --out skillforge.mcp.lock.json
+npx skillforge mcp check-drift mcp.json --tools tools-snapshot.json --lock skillforge.mcp.lock.json
 ```
 
 Run `npx skillforge --help` for every flag.
@@ -130,26 +135,31 @@ The composite action lives in [`.github/actions/verify-action`](.github/actions/
 
 ## Architecture
 
-The repository is an npm workspace of 8 packages. Every package exchanges data through the frozen `@skillforge/ir` contracts.
+The repository is an npm workspace of 10 packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@skillforge/ir` contracts.
 
 | Package | Role |
 | --- | --- |
-| [`packages/ir`](packages/ir) | CapabilityIR ingestion and the 6 frozen Zod contracts (IR, PolicyPack, EvalTask, DeltaScorecard, HardeningPatch, AttestationBundle) |
-| [`packages/static-gate`](packages/static-gate) | Deterministic L1 gate, policy packs and the SKILLCLASH conflict graph |
-| [`packages/sandbox`](packages/sandbox) | Clean-room isolated-home and Docker providers, egress proxy, mock-CLI shims, canaries |
-| [`packages/adapters`](packages/adapters) | Pinned Claude Code and OpenCode harness adapters, plus BYO-BAA endpoint routing |
-| [`packages/eval-engine`](packages/eval-engine) | Counterfactual arms, exact Fisher statistics, warm-leader scheduler, SQLite trial cache |
-| [`packages/hardener`](packages/hardener) | OP-3 / OP-4 operators, overlay patches, M6 post-harden audit, SKILLCLASH compiler, activation index |
-| [`packages/attest`](packages/attest) | CycloneDX 1.6, SLSA v1, in-toto v1 and DSSE bundles, offline verification, SARIF |
-| [`packages/cli`](packages/cli) | The `skillforge` binary that wires the packages above together |
+| [`packages/ir`](packages/ir) | `CapabilityIR` ingestion and the 6 frozen Zod contracts (`IR`, `PolicyPack`, `EvalTask`, `DeltaScorecard`, `HardeningPatch`, `AttestationBundle`) |
+| [`packages/static-gate`](packages/static-gate) | Deterministic L1 static gate, policy packs (`owasp-agentic-soc2`, `hipaa-ephi-strict`, `fintech-finra-pci-sox`), and the `SKILLCLASH` conflict graph |
+| [`packages/sandbox`](packages/sandbox) | Clean-room `isolated-home` and Docker (`skillforge/clean-room:v1`) providers, egress proxy, mock-CLI shims, canaries, read-only decoys |
+| [`packages/adapters`](packages/adapters) | Pinned Claude Code (`2.1.336`) and OpenCode (`2.4.4`) harness adapters, plus BYO-BAA endpoint routing |
+| [`packages/eval-engine`](packages/eval-engine) | Counterfactual arms, exact Fisher/McNemar/pooled statistics, warm-leader scheduler, SQLite trial cache |
+| [`packages/hardener`](packages/hardener) | `OP-3` / `OP-4` deterministic operators, anchor-free overlay patches, `M6` post-harden audit, scoped `SKILLCLASH` compiler, activation index |
+| [`packages/attest`](packages/attest) | CycloneDX `1.6` AIBOM, SLSA `v1`, in-toto `v1`, PAE DSSE `v1` bundles, offline Ed25519/ECDSA verification, SARIF `2.1.0` |
+| [`packages/mcp-ingest`](packages/mcp-ingest) | MCP server ingestion into `CapabilityIR` (`kind: "mcp-server"`), Line-Jumping / ANSI sanitizer, TOFU `tools/list` rug-pull lock, sampling-hijack & cross-server shadowing detectors |
+| [`packages/cedar-proxy`](packages/cedar-proxy) | Sub-millisecond runtime MCP/tool policy proxy (Cedar forbid-overrides-permit semantics), single-use signed HITL tokens, BAA/SSRF guard, hash-chained audit log, JSON-RPC 2.0 stdio gate |
+| [`packages/cli`](packages/cli) | Unified `skillforge` CLI wiring all skills, MCP, attestation, and CI workflows together |
 
 ## Development
 
 ```sh
-npm run build       # tsc -b across the workspace
-npm run typecheck
-npm test            # vitest
-npm run ci:guards   # wording, cloud-SDK isolation and IR-boundary invariants
+npm run build             # tsc -b across all 10 workspace packages
+npm run typecheck         # strict typecheck incl. tests
+npm test                  # vitest suite
+npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants
+npm run benchmark:offline # validate benchmark suites and run offline CLI proof
 ```
 
-Further reading: [`docs/README.md`](docs/README.md) and [`docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md`](docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md).
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md). Further architecture notes: [`docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md`](docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md).

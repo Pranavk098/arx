@@ -4,7 +4,7 @@
   "description": "Deterministic Layer-1 supply-chain, security and SKILLCLASH static gate consuming CapabilityIR via declarative PolicyPacks.",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -13,6 +13,8 @@
     { "path": "../adapters" },
     { "path": "../eval-engine" },
     { "path": "../hardener" },
-    { "path": "../attest" }
+    { "path": "../attest" },
+    { "path": "../mcp-ingest" },
+    { "path": "../cedar-proxy" }
   ]
 }
