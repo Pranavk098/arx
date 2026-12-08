@@ -1,7 +1,7 @@
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { McpToolAnnotations, McpToolDefinition } from './types.js';
 
-export const INGESTOR_ID = '@skillforge/mcp-ingest@0.1.0';
+export const INGESTOR_ID = '@arx-sec/mcp-ingest@0.1.0';
 
 const HINT_KEYS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'] as const;
 export type HintKey = (typeof HINT_KEYS)[number];

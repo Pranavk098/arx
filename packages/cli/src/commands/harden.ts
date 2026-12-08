@@ -1,5 +1,5 @@
 /**
- * `skillforge harden <dir>` — OP-3 + OP-4 + mandatory M6 audit -> overlay patch artifacts.
+ * `arx harden <dir>` — OP-3 + OP-4 + mandatory M6 audit -> overlay patch artifacts.
  *
  * `--fetch-urls` fetches every mutable remote reference live (https only, SSRF-guarded, 10 s /
  * 1 MiB caps, UTF-8 text only), feeds the snapshots to OP-3 (so the M6 audit sees every fetched
@@ -8,8 +8,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { emitRedistributableCopy, hardenSkill, LicenseDistributionError, PostHardenRejectError, type HardenSkillResult } from '@skillforge/hardener';
-import { ingestSkillDir } from '@skillforge/ir';
+import { emitRedistributableCopy, hardenSkill, LicenseDistributionError, PostHardenRejectError, type HardenSkillResult } from '@arx-sec/hardener';
+import { ingestSkillDir } from '@arx-sec/ir';
 import type { CliIo, ExitCode } from '../io.js';
 import { fetchVendorSnapshots, VendorFetchError } from '../fetch-vendor.js';
 import { fail, resolvePath } from './shared.js';
@@ -70,7 +70,7 @@ export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode
     throw e;
   }
 
-  const outDir = values.out ? resolvePath(io.cwd, values.out) : path.join(io.cwd, '.skillforge', 'out', ir.identity.slug);
+  const outDir = values.out ? resolvePath(io.cwd, values.out) : path.join(io.cwd, '.arx', 'out', ir.identity.slug);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(path.join(outDir, 'skill.patch.json'), `${JSON.stringify(result.clientPatch, null, 2)}\n`);
   writeFileSync(path.join(outDir, 'skill.diff.md'), result.semanticDiff);

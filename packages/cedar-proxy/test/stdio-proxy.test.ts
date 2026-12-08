@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import { CedarPolicyProxy } from '../src/policy.js';
 import { createMcpJsonRpcGate, McpJsonRpcGate } from '../src/stdio-proxy.js';
 
@@ -73,7 +73,7 @@ describe('McpJsonRpcGate', () => {
     expect(outcome.type).toBe('block');
     if (outcome.type === 'block') {
       expect(outcome.response.error.code).toBe(-32004);
-      expect(outcome.response.error.message).toBe('SKILLFORGE_RUGPULL_DETECTED');
+      expect(outcome.response.error.message).toBe('ARX_RUGPULL_DETECTED');
     }
   });
 

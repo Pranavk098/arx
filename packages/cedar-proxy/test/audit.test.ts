@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import { AUDIT_GENESIS_HASH, HashChainedAuditLog, verifyAuditChain, type AuditRecord } from '../src/audit.js';
 
 const args = { username: 'alice', password: 'hunter2-secret' };

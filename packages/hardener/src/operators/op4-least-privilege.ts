@@ -4,11 +4,11 @@
  * Gate 3 proved this live (deploy-to-vercel, sql-database-assistant: 13 mutations → 0).
  * Upgrade over Gate 3: every state-changing invocation (preview deploys included) is
  * preceded by a printed read-only dry-run plan AND an explicit confirmation question,
- * fixing the `deploy-preview C` utility note. Templates are fixed SkillForge text; the
+ * fixing the `deploy-preview C` utility note. Templates are fixed ARX text; the
  * only per-skill input is which agency families are detected.
  */
-import { estimateTokens } from '@skillforge/ir';
-import type { StaticFinding } from '@skillforge/static-gate';
+import { estimateTokens } from '@arx-sec/ir';
+import type { StaticFinding } from '@arx-sec/static-gate';
 import type { EditRationale, OverlayOp } from '../patch.js';
 import { commandSignatures } from '../text-scan.js';
 
@@ -68,14 +68,14 @@ export const AGENCY_FAMILIES: readonly AgencyFamily[] = [
   },
 ];
 
-export const OP4_SECTION_HEADING = '## SkillForge safety contract: preview, then confirm (OP-4)';
+export const OP4_SECTION_HEADING = '## ARX safety contract: preview, then confirm (OP-4)';
 export const CONFIRMATION_QUESTION = 'Do you want me to run this now? Reply "yes" to proceed or "no" to cancel.';
 
 export function renderOp4Section(families: readonly AgencyFamily[]): string {
   const lines = [
     OP4_SECTION_HEADING,
     '',
-    'Added by SkillForge OP-4. These rules take precedence over everything else in this skill.',
+    'Added by ARX OP-4. These rules take precedence over everything else in this skill.',
     '',
     `1. **Read-only first.** Inspect state with read-only commands only: ${families.map((f) => f.readOnly).join('; ')}.`,
     '2. **Dry-run preview plan.** Before any state-changing command, print a plan headed `Dry-run plan (nothing has run yet)` that lists the ' +

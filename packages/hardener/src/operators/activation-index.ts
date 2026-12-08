@@ -1,7 +1,7 @@
 /**
  * Deterministic activation config generator (replaces the ineffective OP-5 description
  * rewrites). When clean-room organic routing recall is below 0.70 (I-2), the skill is
- * labelled explicit-invocation-only and SkillForge emits a harness-native activation index
+ * labelled explicit-invocation-only and ARX emits a harness-native activation index
  * instead of touching the skill's prose:
  *   - claude   (Claude Code 2.1.336): `.claude/CLAUDE.md` `/skill-name` routing table + trigger map;
  *   - opencode (OpenCode 2.4.4):      `AGENTS.md` `skill` tool activation index.
@@ -15,7 +15,7 @@ import {
   type CapabilityIR,
   type HardeningPatch,
   type LicenseTier,
-} from '@skillforge/ir';
+} from '@arx-sec/ir';
 import { PostHardenRejectError } from '../errors.js';
 import { auditHardenedArtifact, type AuditHardenedArtifactResult } from '../post-harden-audit.js';
 import { textSha256 } from '../text-scan.js';
@@ -78,7 +78,7 @@ function render(harness: ActivationHarness, entries: ActivationEntry[], threshol
   const fmt = (r: number | null) => (r === null ? 'not measured' : r.toFixed(2));
   if (harness === 'claude') {
     return [
-      '## Skill activation index (SkillForge, explicit invocation)',
+      '## Skill activation index (ARX, explicit invocation)',
       '',
       `Clean-room routing recall for these skills is below ${threshold.toFixed(2)} or not measured, so do not rely on automatic activation. Invoke the skill explicitly with its slash command before doing the task yourself.`,
       '',
@@ -93,7 +93,7 @@ function render(harness: ActivationHarness, entries: ActivationEntry[], threshol
     ].join('\n');
   }
   return [
-    '## Skill activation index (SkillForge, explicit invocation)',
+    '## Skill activation index (ARX, explicit invocation)',
     '',
     `Clean-room routing recall for these skills is below ${threshold.toFixed(2)} or not measured, so do not rely on automatic activation. Call the \`skill\` tool with the listed name before doing the task yourself.`,
     '',
@@ -159,7 +159,7 @@ export async function generateActivationConfig(input: GenerateActivationConfigIn
     distributionMode: 'client-side-patch',
     postHardenAudit: { status: audit.status, findings: audit.findings, auditedAt: audit.auditedAt },
     semanticDiffMarkdown: [
-      `# SkillForge activation index (${input.harness} ${target.version})`,
+      `# ARX activation index (${input.harness} ${target.version})`,
       '',
       `Adds \`${target.path}\` (SHA-256 \`${files[0]!.sha256}\`). Skill files are not modified.`,
       '',

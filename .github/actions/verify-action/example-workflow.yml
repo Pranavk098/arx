@@ -2,10 +2,10 @@
 #
 # `paths` is scoped to agent-capability and policy files ONLY, so a normal
 # application-code PR never triggers this workflow: it costs $0 and 0 seconds.
-# For the rare capability/policy PR, `skillforge scan` runs the deterministic
+# For the rare capability/policy PR, `arx scan` runs the deterministic
 # L1 static gate and blocks merge on the frozen exit code.
 
-name: skillforge-admission
+name: arx-admission
 
 on:
   pull_request:
@@ -15,7 +15,7 @@ on:
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'mcp.json'
-      - 'skillforge.yaml'
+      - 'arx.yaml'
       - 'policies/**'
 
 permissions:
@@ -27,9 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run SkillForge verification gate
+      - name: Run ARX verification gate
         id: verify
-        uses: skillforge/verify-action@v1
+        uses: Pranavk098/arx/.github/actions/verify-action@v0.4.0
         with:
           paths: '.agents .claude'
           policy-pack: owasp-agentic-soc2
@@ -40,7 +40,7 @@ jobs:
         env:
           # BYO-BAA (bring-your-own business-associate-agreement) inference endpoint.
           # Omit for public-oss; set for enterprise gateways/clouds. See README.md.
-          SKILLFORGE_BAA_ENDPOINT: public-oss
+          ARX_BAA_ENDPOINT: public-oss
 
       - name: Surface verdict
         run: |

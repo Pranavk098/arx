@@ -3,11 +3,11 @@
  * to the DeltaScorecard, the evidence-document digests, and the fixed evidence disclaimer.
  * This statement is the DSSE-signed payload, so every digest it carries is signature-bound.
  */
-import { DeltaScorecardSchema, EVIDENCE_DISCLAIMER, type DeltaScorecard, type HardeningPatch } from '@skillforge/ir';
+import { DeltaScorecardSchema, EVIDENCE_DISCLAIMER, type DeltaScorecard, type HardeningPatch } from '@arx-sec/ir';
 import { jsonDigest } from './canonical.js';
 import { IN_TOTO_STATEMENT_TYPE, type InTotoSubject } from './slsa.js';
 
-export const SCORECARD_PREDICATE_TYPE = 'https://skillforge.dev/attestation/delta-scorecard/v0.1' as const;
+export const SCORECARD_PREDICATE_TYPE = 'https://arx-sec.dev/attestation/delta-scorecard/v0.1' as const;
 
 export interface EvidenceRef {
   ref: string;

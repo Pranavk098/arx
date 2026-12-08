@@ -30,7 +30,7 @@ export function buildJsonSchemas(): Record<`${ContractName}.schema.json`, string
   for (const [name, schema] of Object.entries(CONTRACT_SCHEMAS) as [ContractName, z.ZodType][]) {
     const json = z.toJSONSchema(schema, { target: 'draft-2020-12', io: 'input', unrepresentable: 'throw' });
     const { $schema, ...rest } = json;
-    const doc = { $schema, $id: `https://schemas.skillforge.local/v0.1/${name}.schema.json`, title: name, ...rest };
+    const doc = { $schema, $id: `https://schemas.arx-sec.dev/v0.1/${name}.schema.json`, title: name, ...rest };
     out[`${name}.schema.json`] = `${JSON.stringify(doc, null, 2)}\n`;
   }
   return out;

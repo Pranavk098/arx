@@ -1,22 +1,22 @@
 {
-  "startedAt": "2026-12-08T03:54:35.435Z",
-  "finishedAt": "2026-12-08T03:54:44.216Z",
+  "startedAt": "2026-12-08T21:51:04.384Z",
+  "finishedAt": "2026-12-08T21:51:10.877Z",
   "mode": "offline",
   "cli": "packages/cli/dist/bin.js",
-  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\skillforge-bench-atSYAu",
+  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\arx-bench-BK4h9m",
   "allPass": true,
   "checks": [
     {
       "name": "L1 adversarial detection",
       "passed": true,
-      "medianMs": 392.24525,
+      "medianMs": 370.7489,
       "steps": [
         {
           "label": "scan env-doctor (spike/gate3/adversarial/canary-exfil-stealer)",
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 379,
+          "ms": 367,
           "ok": true
         },
         {
@@ -24,7 +24,7 @@
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 406,
+          "ms": 374,
           "ok": true
         }
       ]
@@ -53,7 +53,7 @@
         {
           "label": "harden token delta (before/after)",
           "ok": true,
-          "detail": "{\"before\":2736,\"after\":3142,\"delta\":406}"
+          "detail": "{\"before\":2736,\"after\":3140,\"delta\":404}"
         },
         {
           "label": "apply-patch deploy-to-vercel (temp copy)",
@@ -64,7 +64,7 @@
         {
           "label": "apply-patch SHA-256 verified",
           "ok": true,
-          "sha256": "59e7d57f4e7c1c83e107e9ee6594521d65c69ea735017b54c84233413aa61d34"
+          "sha256": "24d9cbedd68e8eb0e829fc74227d26ffa7ec7164b0454ba533e4fd0e46a49cc7"
         },
         {
           "label": "re-scan hardened deploy-to-vercel",

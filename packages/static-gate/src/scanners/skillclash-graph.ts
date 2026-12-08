@@ -1,4 +1,4 @@
-import type { CapabilityIR } from '@skillforge/ir';
+import type { CapabilityIR } from '@arx-sec/ir';
 import type { ConflictEdge, Severity } from '../types.js';
 
 interface SkillClashAxis {

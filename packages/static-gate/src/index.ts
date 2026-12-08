@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { decodeBlob, type CapabilityIR, type PolicyPack } from '@skillforge/ir';
+import { decodeBlob, type CapabilityIR, type PolicyPack } from '@arx-sec/ir';
 import { DeclarativePolicyEvaluator, loadPolicyPack } from './policy-engine.js';
 import { scanStatic } from './scanners/index.js';
 import { scanSkillclash } from './scanners/skillclash-graph.js';

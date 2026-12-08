@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.skillforge.local/v0.1/delta-scorecard.schema.json",
+  "$id": "https://schemas.arx-sec.dev/v0.1/delta-scorecard.schema.json",
   "title": "delta-scorecard",
   "type": "object",
   "properties": {

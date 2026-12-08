@@ -1,5 +1,5 @@
 /**
- * `skillforge mcp <scan|pin|check-drift> <mcp.json>` — MCP server ingestion, Line-Jumping /
+ * `arx mcp <scan|pin|check-drift> <mcp.json>` — MCP server ingestion, Line-Jumping /
  * shadowing / sampling-hijack scanning, and TOFU `tools/list` rug-pull pinning.
  */
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import {
   writeMcpPinLock,
   type McpFinding,
   type McpToolDefinition,
-} from '@skillforge/mcp-ingest';
+} from '@arx-sec/mcp-ingest';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath } from './shared.js';
 
@@ -33,9 +33,9 @@ export async function mcpCommand(args: string[], io: CliIo): Promise<ExitCode> {
   if (!sub || sub === '--help' || sub === '-h') {
     io.stdout.write(
       'Usage:\n' +
-        '  skillforge mcp scan <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--json]\n' +
-        '  skillforge mcp pin <mcp.json> [--tools <snapshots.json>] [--out <skillforge.mcp.lock.json>] [--json]\n' +
-        '  skillforge mcp check-drift <mcp.json> --lock <lock.json> [--tools <snapshots.json>] [--json]\n',
+        '  arx mcp scan <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--json]\n' +
+        '  arx mcp pin <mcp.json> [--tools <snapshots.json>] [--out <arx.mcp.lock.json>] [--json]\n' +
+        '  arx mcp check-drift <mcp.json> --lock <lock.json> [--tools <snapshots.json>] [--json]\n',
     );
     return 0;
   }
@@ -73,7 +73,7 @@ export async function mcpCommand(args: string[], io: CliIo): Promise<ExitCode> {
     if (values.json) {
       io.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
     } else {
-      io.stdout.write(`SkillForge MCP gate: ${res.verdict} (exit ${res.exitCode})\n`);
+      io.stdout.write(`ARX MCP gate: ${res.verdict} (exit ${res.exitCode})\n`);
       io.stdout.write(`  servers: ${res.irs.length}, findings: ${res.findings.length}, drift: ${res.driftEvents.length}\n`);
       for (const f of res.findings) {
         io.stdout.write(`  [${f.severity}] ${f.ruleId} @ ${f.serverSlug}${f.toolName ? `/${f.toolName}` : ''} — ${f.message}\n`);
@@ -87,7 +87,7 @@ export async function mcpCommand(args: string[], io: CliIo): Promise<ExitCode> {
 
   if (sub === 'pin') {
     const lock = createMcpPinLock(parsed.irs, snapshots);
-    const outPath = resolvePath(io.cwd, values.out ?? 'skillforge.mcp.lock.json');
+    const outPath = resolvePath(io.cwd, values.out ?? 'arx.mcp.lock.json');
     writeMcpPinLock(outPath, lock);
     if (values.json) {
       io.stdout.write(`${JSON.stringify({ lockPath: outPath, lock }, null, 2)}\n`);
@@ -98,7 +98,7 @@ export async function mcpCommand(args: string[], io: CliIo): Promise<ExitCode> {
   }
 
   if (sub === 'check-drift') {
-    if (!values.lock) return fail(io, 'mcp check-drift requires --lock <skillforge.mcp.lock.json>');
+    if (!values.lock) return fail(io, 'mcp check-drift requires --lock <arx.mcp.lock.json>');
     const lock = readMcpPinLock(resolvePath(io.cwd, values.lock));
     const check = verifyMcpPinLock(parsed.irs, lock);
     if (values.json) {

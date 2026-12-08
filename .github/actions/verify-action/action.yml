@@ -1,4 +1,4 @@
-name: SkillForge verify
+name: ARX verify
 description: Capability/Policy PR-only verification gate (L1 static scan + optional harden/eval) with frozen exit codes.
 inputs:
   paths:
@@ -53,22 +53,22 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
 
-    - name: Install SkillForge CLI
+    - name: Install ARX CLI
       shell: bash
-      run: npm install --global @skillforge/cli@0.1.x
+      run: npm install --global @arx-sec/cli@0.4.x
 
     - name: Run L1 static gate
       id: scan
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        SKILLFORGE_BAA_ENDPOINT: ${{ env.SKILLFORGE_BAA_ENDPOINT }}
+        ARX_BAA_ENDPOINT: ${{ env.ARX_BAA_ENDPOINT }}
       run: |
-        summary="$RUNNER_TEMP/skillforge-summary.md"
-        json="$RUNNER_TEMP/skillforge-report.json"
-        skillforge scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --markdown --out "$summary"
+        summary="$RUNNER_TEMP/arx-summary.md"
+        json="$RUNNER_TEMP/arx-report.json"
+        arx scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --markdown --out "$summary"
         code=$?
-        skillforge scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --json --out "$json"
+        arx scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --json --out "$json"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "summary=$summary" >> "$GITHUB_OUTPUT"
         echo "json=$json" >> "$GITHUB_OUTPUT"

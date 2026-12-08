@@ -19,7 +19,7 @@ import {
   type DeltaScorecard,
   type HardeningPatch,
   type PolicyPack,
-} from '@skillforge/ir';
+} from '@arx-sec/ir';
 import { generateAibom, type CycloneDxBom } from './aibom.js';
 import { canonicalDocument, jsonDigest, sha256 } from './canonical.js';
 import {

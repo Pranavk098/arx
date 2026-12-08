@@ -13,7 +13,7 @@ import {
   type CapabilityIR,
   type ExternalUrl,
   type McpExtension,
-} from '@skillforge/ir';
+} from '@arx-sec/ir';
 import { scanMcpConfigSecrets } from './threats.js';
 import type { McpFinding, McpServerInput, McpToolDefinition, McpTransport } from './types.js';
 import {

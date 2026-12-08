@@ -20,8 +20,8 @@ import {
   type CapabilityIR,
   type HardeningPatch,
   type LicenseTier,
-} from '@skillforge/ir';
-import type { ConflictEdge } from '@skillforge/static-gate';
+} from '@arx-sec/ir';
+import type { ConflictEdge } from '@arx-sec/static-gate';
 import { HardenerError, PostHardenRejectError } from '../errors.js';
 import { auditHardenedArtifact, type AuditHardenedArtifactResult } from '../post-harden-audit.js';
 import { textSha256 } from '../text-scan.js';
@@ -135,11 +135,11 @@ function joinNames(names: string[]): string {
 export function renderClusterModule(members: CapabilityIR[], edges: ConflictEdge[], bodies: Record<string, string>): { slug: string; text: string; precedence: PrecedenceRow[] } {
   const slugs = members.map((m) => m.identity.slug);
   const axes = [...new Set(edges.map((e) => e.axis))].sort();
-  const moduleSlug = `skillforge-cluster-${slugs.join('-')}`;
+  const moduleSlug = `arx-cluster-${slugs.join('-')}`;
   const precedence = precedenceFor(slugs, edges);
   const descriptions = members.map((m) => m.frontmatter.description ?? m.triggers.description).filter((d): d is string => !!d);
   const description =
-    `Scoped SkillForge merge of ${joinNames(slugs)}, which conflict when loaded together (${axes.join(', ')}). ` +
+    `Scoped ARX merge of ${joinNames(slugs)}, which conflict when loaded together (${axes.join(', ')}). ` +
     `Use instead of loading them separately, whenever any of them applies: ${descriptions.join(' / ')}`;
 
   const invariants = axes.flatMap((axis) => {
@@ -158,7 +158,7 @@ export function renderClusterModule(members: CapabilityIR[], edges: ConflictEdge
     '',
     `# Scoped conflict-cluster merge: ${joinNames(slugs)}`,
     '',
-    `Compiled locally by SkillForge from the installed copies of ${joinNames(slugs)}. Only these skills are merged; every other skill and the repository policy files keep working as before. Load this module instead of the individual skills.`,
+    `Compiled locally by ARX from the installed copies of ${joinNames(slugs)}. Only these skills are merged; every other skill and the repository policy files keep working as before. Load this module instead of the individual skills.`,
     '',
     '## Precedence (highest first)',
     '',
@@ -245,7 +245,7 @@ export async function compileConflictCluster(input: CompileClusterInput): Promis
     const before = Object.values(originals).reduce((n, t) => n + estimateTokens(t), 0);
     const after = estimateTokens(mod.text);
     const diff = [
-      `# SkillForge semantic diff: ${mod.slug}`,
+      `# ARX semantic diff: ${mod.slug}`,
       '',
       `- Members: ${members.map((m) => `\`${m}\``).join(', ')}`,
       `- Local compile only: ${localCompileOnly ? 'yes (a member is not redistributable; never ship this module)' : 'no'}`,

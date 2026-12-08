@@ -2,9 +2,9 @@
  * SARIF 2.1.0 report from a Layer-1 static-gate run. Control tags are evidence mappings
  * (which control a finding is relevant to), not statements about an organization's posture.
  */
-import type { CapabilityIR } from '@skillforge/ir';
-import type { FindingCategory, RunStaticGateResult, Severity, StaticFinding } from '@skillforge/static-gate';
-import { SKILLFORGE_TOOL } from './canonical.js';
+import type { CapabilityIR } from '@arx-sec/ir';
+import type { FindingCategory, RunStaticGateResult, Severity, StaticFinding } from '@arx-sec/static-gate';
+import { ARX_TOOL } from './canonical.js';
 
 export const SARIF_SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json' as const;
 
@@ -128,10 +128,10 @@ export function generateSarifReport(result: RunStaticGateResult, irs: Capability
       {
         tool: {
           driver: {
-            name: SKILLFORGE_TOOL.name,
-            organization: SKILLFORGE_TOOL.vendor,
-            version: opts.toolVersion ?? SKILLFORGE_TOOL.version,
-            informationUri: 'https://skillforge.dev',
+            name: ARX_TOOL.name,
+            organization: ARX_TOOL.vendor,
+            version: opts.toolVersion ?? ARX_TOOL.version,
+            informationUri: 'https://arx-sec.dev',
             rules,
           },
         },

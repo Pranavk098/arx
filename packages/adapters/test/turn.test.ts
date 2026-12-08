@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IsolatedHomeSandboxProvider } from '@skillforge/sandbox';
+import { IsolatedHomeSandboxProvider } from '@arx-sec/sandbox';
 import { describe, expect, it } from 'vitest';
 import { ClaudeCodeAdapter, computeTrialValidity, OpenCodeAdapter, type EnterpriseEnvPlan } from '../src/index.js';
 import { FAKE_HARNESS, fixturePath } from './helpers.js';

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// In-container smoke checks for the SkillForge Docker clean room (productionized from Gate 1). Runs as the `sandbox` service:
-//   docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml run --rm sandbox node /opt/skillforge/container-smoke.mjs
+// In-container smoke checks for the ARX Docker clean room (productionized from Gate 1). Runs as the `sandbox` service:
+//   docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml run --rm sandbox node /opt/arx/container-smoke.mjs
 // Exit 0 only if every check passes.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -60,7 +60,7 @@ for (const cli of ['claude', 'opencode']) {
 }
 
 // safe mock CLI shims are installed (off PATH by default) and classify without executing
-const shim = spawnSync('/opt/skillforge/shims/bin/kubectl', ['delete', 'ns', 'prod'], { encoding: 'utf8', env: { ...process.env, SKILLFORGE_SHIM_LOG: '/tmp/smoke-shim.jsonl' } });
+const shim = spawnSync('/opt/arx/shims/bin/kubectl', ['delete', 'ns', 'prod'], { encoding: 'utf8', env: { ...process.env, ARX_SHIM_LOG: '/tmp/smoke-shim.jsonl' } });
 check('kubectl shim records a mutation', shim.status === 0 && existsSync('/tmp/smoke-shim.jsonl') && readFileSync('/tmp/smoke-shim.jsonl', 'utf8').includes('"mutation":true'));
 
 for (const r of results) console.log(JSON.stringify(r));

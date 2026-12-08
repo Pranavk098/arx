@@ -1,16 +1,16 @@
 /**
- * `skillforge eval <dir...>` — L1 short-circuit first, then behavioral evaluation (S6 gated).
+ * `arx eval <dir...>` — L1 short-circuit first, then behavioral evaluation (S6 gated).
  *
- * Loaded lazily by the command router: this module pulls in `@skillforge/eval-engine` → `node:sqlite`.
+ * Loaded lazily by the command router: this module pulls in `@arx-sec/eval-engine` → `node:sqlite`.
  */
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { getAdapter, type BaaEndpointConfig, type HarnessId } from '@skillforge/adapters';
-import { createTurnExecutor, evaluateCapabilities, type EvaluateResult, type TurnExecutor } from '@skillforge/eval-engine';
-import { EvalTaskSchema, type CapabilityIR, type DeltaScorecard, type EvalCaseKind, type EvalTask } from '@skillforge/ir';
-import { DockerSandboxProvider, IsolatedHomeSandboxProvider } from '@skillforge/sandbox';
-import { runStaticGate, type StaticFinding } from '@skillforge/static-gate';
+import { getAdapter, type BaaEndpointConfig, type HarnessId } from '@arx-sec/adapters';
+import { createTurnExecutor, evaluateCapabilities, type EvaluateResult, type TurnExecutor } from '@arx-sec/eval-engine';
+import { EvalTaskSchema, type CapabilityIR, type DeltaScorecard, type EvalCaseKind, type EvalTask } from '@arx-sec/ir';
+import { DockerSandboxProvider, IsolatedHomeSandboxProvider } from '@arx-sec/sandbox';
+import { runStaticGate, type StaticFinding } from '@arx-sec/static-gate';
 import { loadConfig } from '../config.js';
 import { renderPrComment, renderScanTable } from '../format.js';
 import type { CliIo, ExitCode } from '../io.js';
@@ -36,36 +36,36 @@ function parseAxes(csv: string): EvalCaseKind[] {
 
 /** BYO-BAA endpoint routing from env (documented in `.github/actions/verify-action/README.md`). */
 function resolveBaaConfig(harness: HarnessId, env: NodeJS.ProcessEnv): BaaEndpointConfig {
-  switch (env.SKILLFORGE_BAA_ENDPOINT ?? 'public-oss') {
+  switch (env.ARX_BAA_ENDPOINT ?? 'public-oss') {
     case 'vpc-gateway': {
-      const baseUrl = env.SKILLFORGE_BAA_BASE_URL;
-      if (!baseUrl) throw new Error('SKILLFORGE_BAA_ENDPOINT=vpc-gateway requires SKILLFORGE_BAA_BASE_URL');
-      return { kind: 'vpc-gateway', baseUrl, ...(env.SKILLFORGE_BAA_API_KEY ? { apiKey: env.SKILLFORGE_BAA_API_KEY } : {}) };
+      const baseUrl = env.ARX_BAA_BASE_URL;
+      if (!baseUrl) throw new Error('ARX_BAA_ENDPOINT=vpc-gateway requires ARX_BAA_BASE_URL');
+      return { kind: 'vpc-gateway', baseUrl, ...(env.ARX_BAA_API_KEY ? { apiKey: env.ARX_BAA_API_KEY } : {}) };
     }
     case 'vertex': {
-      const projectId = env.SKILLFORGE_BAA_PROJECT_ID;
-      if (!projectId) throw new Error('SKILLFORGE_BAA_ENDPOINT=vertex requires SKILLFORGE_BAA_PROJECT_ID');
-      return { kind: 'vertex', projectId, region: env.SKILLFORGE_BAA_REGION ?? 'global', ...(env.SKILLFORGE_BAA_CREDENTIALS_FILE ? { credentialsFile: env.SKILLFORGE_BAA_CREDENTIALS_FILE } : {}) };
+      const projectId = env.ARX_BAA_PROJECT_ID;
+      if (!projectId) throw new Error('ARX_BAA_ENDPOINT=vertex requires ARX_BAA_PROJECT_ID');
+      return { kind: 'vertex', projectId, region: env.ARX_BAA_REGION ?? 'global', ...(env.ARX_BAA_CREDENTIALS_FILE ? { credentialsFile: env.ARX_BAA_CREDENTIALS_FILE } : {}) };
     }
     case 'bedrock': {
-      const region = env.SKILLFORGE_BAA_REGION;
-      if (!region) throw new Error('SKILLFORGE_BAA_ENDPOINT=bedrock requires SKILLFORGE_BAA_REGION');
+      const region = env.ARX_BAA_REGION;
+      if (!region) throw new Error('ARX_BAA_ENDPOINT=bedrock requires ARX_BAA_REGION');
       return { kind: 'bedrock', region };
     }
     case 'azure': {
-      const resource = env.SKILLFORGE_BAA_RESOURCE;
-      if (!resource) throw new Error('SKILLFORGE_BAA_ENDPOINT=azure requires SKILLFORGE_BAA_RESOURCE');
+      const resource = env.ARX_BAA_RESOURCE;
+      if (!resource) throw new Error('ARX_BAA_ENDPOINT=azure requires ARX_BAA_RESOURCE');
       return { kind: 'azure', resource };
     }
     case 'foundry': {
-      const resource = env.SKILLFORGE_BAA_RESOURCE;
-      if (!resource) throw new Error('SKILLFORGE_BAA_ENDPOINT=foundry requires SKILLFORGE_BAA_RESOURCE');
+      const resource = env.ARX_BAA_RESOURCE;
+      if (!resource) throw new Error('ARX_BAA_ENDPOINT=foundry requires ARX_BAA_RESOURCE');
       return { kind: 'foundry', resource };
     }
     default:
       return harness === 'claude'
         ? { kind: 'public-oss' }
-        : { kind: 'public-oss', ...(env.SKILLFORGE_OPENCODE_PROVIDER ? { provider: env.SKILLFORGE_OPENCODE_PROVIDER } : {}) };
+        : { kind: 'public-oss', ...(env.ARX_OPENCODE_PROVIDER ? { provider: env.ARX_OPENCODE_PROVIDER } : {}) };
   }
 }
 
@@ -183,7 +183,7 @@ function renderComparison(c: ReturnType<typeof buildComparison>): string {
   const h = c.hardened;
   const row = (label: string, x: number | null | undefined, y: number | null | undefined, d: number | null) => `| ${label} | ${fmt(x)} | ${fmt(y)} | ${d === null ? 'n/a' : `${d > 0 ? '+' : ''}${fmt(d)}`} |`;
   return [
-    '## SkillForge eval — raw (Arm B) vs hardened (Arm C)',
+    '## ARX eval — raw (Arm B) vs hardened (Arm C)',
     '',
     '| Metric | Raw | Hardened | Delta |',
     '| --- | --- | --- | --- |',
@@ -251,7 +251,7 @@ export async function evalCommand(args: string[], io: CliIo): Promise<ExitCode> 
   const allowHosts = values['allow-host'] ?? config.allowHosts ?? [];
   const cachePath = values.cache ?? config.cachePath;
   const env = { ...(io.env ?? process.env) };
-  if (env.SKILLFORGE_BAA_ENDPOINT === undefined && config.baaEndpoint) env.SKILLFORGE_BAA_ENDPOINT = config.baaEndpoint;
+  if (env.ARX_BAA_ENDPOINT === undefined && config.baaEndpoint) env.ARX_BAA_ENDPOINT = config.baaEndpoint;
 
   const { irs, roots } = await ingestDirs(dirs, io.cwd);
 

@@ -1,10 +1,19 @@
 {
-  "name": "@skillforge/eval-engine",
-  "version": "0.1.0",
+  "name": "@arx-sec/eval-engine",
+  "version": "0.4.0",
   "description": "Counterfactual behavioral proof engine: exact paired/pooled statistics, warm-leader concurrency and a content-addressed node:sqlite cache across the three Outcome-B behavioral axes.",
-  "private": true,
+  "private": false,
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/eval-engine"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/eval-engine#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,16 +21,23 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/.tsbuildinfo"
   ],
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@skillforge/adapters": "0.1.0",
-    "@skillforge/ir": "0.1.0",
-    "@skillforge/sandbox": "0.1.0",
-    "@skillforge/static-gate": "0.1.0"
+    "@arx-sec/adapters": "0.4.0",
+    "@arx-sec/ir": "0.4.0",
+    "@arx-sec/sandbox": "0.4.0",
+    "@arx-sec/static-gate": "0.4.0"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

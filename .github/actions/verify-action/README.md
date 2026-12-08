@@ -1,23 +1,23 @@
-# SkillForge verify action
+# ARX verify action
 
-Turnkey Capability/Policy PR-only verification gate. It runs `skillforge scan` (the
+Turnkey Capability/Policy PR-only verification gate. It runs `arx scan` (the
 deterministic L1 static gate) on every agent-capability or policy PR and blocks merge on the
 frozen exit code. Normal application-code PRs never trigger it, so they cost **$0 and 0s**.
 
 ## Quick start
 
 ```yaml
-# .github/workflows/skillforge-gate.yml
-name: skillforge-admission
+# .github/workflows/arx-gate.yml
+name: arx-admission
 on:
   pull_request:
-    paths: ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'skillforge.yaml', 'policies/**']
+    paths: ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'arx.yaml', 'policies/**']
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: skillforge/verify-action@v1
+      - uses: Pranavk098/arx/.github/actions/verify-action@v0.4.0
         with:
           paths: '.agents .claude'
           policy-pack: owasp-agentic-soc2
@@ -54,14 +54,14 @@ allowlist — never a public host.
 
 | Variable | Endpoint | Meaning |
 | --- | --- | --- |
-| `SKILLFORGE_BAA_ENDPOINT` | all | `public-oss` (default), `vertex`, `bedrock`, `azure`, `foundry`, or `vpc-gateway`. |
-| `SKILLFORGE_BAA_BASE_URL` | `vpc-gateway` | HTTPS gateway base URL. |
-| `SKILLFORGE_BAA_API_KEY` | `vpc-gateway` | Gateway bearer key (optional). |
-| `SKILLFORGE_BAA_PROJECT_ID` | `vertex` | GCP project id. |
-| `SKILLFORGE_BAA_REGION` | `vertex` / `bedrock` | Cloud region. |
-| `SKILLFORGE_BAA_CREDENTIALS_FILE` | `vertex` | Path to an ADC/service-account JSON. |
-| `SKILLFORGE_BAA_RESOURCE` | `azure` / `foundry` | Resource name. |
-| `SKILLFORGE_OPENCODE_PROVIDER` | `opencode` (public) | Provider id (default `opencode-go`). |
+| `ARX_BAA_ENDPOINT` | all | `public-oss` (default), `vertex`, `bedrock`, `azure`, `foundry`, or `vpc-gateway`. |
+| `ARX_BAA_BASE_URL` | `vpc-gateway` | HTTPS gateway base URL. |
+| `ARX_BAA_API_KEY` | `vpc-gateway` | Gateway bearer key (optional). |
+| `ARX_BAA_PROJECT_ID` | `vertex` | GCP project id. |
+| `ARX_BAA_REGION` | `vertex` / `bedrock` | Cloud region. |
+| `ARX_BAA_CREDENTIALS_FILE` | `vertex` | Path to an ADC/service-account JSON. |
+| `ARX_BAA_RESOURCE` | `azure` / `foundry` | Resource name. |
+| `ARX_OPENCODE_PROVIDER` | `opencode` (public) | Provider id (default `opencode-go`). |
 
 For `public-oss` the standard provider credentials are read from `ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN`, or the OpenCode host `auth.json`.

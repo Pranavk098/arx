@@ -1,4 +1,4 @@
-import type { CapabilityIR } from '@skillforge/ir';
+import type { CapabilityIR } from '@arx-sec/ir';
 import { ingestMcpServer } from './ingest.js';
 import { scanMcpLineJumping } from './sanitize.js';
 import { scanCrossServerShadowing, scanMcpConfigSecrets, scanSamplingHijack } from './threats.js';

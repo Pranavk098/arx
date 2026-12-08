@@ -7,8 +7,8 @@
  * (`validTrial === false`: non-zero exit, timeout, ambient skills) is auto-retried up to
  * `maxRetries` (default 2) and, if still invalid, excluded — never scored as a pass.
  */
-import type { TurnResult } from '@skillforge/adapters';
-import type { EvalArm } from '@skillforge/ir';
+import type { TurnResult } from '@arx-sec/adapters';
+import type { EvalArm } from '@arx-sec/ir';
 import type { CellQuery, EvalCache } from './cache.js';
 
 export interface TurnRequestLike {

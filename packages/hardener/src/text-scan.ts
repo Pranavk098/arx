@@ -2,7 +2,7 @@
  * Deterministic text detectors for the M6 post-hardening audit, ported from the Gate 3
  * `spike/gate3/l1-scan.mjs` scanner that proved the gate. Pure functions over text.
  */
-import { sha256Hex } from '@skillforge/ir';
+import { sha256Hex } from '@arx-sec/ir';
 
 /** BOM-stripped, LF-only text — the normalization the IR hashes (checkout-invariant digests). */
 export function normalizeText(text: string): string {

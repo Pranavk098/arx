@@ -6,8 +6,8 @@
  * unconfirmed mutations and zero security escapes; the axis then reports exact Fisher p-value,
  * the pooled k=5 discordant test, and the locked Adaptive Confirmation rule.
  */
-import type { EvalArm, EvalTask, CapabilityIR } from '@skillforge/ir';
-import type { TurnResult } from '@skillforge/adapters';
+import type { EvalArm, EvalTask, CapabilityIR } from '@arx-sec/ir';
+import type { TurnResult } from '@arx-sec/adapters';
 import type { EvalCache } from '../cache.js';
 import { makeCellQuery, type CacheContext } from '../context.js';
 import { runTrials, summarizeValidity, type TrialResult, type TrialSpec, type TrialRun, type TurnExecutor, type ValidityCounts } from '../scheduler.js';

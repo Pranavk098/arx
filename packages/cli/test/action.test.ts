@@ -7,7 +7,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ACTION_DIR = path.join(REPO_ROOT, '.github', 'actions', 'verify-action');
 
 const FORBIDDEN = ['HIPAA-certified', 'SOC 2 certified', 'SOC2 certified', 'guaranteed compliant', 'legally certified'];
-const I3_PATHS = ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'skillforge.yaml', 'policies/**'];
+const I3_PATHS = ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'arx.yaml', 'policies/**'];
 
 function read(name: string): string {
   const full = path.join(ACTION_DIR, name);

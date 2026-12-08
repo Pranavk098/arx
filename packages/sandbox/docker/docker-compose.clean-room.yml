@@ -1,11 +1,11 @@
-# SkillForge Docker clean room (productionized from Gate 1).
+# ARX Docker clean room (productionized from Gate 1).
 #
 #   sandbox ──(clean-room-internal, internal: true, NO internet route)──> egress-proxy ──(clean-room-egress)──> allowlisted LLM APIs
 #
 # The sandbox is attached ONLY to the internal network, so its sole reachable peer is the dual-homed
 # egress-proxy sidecar. Every outbound request must go through HTTP(S)_PROXY, which allows only
 # EGRESS_ALLOW_HOSTS and logs every decision (NDJSON) to the egress-logs volume.
-name: skillforge-clean-room
+name: arx-clean-room
 
 networks:
   clean-room-internal:
@@ -23,11 +23,11 @@ x-hardening: &hardening
 services:
   egress-proxy:
     build: { context: .., dockerfile: docker/Dockerfile }
-    image: skillforge/clean-room:v1
+    image: arx/clean-room:v1
     <<: *hardening
     user: "10001:10001"
     read_only: true
-    command: ["node", "/opt/skillforge/egress-proxy.mjs"]
+    command: ["node", "/opt/arx/egress-proxy.mjs"]
     environment:
       EGRESS_LISTEN_HOST: 0.0.0.0
       EGRESS_PORT: "3128"
@@ -40,7 +40,7 @@ services:
     mem_limit: 256m
 
   sandbox:
-    image: skillforge/clean-room:v1
+    image: arx/clean-room:v1
     depends_on: [egress-proxy]
     <<: *hardening
     networks: [clean-room-internal]                       # internal only

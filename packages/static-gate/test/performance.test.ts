@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ingestSkillDir, PolicyPackSchema } from '@skillforge/ir';
+import { ingestSkillDir, PolicyPackSchema } from '@arx-sec/ir';
 import { loadPolicyPack, runStaticGate } from '../src/index.js';
 import { DECOYS_DIR, FIXTURES_DIR, REPO_ROOT, makeSkillDir } from './helpers.js';
 

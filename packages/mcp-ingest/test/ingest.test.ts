@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { CapabilityIRSchema, computeIrId, verifyIrIntegrity } from '@skillforge/ir';
+import { CapabilityIRSchema, computeIrId, verifyIrIntegrity } from '@arx-sec/ir';
 import { ingestMcpServer, parseMcpConfigFile, scanMcpConfigSecrets, scanMcpServers } from '../src/index.js';
 import { cleanServer, FIXTURES, listInbox, sendEmail } from './helpers.js';
 

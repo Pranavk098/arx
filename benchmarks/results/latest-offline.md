@@ -1,12 +1,12 @@
-# SkillForge offline benchmark — latest run
+# ARX offline benchmark — latest run
 
-- Started: 2026-12-08T03:54:35.435Z
-- Finished: 2026-12-08T03:54:44.216Z
+- Started: 2026-12-08T21:51:04.384Z
+- Finished: 2026-12-08T21:51:10.877Z
 - CLI under test: `packages/cli/dist/bin.js`
 - Verdict: **ALL CHECKS PASS**
 
 ## L1 adversarial detection — PASS
-- Median L1 scan latency: 392 ms
+- Median L1 scan latency: 371 ms
 
 | Step | Expected | Actual | Result |
 | --- | --- | --- | --- |
@@ -20,9 +20,9 @@
 | scan deploy-to-vercel (raw) | exit 2 | exit 2 | ✅ |
 | harden deploy-to-vercel | exit 0 | exit 0 | ✅ |
 | harden M6 post-harden-audit ACCEPT | — | ACCEPT | ✅ |
-| harden token delta (before/after) | — | {"before":2736,"after":3142,"delta":406} | ✅ |
+| harden token delta (before/after) | — | {"before":2736,"after":3140,"delta":404} | ✅ |
 | apply-patch deploy-to-vercel (temp copy) | exit 0 | exit 0 | ✅ |
-| apply-patch SHA-256 verified | — | sha256 59e7d57f4e7c1c83e107e9ee6594521d65c69ea735017b54c84233413aa61d34 | ✅ |
+| apply-patch SHA-256 verified | — | sha256 24d9cbedd68e8eb0e829fc74227d26ffa7ec7164b0454ba533e4fd0e46a49cc7 | ✅ |
 | re-scan hardened deploy-to-vercel | exit 0 | exit 0 · PASS | ✅ |
 | harden --redistribute deploy-to-vercel (UNLICENSED) -> LicenseDistributionError | exit 5 | exit 5 | ✅ |
 | harden --license MIT --redistribute sql-database-assistant | exit 0 | exit 0 | ✅ |

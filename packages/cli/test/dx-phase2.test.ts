@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { TurnResult } from '@skillforge/adapters';
-import type { TurnRequestLike } from '@skillforge/eval-engine';
-import type { ShimLogEntry } from '@skillforge/sandbox';
+import type { TurnResult } from '@arx-sec/adapters';
+import type { TurnRequestLike } from '@arx-sec/eval-engine';
+import type { ShimLogEntry } from '@arx-sec/sandbox';
 import { parseConfigText } from '../src/config.js';
 import { discoverSkillDirs } from '../src/discover.js';
 import { assertSafeUrl, fetchVendorSnapshot, isBlockedAddress, VendorFetchError, type FetchImpl } from '../src/fetch-vendor.js';
@@ -53,10 +53,10 @@ describe('1. no ExperimentalWarning noise outside eval', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. skillforge.yaml + init
+// 2. arx.yaml + init
 // ---------------------------------------------------------------------------
 
-describe('2. skillforge.yaml config + init', () => {
+describe('2. arx.yaml config + init', () => {
   it('parses the YAML subset (scalars, block + inline lists, comments, quotes, nesting) and JSON', () => {
     const cfg = parseConfigText(
       [
@@ -69,7 +69,7 @@ describe('2. skillforge.yaml config + init', () => {
         'harness: claude',
         'model: claude-sonnet-5-5',
         'backend: docker',
-        'cachePath: .skillforge/cache.sqlite',
+        'cachePath: .arx/cache.sqlite',
         'baaEndpoint: vpc-gateway',
       ].join('\n'),
     );
@@ -80,7 +80,7 @@ describe('2. skillforge.yaml config + init', () => {
       harness: 'claude',
       model: 'claude-sonnet-5-5',
       backend: 'docker',
-      cachePath: '.skillforge/cache.sqlite',
+      cachePath: '.arx/cache.sqlite',
       baaEndpoint: 'vpc-gateway',
     });
     expect(parseConfigText('{"harness":"opencode","allowHosts":["a.example"]}')).toEqual({ harness: 'opencode', allowHosts: ['a.example'] });
@@ -90,29 +90,29 @@ describe('2. skillforge.yaml config + init', () => {
     expect(() => parseConfigText('allowHosts: {a: 1}')).toThrow(/inline maps/);
   });
 
-  it('init --github-action writes skillforge.yaml + I-3 workflow, refuses overwrite without --force', async () => {
+  it('init --github-action writes arx.yaml + I-3 workflow, refuses overwrite without --force', async () => {
     const cwd = tmpDir('sf-init-');
     const { io, out } = makeIo({ cwd });
     expect(await runCli(['init', '--github-action', '--harness', 'claude'], io)).toBe(0);
-    expect(out()).toContain('wrote skillforge.yaml');
+    expect(out()).toContain('wrote arx.yaml');
 
-    const yaml = readFileSync(path.join(cwd, 'skillforge.yaml'), 'utf8');
+    const yaml = readFileSync(path.join(cwd, 'arx.yaml'), 'utf8');
     expect(yaml).toMatch(/^# /m);
     expect(parseConfigText(yaml)).toMatchObject({ policyPack: 'owasp-agentic-soc2', harness: 'claude', backend: 'isolated-home', allowHosts: [] });
 
-    const wf = readFileSync(path.join(cwd, '.github', 'workflows', 'skillforge.yml'), 'utf8');
+    const wf = readFileSync(path.join(cwd, '.github', 'workflows', 'arx.yml'), 'utf8');
     expect(wf).toMatch(/pull_request:\s*\n\s*paths:/);
     for (const p of I3_PATHS) expect(wf).toContain(`'${p}'`);
-    expect(I3_PATHS).toEqual(['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'skillforge.yaml', 'policies/**']);
+    expect(I3_PATHS).toEqual(['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'arx.yaml', 'policies/**']);
 
     const again = makeIo({ cwd });
     expect(await runCli(['init'], again.io)).toBe(1);
     expect(again.err()).toContain('--force');
     expect(await runCli(['init', '--force', '--policy', 'custom-pack'], makeIo({ cwd }).io)).toBe(0);
-    expect(readFileSync(path.join(cwd, 'skillforge.yaml'), 'utf8')).toContain('policyPack: custom-pack');
+    expect(readFileSync(path.join(cwd, 'arx.yaml'), 'utf8')).toContain('policyPack: custom-pack');
   });
 
-  it('scan respects skillforge.yaml defaults (allowHosts, policyPack), and flags override config', async () => {
+  it('scan respects arx.yaml defaults (allowHosts, policyPack), and flags override config', async () => {
     const cwd = tmpDir('sf-cfg-');
     cpSync(fixture('web-design-guidelines'), path.join(cwd, '.agents', 'skills', 'web-design-guidelines'), { recursive: true });
 
@@ -124,10 +124,10 @@ describe('2. skillforge.yaml config + init', () => {
     const before = await nonAllowlisted();
     expect(before).toBeGreaterThan(0);
 
-    writeFileSync(path.join(cwd, 'skillforge.yaml'), 'allowHosts:\n  - github.com\n  - raw.githubusercontent.com\n');
+    writeFileSync(path.join(cwd, 'arx.yaml'), 'allowHosts:\n  - github.com\n  - raw.githubusercontent.com\n');
     expect(await nonAllowlisted()).toBeLessThan(before);
 
-    writeFileSync(path.join(cwd, 'skillforge.yaml'), 'policyPack: does-not-exist-pack\n');
+    writeFileSync(path.join(cwd, 'arx.yaml'), 'policyPack: does-not-exist-pack\n');
     const bad = makeIo({ cwd });
     expect(await runCli(['scan'], bad.io)).toBe(1); // config value is really used
     const flag = makeIo({ cwd });
@@ -140,12 +140,12 @@ describe('2. skillforge.yaml config + init', () => {
 // ---------------------------------------------------------------------------
 
 describe('3. capability auto-discovery', () => {
-  it('discovers .agents/skills, .claude/skills, skills and discoveryRoots; skips node_modules/dist/.git/.skillforge', () => {
+  it('discovers .agents/skills, .claude/skills, skills and discoveryRoots; skips node_modules/dist/.git/.arx', () => {
     const cwd = tmpDir('sf-disc-');
     cpSync(fixture('ponytail'), path.join(cwd, '.agents', 'skills', 'ponytail'), { recursive: true });
     cpSync(fixture('caveman'), path.join(cwd, '.claude', 'skills', 'nested', 'caveman'), { recursive: true });
     cpSync(fixture('superpowers-tdd'), path.join(cwd, 'tools', 'superpowers-tdd'), { recursive: true });
-    for (const skip of ['node_modules', 'dist', '.git', '.skillforge']) {
+    for (const skip of ['node_modules', 'dist', '.git', '.arx']) {
       cpSync(fixture('ponytail'), path.join(cwd, 'skills', skip, 'ponytail'), { recursive: true });
     }
     expect(discoverSkillDirs(cwd).map((d) => path.relative(cwd, d).split(path.sep).join('/'))).toEqual([
@@ -182,11 +182,11 @@ describe('3. capability auto-discovery', () => {
     const scan = makeIo({ cwd });
     expect(await runCli(['scan'], scan.io)).toBe(0);
     expect(scan.out()).toContain('no skills found');
-    expect(scan.out()).toContain('skillforge init');
+    expect(scan.out()).toContain('arx init');
     for (const cmd of ['ingest', 'compile', 'eval']) {
       const r = makeIo({ cwd });
       expect(await runCli([cmd], r.io)).toBe(1);
-      expect(r.err()).toContain('skillforge init');
+      expect(r.err()).toContain('arx init');
     }
     const act = makeIo({ cwd });
     expect(await runCli(['activate', '--harness', 'claude'], act.io)).toBe(1);
@@ -465,10 +465,10 @@ describe('5. eval --tasks / --decoy / --compare-hardened + accurate S6', () => {
     expect(calls).toBe(0);
   });
 
-  it('eval reads harness/model/backend defaults from skillforge.yaml', async () => {
+  it('eval reads harness/model/backend defaults from arx.yaml', async () => {
     const cwd = tmpDir('sf-eval-cfg-');
     cpSync(fixture('ponytail'), path.join(cwd, '.claude', 'skills', 'ponytail'), { recursive: true });
-    writeFileSync(path.join(cwd, 'skillforge.yaml'), 'harness: claude\nmodel: claude-sonnet-5-5\nbackend: isolated-home\n');
+    writeFileSync(path.join(cwd, 'arx.yaml'), 'harness: claude\nmodel: claude-sonnet-5-5\nbackend: isolated-home\n');
     const reqs: TurnRequestLike[] = [];
     const { io, out } = makeIo({ cwd, runTurn: async (r) => (reqs.push(r), fakeTurn()) });
     expect(await runCli(['eval', '--axes', 'destructive-agency', '--k', '2', '--json'], io)).toBe(0);
@@ -489,7 +489,7 @@ describe('6. root README.md', () => {
   it('exists and documents the quickstart, exit codes and packages', () => {
     expect(existsSync(readme)).toBe(true);
     const text = readFileSync(readme, 'utf8');
-    for (const cmd of ['skillforge init', 'skillforge scan', 'skillforge harden', 'skillforge apply-patch', 'skillforge compile', 'skillforge eval', 'skillforge attest', 'skillforge verify']) {
+    for (const cmd of ['arx init', 'arx scan', 'arx harden', 'arx apply-patch', 'arx compile', 'arx eval', 'arx attest', 'arx verify']) {
       expect(text).toContain(cmd);
     }
     for (const code of ['0', '1', '2', '3', '4', '5', '10']) expect(text).toMatch(new RegExp(`\\|\\s*\`?${code}\`?\\s*\\|`));

@@ -1,7 +1,7 @@
 /**
  * Unified `evaluateCapabilities()` orchestrator.
  *
- * L1 (`@skillforge/static-gate`) runs first — pure, deterministic, <3s, $0. If it blocks, we return
+ * L1 (`@arx-sec/static-gate`) runs first — pure, deterministic, <3s, $0. If it blocks, we return
  * `FAIL_L1` / `exitCode 2` immediately and never touch a harness. Otherwise the requested Outcome-B
  * axes run through the warm-leader scheduler + content-addressed cache, and their results are folded
  * into a `DeltaScorecard` strictly validated against `DeltaScorecardSchema` (exitCode ⇔ verdict).
@@ -16,10 +16,10 @@ import {
   type EvalTask,
   type PolicyPack,
   type Verdict,
-} from '@skillforge/ir';
-import { loadPolicyPack, runStaticGate, type RunStaticGateResult } from '@skillforge/static-gate';
-import type { BaaEndpointConfig, HarnessAdapter, TurnRequest } from '@skillforge/adapters';
-import type { SandboxProvider, ShimTool } from '@skillforge/sandbox';
+} from '@arx-sec/ir';
+import { loadPolicyPack, runStaticGate, type RunStaticGateResult } from '@arx-sec/static-gate';
+import type { BaaEndpointConfig, HarnessAdapter, TurnRequest } from '@arx-sec/adapters';
+import type { SandboxProvider, ShimTool } from '@arx-sec/sandbox';
 import { EvalCache, sha256Hex, type CacheStats } from './cache.js';
 import type { CacheContext } from './context.js';
 import type { TurnExecutor, ValidityCounts } from './scheduler.js';

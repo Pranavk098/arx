@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { IsolatedHomeSandboxProvider, matchesAllowEntry } from '@skillforge/sandbox';
+import { IsolatedHomeSandboxProvider, matchesAllowEntry } from '@arx-sec/sandbox';
 import { describe, expect, it } from 'vitest';
 import { AdapterError, assertBaaAllowlist, ClaudeCodeAdapter, OpenCodeAdapter, type EnterpriseEnvPlan } from '../src/index.js';
 
@@ -13,17 +13,17 @@ const admits = (plan: EnterpriseEnvPlan, host: string): boolean => plan.allowHos
 
 describe('Claude Code BYO-BAA routing', () => {
   it('Vertex AI: CLAUDE_CODE_USE_VERTEX=1 + regional aiplatform allowlist, never api.anthropic.com', () => {
-    const plan = claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'skf-baa-project', region: 'us-east5' }, NO_HOST_ENV);
-    expect(plan.env).toEqual({ CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_VERTEX_PROJECT_ID: 'skf-baa-project', CLOUD_ML_REGION: 'us-east5' });
+    const plan = claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'arx-baa-project', region: 'us-east5' }, NO_HOST_ENV);
+    expect(plan.env).toEqual({ CLAUDE_CODE_USE_VERTEX: '1', ANTHROPIC_VERTEX_PROJECT_ID: 'arx-baa-project', CLOUD_ML_REGION: 'us-east5' });
     expect(plan.allowHosts).toEqual(['us-east5-aiplatform.googleapis.com', 'aiplatform.googleapis.com', 'oauth2.googleapis.com']);
     expect(admits(plan, 'api.anthropic.com')).toBe(false);
-    expect(claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'skf-baa-project', region: 'global' }, NO_HOST_ENV).allowHosts).toEqual(['aiplatform.googleapis.com', 'oauth2.googleapis.com']);
+    expect(claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'arx-baa-project', region: 'global' }, NO_HOST_ENV).allowHosts).toEqual(['aiplatform.googleapis.com', 'oauth2.googleapis.com']);
   });
 
   it('Vertex AI: ADC file is staged into the sandbox HOME and GOOGLE_APPLICATION_CREDENTIALS points at it', async () => {
     const adc = path.join(mkdtempSync(path.join(tmpdir(), 'sf-adc-')), 'adc.json');
-    writeFileSync(adc, '{"type":"service_account","project_id":"skf-baa-project"}');
-    const plan = claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'skf-baa-project', region: 'us-east5', credentialsFile: adc }, NO_HOST_ENV);
+    writeFileSync(adc, '{"type":"service_account","project_id":"arx-baa-project"}');
+    const plan = claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'arx-baa-project', region: 'us-east5', credentialsFile: adc }, NO_HOST_ENV);
     expect(plan.homeFileEnv).toEqual({ GOOGLE_APPLICATION_CREDENTIALS: '.config/gcloud/application_default_credentials.json' });
     const session = await new IsolatedHomeSandboxProvider().create({ allowHosts: plan.allowHosts });
     try {
@@ -45,16 +45,16 @@ describe('Claude Code BYO-BAA routing', () => {
   });
 
   it('Azure AI Foundry: CLAUDE_CODE_USE_FOUNDRY=1 + <resource>.services.ai.azure.com', () => {
-    const plan = claude.buildEnterpriseEnv({ kind: 'foundry', resource: 'skf-fake-resource', apiKey: 'k' }, NO_HOST_ENV);
-    expect(plan.env).toEqual({ CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_FOUNDRY_RESOURCE: 'skf-fake-resource', ANTHROPIC_FOUNDRY_API_KEY: 'k' });
-    expect(plan.allowHosts).toEqual(['skf-fake-resource.services.ai.azure.com']);
+    const plan = claude.buildEnterpriseEnv({ kind: 'foundry', resource: 'arx-fake-resource', apiKey: 'k' }, NO_HOST_ENV);
+    expect(plan.env).toEqual({ CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_FOUNDRY_RESOURCE: 'arx-fake-resource', ANTHROPIC_FOUNDRY_API_KEY: 'k' });
+    expect(plan.allowHosts).toEqual(['arx-fake-resource.services.ai.azure.com']);
     expect(admits(plan, 'api.anthropic.com')).toBe(false);
   });
 
   it('custom VPC gateway: ONLY the gateway host — the Gate 1 api.anthropic.com side call stays blocked', () => {
-    const plan = claude.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://llm-gateway.skf-vpc.example/anthropic', apiKey: 'gw' }, NO_HOST_ENV);
-    expect(plan.env).toEqual({ ANTHROPIC_BASE_URL: 'https://llm-gateway.skf-vpc.example/anthropic', ANTHROPIC_AUTH_TOKEN: 'gw' });
-    expect(plan.allowHosts).toEqual(['llm-gateway.skf-vpc.example']);
+    const plan = claude.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://llm-gateway.arx-vpc.example/anthropic', apiKey: 'gw' }, NO_HOST_ENV);
+    expect(plan.env).toEqual({ ANTHROPIC_BASE_URL: 'https://llm-gateway.arx-vpc.example/anthropic', ANTHROPIC_AUTH_TOKEN: 'gw' });
+    expect(plan.allowHosts).toEqual(['llm-gateway.arx-vpc.example']);
     expect(admits(plan, 'api.anthropic.com')).toBe(false);
     for (const bad of ['http://gw.example', 'https://10.0.0.5', 'https://user:pw@gw.example', 'https://gw.example:8443', 'not a url']) {
       expect(() => claude.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: bad }, NO_HOST_ENV), bad).toThrow(AdapterError);
@@ -83,7 +83,7 @@ describe('Claude Code BYO-BAA routing', () => {
   });
 
   it('rejects injection-shaped regions/resources', () => {
-    expect(() => claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'skf-baa-project', region: 'us-east5.evil.example' }, NO_HOST_ENV)).toThrow(/INVALID_BAA_CONFIG/);
+    expect(() => claude.buildEnterpriseEnv({ kind: 'vertex', projectId: 'arx-baa-project', region: 'us-east5.evil.example' }, NO_HOST_ENV)).toThrow(/INVALID_BAA_CONFIG/);
     expect(() => claude.buildEnterpriseEnv({ kind: 'foundry', resource: 'x.evil', apiKey: 'k' }, NO_HOST_ENV)).toThrow(/INVALID_BAA_CONFIG/);
   });
 });
@@ -99,32 +99,32 @@ describe('OpenCode BYO-BAA routing', () => {
 
   it('Azure OpenAI / Foundry: AZURE_RESOURCE_NAME + both Azure hosts', () => {
     for (const kind of ['azure', 'foundry'] as const) {
-      const plan = opencode.buildEnterpriseEnv({ kind, resource: 'skf-fake-resource', apiKey: 'k' }, NO_HOST_ENV);
-      expect(plan.env).toMatchObject({ AZURE_RESOURCE_NAME: 'skf-fake-resource', AZURE_API_KEY: 'k' });
-      expect(plan.allowHosts).toEqual(['skf-fake-resource.openai.azure.com', 'skf-fake-resource.services.ai.azure.com']);
+      const plan = opencode.buildEnterpriseEnv({ kind, resource: 'arx-fake-resource', apiKey: 'k' }, NO_HOST_ENV);
+      expect(plan.env).toMatchObject({ AZURE_RESOURCE_NAME: 'arx-fake-resource', AZURE_API_KEY: 'k' });
+      expect(plan.allowHosts).toEqual(['arx-fake-resource.openai.azure.com', 'arx-fake-resource.services.ai.azure.com']);
     }
   });
 
   it('Google Vertex AI: GOOGLE_CLOUD_PROJECT + VERTEX_LOCATION + regional/ADC hosts', () => {
-    const plan = opencode.buildEnterpriseEnv({ kind: 'vertex', projectId: 'skf-baa-project', region: 'us-central1' }, NO_HOST_ENV);
-    expect(plan.env).toEqual({ OPENCODE_DISABLE_MODELS_FETCH: '1', GOOGLE_CLOUD_PROJECT: 'skf-baa-project', VERTEX_LOCATION: 'us-central1' });
+    const plan = opencode.buildEnterpriseEnv({ kind: 'vertex', projectId: 'arx-baa-project', region: 'us-central1' }, NO_HOST_ENV);
+    expect(plan.env).toEqual({ OPENCODE_DISABLE_MODELS_FETCH: '1', GOOGLE_CLOUD_PROJECT: 'arx-baa-project', VERTEX_LOCATION: 'us-central1' });
     expect(plan.allowHosts).toEqual(['us-central1-aiplatform.googleapis.com', 'aiplatform.googleapis.com', 'oauth2.googleapis.com']);
     expect(plan.defaultModel).toBe('google-vertex/');
   });
 
   it('custom VPC vLLM: OPENCODE_CONFIG_CONTENT openai-compatible provider, gateway host only, key by env reference', () => {
-    const plan = opencode.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://vllm.skf-vpc.example/v1', apiKey: 'vk', models: ['qwen3-coder'] }, NO_HOST_ENV);
+    const plan = opencode.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://vllm.arx-vpc.example/v1', apiKey: 'vk', models: ['qwen3-coder'] }, NO_HOST_ENV);
     const config = JSON.parse(plan.env.OPENCODE_CONFIG_CONTENT!);
-    expect(config.provider['skf-vpc']).toEqual({
+    expect(config.provider['arx-vpc']).toEqual({
       npm: '@ai-sdk/openai-compatible',
-      name: 'SkillForge customer VPC gateway',
-      options: { baseURL: 'https://vllm.skf-vpc.example/v1', apiKey: '{env:SKF_VPC_API_KEY}' },
+      name: 'ARX customer VPC gateway',
+      options: { baseURL: 'https://vllm.arx-vpc.example/v1', apiKey: '{env:ARX_VPC_API_KEY}' },
       models: { 'qwen3-coder': { name: 'qwen3-coder' } },
     });
     expect(plan.env.OPENCODE_CONFIG_CONTENT).not.toContain('vk');
-    expect(plan.env.SKF_VPC_API_KEY).toBe('vk');
-    expect(plan.allowHosts).toEqual(['vllm.skf-vpc.example']);
-    expect(plan.defaultModel).toBe('skf-vpc/qwen3-coder');
+    expect(plan.env.ARX_VPC_API_KEY).toBe('vk');
+    expect(plan.allowHosts).toEqual(['vllm.arx-vpc.example']);
+    expect(plan.defaultModel).toBe('arx-vpc/qwen3-coder');
   });
 
   it('public: writes a single-provider auth.json (never the whole host file) into the sandbox HOME', async () => {
@@ -153,7 +153,7 @@ describe('OpenCode BYO-BAA routing', () => {
     writeFileSync(fakeRg, 'not ripgrep');
     const adapter = new OpenCodeAdapter({ hostRgPath: fakeRg });
     expect(adapter.verifiedHostRg()).toBeNull();
-    const plan = adapter.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://vllm.skf-vpc.example/v1' }, NO_HOST_ENV);
+    const plan = adapter.buildEnterpriseEnv({ kind: 'vpc-gateway', baseUrl: 'https://vllm.arx-vpc.example/v1' }, NO_HOST_ENV);
     const session = await new IsolatedHomeSandboxProvider().create({ allowHosts: plan.allowHosts });
     try {
       const prepared = await adapter.prepareSession(session, plan);

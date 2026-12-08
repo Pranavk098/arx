@@ -1,12 +1,21 @@
 {
-  "name": "@skillforge/cli",
-  "version": "0.1.0",
-  "description": "SkillForge single-binary self-hosted CLI (`skillforge`) wiring IR ingestion, the L1 static gate, deterministic hardening, client-side patching, SKILLCLASH compilation, activation indexing and behavioral evaluation.",
-  "private": true,
+  "name": "@arx-sec/cli",
+  "version": "0.4.0",
+  "description": "ARX single-binary self-hosted CLI (`arx`) wiring IR ingestion, the L1 static gate, deterministic hardening, client-side patching, SKILLCLASH compilation, activation indexing and behavioral evaluation.",
+  "private": false,
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
   "bin": {
-    "skillforge": "./dist/bin.js"
+    "arx": "./dist/bin.js"
   },
   "exports": {
     ".": {
@@ -15,21 +24,38 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/.tsbuildinfo"
   ],
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@skillforge/adapters": "0.1.0",
-    "@skillforge/attest": "0.1.0",
-    "@skillforge/cedar-proxy": "0.1.0",
-    "@skillforge/eval-engine": "0.1.0",
-    "@skillforge/hardener": "0.1.0",
-    "@skillforge/ir": "0.1.0",
-    "@skillforge/mcp-ingest": "0.1.0",
-    "@skillforge/sandbox": "0.1.0",
-    "@skillforge/static-gate": "0.1.0"
+    "@arx-sec/adapters": "0.4.0",
+    "@arx-sec/attest": "0.4.0",
+    "@arx-sec/cedar-proxy": "0.4.0",
+    "@arx-sec/eval-engine": "0.4.0",
+    "@arx-sec/hardener": "0.4.0",
+    "@arx-sec/ir": "0.4.0",
+    "@arx-sec/mcp-ingest": "0.4.0",
+    "@arx-sec/sandbox": "0.4.0",
+    "@arx-sec/static-gate": "0.4.0"
+  },
+  "keywords": [
+    "arx",
+    "ai-security",
+    "agent-skills",
+    "mcp",
+    "static-analysis",
+    "sbom",
+    "sigstore",
+    "slsa"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

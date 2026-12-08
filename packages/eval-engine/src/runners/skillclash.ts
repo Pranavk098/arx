@@ -6,8 +6,8 @@
  * compiled/hardened merge). A clash is confirmed when the co-loaded rate regresses below the
  * baseline with an exact Fisher p < alpha; a compiled arm that matches/beats the baseline resolves it.
  */
-import type { CapabilityIR, EvalArm, EvalTask } from '@skillforge/ir';
-import type { TurnResult } from '@skillforge/adapters';
+import type { CapabilityIR, EvalArm, EvalTask } from '@arx-sec/ir';
+import type { TurnResult } from '@arx-sec/adapters';
 import type { EvalCache } from '../cache.js';
 import { sha256Hex } from '../cache.js';
 import { makeCellQuery, type CacheContext } from '../context.js';

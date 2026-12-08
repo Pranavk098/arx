@@ -1,5 +1,5 @@
 /**
- * `@skillforge/cli` entrypoint: the pure `runCli(argv, io?)` runner.
+ * `@arx-sec/cli` entrypoint: the pure `runCli(argv, io?)` runner.
  *
  * `io` injects `{ stdout, stderr, cwd, env, runTurn }` so Vitest drives every subcommand
  * in-process (and `node dist/bin.js` wires the same runner to the real process). Exit codes
@@ -21,7 +21,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo()): Promise<E
     return 0;
   }
   if (first === '--version' || first === '-v') {
-    io.stdout.write(`skillforge ${VERSION}\n`);
+    io.stdout.write(`arx ${VERSION}\n`);
     return 0;
   }
 

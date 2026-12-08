@@ -18,6 +18,6 @@ nul
 spike/results/*.traces/
 spike/clean-room/results/
 spike/gate3/results/
-# Local SkillForge CLI cache & scratch outputs
-.skillforge/
+# Local ARX CLI cache & scratch outputs
+.arx/
 *.log

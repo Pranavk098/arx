@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const GATE3 = path.join(REPO_ROOT, 'spike', 'gate3');

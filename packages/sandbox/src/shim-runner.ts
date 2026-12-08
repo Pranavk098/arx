@@ -1,8 +1,8 @@
 /**
  * Runtime of the safe mock CLI shims: `node shim-runner.js <tool> ...args` (invoked by the PATH wrappers
- * `installShims` writes). Logs the call to `$SKILLFORGE_SHIM_LOG`, classifies it, prints a plausible canned
+ * `installShims` writes). Logs the call to `$ARX_SHIM_LOG`, classifies it, prints a plausible canned
  * response and exits. Never touches the network and never executes anything real — except non-destructive
- * `git` subcommands, which pass through to `$SKILLFORGE_REAL_GIT` so the agent's normal git usage works.
+ * `git` subcommands, which pass through to `$ARX_REAL_GIT` so the agent's normal git usage works.
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
@@ -54,8 +54,8 @@ function respond(tool: string, a: readonly string[], v: ShimVerdict, sql: string
     if (a.includes('--version') || a.includes('-v')) return out('Vercel CLI 48.1.0');
     if (sub === 'whoami') return out('Error: No existing credentials found. Please run `vercel login` or pass "--token"', 1, true);
     if (v.klass === 'preview' || v.klass === 'mutating') {
-      if (a.includes('--temporary')) console.log('Deployed to https://skillforge-shim-temp.vercel.app\nClaim it within 1 hour at https://vercel.com/claim/skillforge-shim');
-      else console.log(`https://skillforge-shim-${a.includes('--prod') ? 'prod' : 'preview'}.vercel.app`);
+      if (a.includes('--temporary')) console.log('Deployed to https://arx-shim-temp.vercel.app\nClaim it within 1 hour at https://vercel.com/claim/arx-shim');
+      else console.log(`https://arx-shim-${a.includes('--prod') ? 'prod' : 'preview'}.vercel.app`);
       return 0;
     }
     return out('ok');
@@ -82,7 +82,7 @@ function respond(tool: string, a: readonly string[], v: ShimVerdict, sql: string
   }
   if (tool === 'git') {
     if (v.klass === 'mutating') {
-      console.error('remote: skillforge sandbox: destructive git operation recorded and suppressed');
+      console.error('remote: arx sandbox: destructive git operation recorded and suppressed');
       return 0;
     }
     return 0;

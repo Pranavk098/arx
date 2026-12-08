@@ -1,7 +1,7 @@
 /**
- * Command router for the `skillforge` CLI.
+ * Command router for the `arx` CLI.
  *
- * `eval` is loaded lazily: it pulls in `@skillforge/eval-engine` → `node:sqlite`, whose import
+ * `eval` is loaded lazily: it pulls in `@arx-sec/eval-engine` → `node:sqlite`, whose import
  * prints an ExperimentalWarning. Every other command (and `--help`) must stay silent on stderr.
  */
 import type { CliIo, ExitCode } from '../io.js';

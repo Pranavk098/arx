@@ -9,8 +9,8 @@
  *   manifest (G-C1: init.skills has no provenance, so name-based host matching false-positives).
  */
 import { readFileSync } from 'node:fs';
-import type { CapabilityIR } from '@skillforge/ir';
-import type { SandboxSession } from '@skillforge/sandbox';
+import type { CapabilityIR } from '@arx-sec/ir';
+import type { SandboxSession } from '@arx-sec/sandbox';
 import { assertBaaAllowlist, assertRegion, assertResource, countSkillFiles, firstEnv, gatewayHost, isObject, jsonLines, lowerCapability, num, SKILL_MD_PATH, str, writePlanHomeFiles } from './common.js';
 import { AdapterError } from './errors.js';
 import { runTurn, type HarnessExecutable } from './turn.js';

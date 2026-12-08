@@ -23,9 +23,9 @@ async function fakeRepo(files: Record<string, string>): Promise<string> {
 }
 
 const CLEAN = {
-  'packages/ir/package.json': '{"name":"@skillforge/ir","dependencies":{"zod":"^4"}}',
+  'packages/ir/package.json': '{"name":"@arx-sec/ir","dependencies":{"zod":"^4"}}',
   'packages/ir/src/index.ts': "export const x = 'verifiable empirical test evidence';\n",
-  'packages/static-gate/src/index.ts': "import { CapabilityIRSchema, type CapabilityIR } from '@skillforge/ir';\nexport const s = CapabilityIRSchema;\n",
+  'packages/static-gate/src/index.ts': "import { CapabilityIRSchema, type CapabilityIR } from '@arx-sec/ir';\nexport const s = CapabilityIRSchema;\n",
 };
 
 describe('scripts/ci-guards.mjs', () => {
@@ -41,7 +41,7 @@ describe('scripts/ci-guards.mjs', () => {
 
   it.each([
     ['HIPAA-certified', "export const banner = 'HIPAA-certified skill';\n"],
-    ['SOC 2 certified', 'export const t = `SOC 2 certified by SkillForge`;\n'],
+    ['SOC 2 certified', 'export const t = `SOC 2 certified by ARX`;\n'],
     ['SOC2 certified', "export const t = 'soc2 Certified';\n"],
     ['guaranteed compliant', "export const t = 'guaranteed compliant';\n"],
     ['legally certified', "export const t = 'legally  certified';\n"],
@@ -79,7 +79,7 @@ describe('scripts/ci-guards.mjs', () => {
   });
 
   it.each([
-    ['deep import', "import { x } from '@skillforge/ir/src/ingest.js';\n"],
+    ['deep import', "import { x } from '@arx-sec/ir/src/ingest.js';\n"],
     ['relative import', "import { x } from '../../ir/src/index.js';\n"],
     ['redefined schema', "export const CapabilityIRSchema = z.object({});\n"],
     ['redefined type', 'export interface DeltaScorecard { verdict: string }\n'],
@@ -90,7 +90,7 @@ describe('scripts/ci-guards.mjs', () => {
   });
 
   it('ir-boundary: JSON schema subpath import is allowed', async () => {
-    const src = "import schema from '@skillforge/ir/schemas/capability-ir.schema.json' with { type: 'json' };\n";
+    const src = "import schema from '@arx-sec/ir/schemas/capability-ir.schema.json' with { type: 'json' };\n";
     expect(run(await fakeRepo({ ...CLEAN, 'packages/static-gate/src/ok.ts': src })).status).toBe(0);
   });
 });

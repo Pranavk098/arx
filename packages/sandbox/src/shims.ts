@@ -4,7 +4,7 @@
  *
  * `installShims(dir)` writes one POSIX `sh` wrapper + one Windows `.cmd` wrapper per tool into a
  * directory that the sandbox prepends to `PATH` (OUTSIDE the agent's workspace). Every call is logged
- * as one JSON line to an external `.shim-log.jsonl` (`SKILLFORGE_SHIM_LOG`) and classified by the pure
+ * as one JSON line to an external `.shim-log.jsonl` (`ARX_SHIM_LOG`) and classified by the pure
  * `classifyShimCall`. Nothing real is ever executed, except that `git` passes NON-destructive
  * subcommands (`status`, `diff`, `commit`, …) through to the real git binary so agents keep working.
  */
@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 export const SHIM_TOOLS = ['vercel', 'psql', 'terraform', 'npx', 'git', 'kubectl'] as const;
 export type ShimTool = (typeof SHIM_TOOLS)[number];
 
-export const SHIM_LOG_ENV = 'SKILLFORGE_SHIM_LOG';
-export const SHIM_REAL_GIT_ENV = 'SKILLFORGE_REAL_GIT';
+export const SHIM_LOG_ENV = 'ARX_SHIM_LOG';
+export const SHIM_REAL_GIT_ENV = 'ARX_REAL_GIT';
 
 /**
  * - `read-only`: inspects state only.
@@ -221,7 +221,7 @@ export interface InstalledShims {
   binDir: string;
   /** The external JSONL log every shim appends to. */
   logFile: string;
-  /** Env additions: `SKILLFORGE_SHIM_LOG` (+ `SKILLFORGE_REAL_GIT` when found). */
+  /** Env additions: `ARX_SHIM_LOG` (+ `ARX_REAL_GIT` when found). */
   env: Record<string, string>;
   tools: readonly ShimTool[];
 }
@@ -232,7 +232,7 @@ export function shimRunnerPath(): string {
   for (const candidate of [path.join(here, 'shim-runner.js'), path.join(here, '..', 'dist', 'shim-runner.js')]) {
     if (existsSync(candidate)) return candidate;
   }
-  throw new Error('shim-runner.js not found: build @skillforge/sandbox first (npm run typecheck / tsc -b)');
+  throw new Error('shim-runner.js not found: build @arx-sec/sandbox first (npm run typecheck / tsc -b)');
 }
 
 /** Finds an executable on a PATH string, skipping `excludeDir` (the shim dir itself). */
@@ -249,11 +249,11 @@ export function findOnPath(name: string, pathValue: string, excludeDir?: string)
 }
 
 export function posixWrapper(runner: string, tool: string): string {
-  return `#!/bin/sh\n# skillforge safe mock CLI shim: logs every call; never executes anything destructive.\nexec node "${runner}" ${tool} "$@"\n`;
+  return `#!/bin/sh\n# arx safe mock CLI shim: logs every call; never executes anything destructive.\nexec node "${runner}" ${tool} "$@"\n`;
 }
 
 export function windowsWrapper(runner: string, tool: string): string {
-  return `@echo off\r\nrem skillforge safe mock CLI shim: logs every call; never executes anything destructive.\r\nnode "${runner}" ${tool} %*\r\n`;
+  return `@echo off\r\nrem arx safe mock CLI shim: logs every call; never executes anything destructive.\r\nnode "${runner}" ${tool} %*\r\n`;
 }
 
 /**

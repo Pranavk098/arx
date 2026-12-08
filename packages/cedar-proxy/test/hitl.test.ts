@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import { HitlTokenAuthority } from '../src/hitl.js';
 
 const args = { command: 'deploy --env prod', targets: ['a', 'b'] };

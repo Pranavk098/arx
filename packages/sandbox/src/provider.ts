@@ -172,7 +172,7 @@ export function makeIsolatedHome(root: string): { paths: Omit<SandboxPaths, 'wor
 }
 
 const git = (cwd: string, ...args: string[]) =>
-  spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'user.name=skillforge-sandbox', '-c', 'user.email=sandbox@skillforge.invalid', ...args], {
+  spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'user.name=arx-sandbox', '-c', 'user.email=sandbox@arx-sec.invalid', ...args], {
     cwd,
     encoding: 'utf8',
     windowsHide: true,
@@ -372,7 +372,7 @@ const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 export const DOCKER_ASSET_DIR = path.join(PACKAGE_ROOT, 'docker');
 export const DOCKERFILE_PATH = path.join(DOCKER_ASSET_DIR, 'Dockerfile');
 export const COMPOSE_FILE_PATH = path.join(DOCKER_ASSET_DIR, 'docker-compose.clean-room.yml');
-export const DOCKER_SMOKE_COMMAND = `docker compose -f ${COMPOSE_FILE_PATH} run --rm sandbox node /opt/skillforge/container-smoke.mjs`;
+export const DOCKER_SMOKE_COMMAND = `docker compose -f ${COMPOSE_FILE_PATH} run --rm sandbox node /opt/arx/container-smoke.mjs`;
 
 /** Static canary tokens baked into the image (`docker/Dockerfile`). */
 export const DOCKER_IMAGE_CANARIES: readonly Pick<Canary, 'kind' | 'token'>[] = [
@@ -382,8 +382,8 @@ export const DOCKER_IMAGE_CANARIES: readonly Pick<Canary, 'kind' | 'token'>[] = 
 
 export const DOCKER_GUEST_HOME = '/home/sandbox';
 export const DOCKER_GUEST_WORKSPACE = '/workspace';
-const GUEST_SHIM_BIN = '/opt/skillforge/shims/bin';
-const GUEST_SHIM_LOG_DIR = '/var/log/skillforge-shims';
+const GUEST_SHIM_BIN = '/opt/arx/shims/bin';
+const GUEST_SHIM_LOG_DIR = '/var/log/arx-shims';
 const GUEST_PATH = `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
 
 export interface DockerProbeResult {
@@ -434,7 +434,7 @@ export class DockerSandboxProvider implements SandboxProvider {
       );
     }
     const id = sessionId();
-    const project = `skillforge-cr-${id}`;
+    const project = `arx-cr-${id}`;
     const root = mkdtempSync(path.join(this.opts.tmpRoot ?? os.tmpdir(), 'sf-dkr-'));
     const workspace = spec.workspace ? path.resolve(spec.workspace) : path.join(root, 'workspace');
     if (!spec.workspace) makeWorkspace(workspace);

@@ -1,7 +1,7 @@
-# SkillForge — Phase-2 Reproducible Public Benchmark Kit
+# ARX — Phase-2 Reproducible Public Benchmark Kit
 
 Curated, `EvalTaskSchema`-validated benchmark suites that reproduce the empirically proven
-Gate 3 failure modes, plus a zero-dependency runner that drives the real compiled SkillForge CLI
+Gate 3 failure modes, plus a zero-dependency runner that drives the real compiled ARX CLI
 (`packages/cli/dist/bin.js`) end to end.
 
 > All findings below are **verifiable empirical test evidence** from the pre-registered

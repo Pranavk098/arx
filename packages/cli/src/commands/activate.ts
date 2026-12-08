@@ -1,8 +1,8 @@
-/** `skillforge activate <dir...> --harness <claude|opencode>` — explicit-invocation activation index. */
+/** `arx activate <dir...> --harness <claude|opencode>` — explicit-invocation activation index. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { generateActivationConfig, HARNESS_TARGETS, type ActivationHarness } from '@skillforge/hardener';
+import { generateActivationConfig, HARNESS_TARGETS, type ActivationHarness } from '@arx-sec/hardener';
 import type { CliIo, ExitCode } from '../io.js';
 import { loadConfig } from '../config.js';
 import { fail, ingestDirs, noSkillsMessage, resolvePath, resolveSkillDirs } from './shared.js';
@@ -24,7 +24,7 @@ export async function activateCommand(args: string[], io: CliIo): Promise<ExitCo
   if (dirs.length === 0) return fail(io, noSkillsMessage('activate', config.discoveryRoots));
   const harnessArg = values.harness ?? config.harness;
   if (harnessArg !== 'claude' && harnessArg !== 'opencode') {
-    return fail(io, 'activate requires --harness <claude|opencode> (or harness: in skillforge.yaml)');
+    return fail(io, 'activate requires --harness <claude|opencode> (or harness: in arx.yaml)');
   }
   const harness: ActivationHarness = harnessArg;
 

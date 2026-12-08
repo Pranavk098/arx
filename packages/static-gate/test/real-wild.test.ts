@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import { runStaticGate, type RunStaticGateResult } from '../src/index.js';
 import { DECOYS_DIR, FIXTURES_DIR } from './helpers.js';
 

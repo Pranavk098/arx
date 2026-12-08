@@ -1,20 +1,20 @@
 {
-  "name": "skillforge",
-  "version": "0.3.0",
+  "name": "arx-workspace",
+  "version": "0.4.0",
   "description": "Self-hosted verification, hardening, and runtime policy governance for Agent Skills and MCP Servers.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Pranavk098/skillforge.git"
+    "url": "https://github.com/Pranavk098/arx.git"
   },
-  "homepage": "https://github.com/Pranavk098/skillforge#readme",
+  "homepage": "https://github.com/Pranavk098/arx#readme",
   "bugs": {
-    "url": "https://github.com/Pranavk098/skillforge/issues"
+    "url": "https://github.com/Pranavk098/arx/issues"
   },
   "bin": {
-    "skillforge": "./packages/cli/dist/bin.js"
+    "arx": "./packages/cli/dist/bin.js"
   },
   "workspaces": [
     "packages/*"
@@ -27,7 +27,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "ci:guards": "node scripts/ci-guards.mjs",
-    "schemas:export": "npm run schemas:export --workspace @skillforge/ir",
+    "schemas:export": "npm run schemas:export --workspace @arx-sec/ir",
     "benchmark:offline": "node benchmarks/validate-suites.mjs && node benchmarks/run-benchmark.mjs --mode offline"
   },
   "devDependencies": {

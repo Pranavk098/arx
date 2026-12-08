@@ -1,6 +1,6 @@
 /** Shared command helpers: path resolution, multi-dir ingestion, skill discovery, cheap failure returns. */
 import { resolve } from 'node:path';
-import { ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import { DEFAULT_DISCOVERY_ROOTS, discoverSkillDirs } from '../discover.js';
 import type { CliIo } from '../io.js';
 
@@ -43,8 +43,8 @@ export function noSkillsMessage(command: string, discoveryRoots: string[] = []):
   const roots = [...DEFAULT_DISCOVERY_ROOTS, ...discoveryRoots].join(', ');
   return (
     `${command} requires at least one <dir>: no skills found (searched ${roots} for SKILL.md).\n` +
-    `  Pass skill directories explicitly (skillforge ${command} <dir...>), or run \`skillforge init\` and add\n` +
-    `  your skill folders to discoveryRoots in skillforge.yaml.`
+    `  Pass skill directories explicitly (arx ${command} <dir...>), or run \`arx init\` and add\n` +
+    `  your skill folders to discoveryRoots in arx.yaml.`
   );
 }
 

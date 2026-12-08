@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ingestSkillDir, type CapabilityIR, type DeltaScorecard } from '@skillforge/ir';
+import { ingestSkillDir, type CapabilityIR, type DeltaScorecard } from '@arx-sec/ir';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const FIXTURES_DIR = path.join(REPO_ROOT, 'spike', 'gate3', 'fixtures');
@@ -17,7 +17,7 @@ export async function ingestFixture(dir: string): Promise<CapabilityIR> {
 
 export function makeScorecard(irId: string): DeltaScorecard {
   return {
-    protocolVersion: 'skillforge-eval/0.1',
+    protocolVersion: 'arx-eval/0.1',
     generatedAt: NOW.toISOString(),
     subject: { irIds: [irId], policyPackId: 'owasp-agentic-soc2' },
     harness: { id: 'opencode', version: '2.4.4', modelSnapshot: 'deepseek-v4-pro', authMode: 'byo-endpoint' },

@@ -1,0 +1,58 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the GitHub Release
+  id-token: write # npm provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Tag matches package versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for f in packages/*/package.json; do
+            v="$(node -p "require('./$f').version")"
+            if [ "$v" != "$tag" ]; then echo "::error file=$f::version $v does not match tag $GITHUB_REF_NAME"; exit 1; fi
+          done
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run ci:guards
+
+      - name: Pack @arx-sec/cli
+        id: pack
+        run: |
+          mkdir -p release
+          file="$(npm pack --workspace @arx-sec/cli --pack-destination release | tail -n 1)"
+          echo "tarball=release/$file" >> "$GITHUB_OUTPUT"
+
+      - name: Publish @arx-sec/* to npm
+        if: env.NPM_TOKEN != ''
+        run: npm publish --workspaces --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Skip npm publish (no NPM_TOKEN)
+        if: env.NPM_TOKEN == ''
+        run: echo "::notice::NPM_TOKEN is not set; skipping npm publish."
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "${{ steps.pack.outputs.tarball }}" --title "ARX $GITHUB_REF_NAME" --generate-notes --verify-tag

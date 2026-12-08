@@ -5,7 +5,7 @@
  * path resolves against `io.cwd`, so Vitest drives each subcommand in-process with
  * zero global state, and `node dist/bin.js` wires the same runner to the real process.
  */
-import type { TurnExecutor } from '@skillforge/eval-engine';
+import type { TurnExecutor } from '@arx-sec/eval-engine';
 import type { FetchImpl, ResolveHost } from './fetch-vendor.js';
 
 /** Frozen CLI exit codes: 0 pass · 1 runtime/usage · 2 L1/I-9 · 3 escape · 4 regression · 5 hardening/attest · 10 insufficient evidence. */

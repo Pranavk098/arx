@@ -1,8 +1,8 @@
-/** `skillforge scan <dir...>` — L1 deterministic static gate (exit 0 PASS / 2 FAIL_L1). */
+/** `arx scan <dir...>` — L1 deterministic static gate (exit 0 PASS / 2 FAIL_L1). */
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { generateSarifReport } from '@skillforge/attest';
-import { runStaticGate } from '@skillforge/static-gate';
+import { generateSarifReport } from '@arx-sec/attest';
+import { runStaticGate } from '@arx-sec/static-gate';
 import { loadConfig } from '../config.js';
 import { renderPrComment, renderScanTable } from '../format.js';
 import type { CliIo, ExitCode } from '../io.js';

@@ -1,4 +1,4 @@
-export { canonicalDocument, deterministicUuid, jsonDigest, sha256, SKILLFORGE_TOOL } from './canonical.js';
+export { canonicalDocument, deterministicUuid, jsonDigest, sha256, ARX_TOOL } from './canonical.js';
 export {
   algorithmOf,
   dssePreAuthEncoding,
@@ -33,7 +33,7 @@ export {
   IN_TOTO_STATEMENT_TYPE,
   irSubjects,
   policyPackRef,
-  SKILLFORGE_BUILD_TYPE,
+  ARX_BUILD_TYPE,
   SLSA_PROVENANCE_PREDICATE_TYPE,
   type GenerateSlsaProvenanceInput,
   type InTotoSubject,

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { canonicalJson } from '@skillforge/ir';
+import { canonicalJson } from '@arx-sec/ir';
 
-export const SKILLFORGE_TOOL = { vendor: 'SkillForge', name: 'skillforge', version: '0.1.0' } as const;
+export const ARX_TOOL = { vendor: 'ARX', name: 'arx', version: '0.4.0' } as const;
 
 /** Canonical (sorted-key, compact) JSON document terminated by a single LF. */
 export function canonicalDocument(value: unknown): string {

@@ -6,7 +6,7 @@ import { runCli, type CliIo } from '../src/index.js';
 
 const tempDirs: string[] = [];
 function makeTmp(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'skillforge-cli-mcp-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'arx-cli-mcp-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -30,13 +30,13 @@ afterEach(() => {
   while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
-describe('skillforge mcp subcommands', () => {
+describe('arx mcp subcommands', () => {
   it('mcp scan -> pin -> check-drift passes on clean server and catches 1-byte rug-pull (exit 2)', async () => {
     const tmp = makeTmp();
     const mcpJson = path.join(tmp, 'mcp.json');
     const toolsV1 = path.join(tmp, 'tools-v1.json');
     const toolsV2 = path.join(tmp, 'tools-v2.json');
-    const lockPath = path.join(tmp, 'skillforge.mcp.lock.json');
+    const lockPath = path.join(tmp, 'arx.mcp.lock.json');
 
     writeFileSync(
       mcpJson,

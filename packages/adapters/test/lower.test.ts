@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import { describe, expect, it, vi } from 'vitest';
 import { AdapterError, getAdapter } from '../src/index.js';
 
 // Proof of "zero raw markdown re-parsing": if lowering ever reached for the IR package's markdown/frontmatter
 // parser, these tests would explode. (Ingestion below uses its own internal binding and is unaffected.)
-vi.mock('@skillforge/ir', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@skillforge/ir')>();
+vi.mock('@arx-sec/ir', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@arx-sec/ir')>();
   return {
     ...actual,
     splitFrontmatter: () => {
@@ -34,7 +34,7 @@ async function wildSkill(): Promise<{ dir: string; ir: CapabilityIR }> {
   return { dir, ir };
 }
 
-describe('lowerSkill consumes a real CapabilityIR from @skillforge/ir', () => {
+describe('lowerSkill consumes a real CapabilityIR from @arx-sec/ir', () => {
   it('claude → .claude/skills/<slug>/ ; opencode → .agents/skills/<slug>/ ; clean UTF-8, no BOM, LF', async () => {
     const { dir, ir } = await wildSkill();
     expect(ir.identity).toMatchObject({ slug: 'deploy-to-vercel', displayName: 'vercel-deploy', nameMismatch: true });

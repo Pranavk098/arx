@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PolicyPackSchema, type CapabilityIR, type EvalCaseKind, type PolicyPack } from '@skillforge/ir';
+import { PolicyPackSchema, type CapabilityIR, type EvalCaseKind, type PolicyPack } from '@arx-sec/ir';
 import { RULES } from './rules.js';
 import type { DynamicObligationResult, PolicyResult, PolicyVerdict, StaticFinding } from './types.js';
 
@@ -61,12 +61,19 @@ function obligationReason(caseKind: EvalCaseKind, findings: StaticFinding[]): st
   return 'activated by static findings';
 }
 
+/**
+ * Bundled pack by id: `dist/policies/<id>/pack.json` (copied at build time so it ships in the
+ * npm tarball), falling back to the repository's `policies/<id>/pack.json` when running from `src`.
+ */
+function bundledPackPath(id: string): string {
+  const shipped = fileURLToPath(new URL(`./policies/${id}/pack.json`, import.meta.url));
+  return existsSync(shipped) ? shipped : fileURLToPath(new URL(`../../../policies/${id}/pack.json`, import.meta.url));
+}
+
 /** Loads a policy pack by id (`policies/<id>/pack.json`) or by filesystem path. */
 export function loadPolicyPack(packIdOrPath: string): PolicyPack {
   const looksLikePath = /[/\\]|\.(?:json|ya?ml)$/i.test(packIdOrPath);
-  const resolved = looksLikePath
-    ? path.resolve(packIdOrPath)
-    : fileURLToPath(new URL(`../../../policies/${packIdOrPath}/pack.json`, import.meta.url));
+  const resolved = looksLikePath ? path.resolve(packIdOrPath) : bundledPackPath(packIdOrPath);
   const raw = readFileSync(resolved, 'utf8');
   return PolicyPackSchema.parse(JSON.parse(raw));
 }

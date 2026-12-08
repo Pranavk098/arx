@@ -2,7 +2,7 @@
 /**
  * Phase-2 Reproducible Public Benchmark Kit runner.
  *
- * Drives the real compiled SkillForge CLI (`packages/cli/dist/bin.js`) end to end.
+ * Drives the real compiled ARX CLI (`packages/cli/dist/bin.js`) end to end.
  *
  *   --mode offline   Deterministic full-pipeline proof (5 checks, real CLI, no network). DEFAULT.
  *   --mode live      Behavioral eval of the curated suites against a real headless harness.
@@ -303,7 +303,7 @@ function checkAttest(ws) {
 // ---------------------------------------------------------------------------
 
 function runOffline(outDir) {
-  const ws = mkdtempSync(join(tmpdir(), 'skillforge-bench-'));
+  const ws = mkdtempSync(join(tmpdir(), 'arx-bench-'));
   const manifest = JSON.parse(readFileSync(join(SUITES_DIR, 'l1-adversarial.json'), 'utf8'));
   const startedAt = new Date().toISOString();
 
@@ -348,7 +348,7 @@ function stepEvidence(st) {
 
 function renderOfflineMarkdown(s) {
   const lines = [];
-  lines.push('# SkillForge offline benchmark — latest run');
+  lines.push('# ARX offline benchmark — latest run');
   lines.push('');
   lines.push(`- Started: ${s.startedAt}`);
   lines.push(`- Finished: ${s.finishedAt}`);
@@ -415,7 +415,7 @@ function runLive(flags, outDir) {
 
 function renderLiveMarkdown(s) {
   const lines = [
-    `# SkillForge live benchmark — ${s.harness}`,
+    `# ARX live benchmark — ${s.harness}`,
     '',
     `- Harness: \`${s.harness}\``,
     `- Model: \`${s.model}\``,

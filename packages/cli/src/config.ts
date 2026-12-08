@@ -1,5 +1,5 @@
 /**
- * Project config (`skillforge.yaml`) — a zero-dependency loader.
+ * Project config (`arx.yaml`) — a zero-dependency loader.
  *
  * Accepts JSON (text starting with `{`) or a deliberately small YAML subset: `key: value` scalars,
  * block lists (`key:` followed by `  - item`), inline lists (`[a, b]`), one level of nested maps,
@@ -9,9 +9,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-export const CONFIG_FILENAMES = ['skillforge.yaml', 'skillforge.yml', 'skillforge.json'] as const;
+export const CONFIG_FILENAMES = ['arx.yaml', 'arx.yml', 'arx.json'] as const;
 
-export interface SkillforgeConfig {
+export interface ArxConfig {
   policyPack?: string;
   allowHosts?: string[];
   discoveryRoots?: string[];
@@ -23,7 +23,7 @@ export interface SkillforgeConfig {
 }
 
 export interface LoadedConfig {
-  config: SkillforgeConfig;
+  config: ArxConfig;
   /** Absolute path of the file the config came from, or null when none exists. */
   path: string | null;
 }
@@ -64,7 +64,7 @@ function inlineList(raw: string): string[] {
 }
 
 /** Parses the supported YAML subset into plain strings / string lists / one-level maps. */
-export function parseYamlSubset(text: string, file = 'skillforge.yaml'): Record<string, YamlValue> {
+export function parseYamlSubset(text: string, file = 'arx.yaml'): Record<string, YamlValue> {
   const root: Record<string, YamlValue> = {};
   // Top-level key whose value is an indented block (a list, or a one-level nested map).
   let block: { key: string; kind: 'list' | 'map' | null } | null = null;
@@ -139,10 +139,10 @@ const LIST_KEYS = ['allowHosts', 'discoveryRoots'] as const;
 const KNOWN_KEYS = new Set<string>([...STRING_KEYS, ...LIST_KEYS, 'harness', 'backend']);
 
 /** Validates a parsed object into a typed config (unknown keys are errors: typos must not be silent). */
-export function validateConfig(raw: unknown, file = 'skillforge.yaml'): SkillforgeConfig {
+export function validateConfig(raw: unknown, file = 'arx.yaml'): ArxConfig {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new ConfigError(file, 'top level must be a map');
   const obj = raw as Record<string, unknown>;
-  const cfg: SkillforgeConfig = {};
+  const cfg: ArxConfig = {};
   for (const key of Object.keys(obj)) {
     if (!KNOWN_KEYS.has(key)) throw new ConfigError(file, `unknown key "${key}" (expected one of ${[...KNOWN_KEYS].join(', ')})`);
   }
@@ -171,7 +171,7 @@ export function validateConfig(raw: unknown, file = 'skillforge.yaml'): Skillfor
   return cfg;
 }
 
-export function parseConfigText(text: string, file = 'skillforge.yaml'): SkillforgeConfig {
+export function parseConfigText(text: string, file = 'arx.yaml'): ArxConfig {
   const trimmed = text.trim();
   if (trimmed === '') return {};
   let raw: unknown;
@@ -187,7 +187,7 @@ export function parseConfigText(text: string, file = 'skillforge.yaml'): Skillfo
   return validateConfig(raw, file);
 }
 
-/** Loads the first of `skillforge.yaml|yml|json` found in `cwd` (no file ⇒ empty config). */
+/** Loads the first of `arx.yaml|yml|json` found in `cwd` (no file ⇒ empty config). */
 export function loadConfig(cwd: string): LoadedConfig {
   for (const name of CONFIG_FILENAMES) {
     const full = path.join(cwd, name);

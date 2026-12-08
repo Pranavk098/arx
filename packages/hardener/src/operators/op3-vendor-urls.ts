@@ -6,8 +6,8 @@
  * by the caller (pre-fetched, or a local copy), so the operator is offline and deterministic.
  * The snapshot bytes never travel inside the overlay patch: only the URL and the pin do.
  */
-import type { CapabilityIR } from '@skillforge/ir';
-import type { StaticFinding } from '@skillforge/static-gate';
+import type { CapabilityIR } from '@arx-sec/ir';
+import type { StaticFinding } from '@arx-sec/static-gate';
 import { HardenerError } from '../errors.js';
 import type { EditRationale, OverlayOp } from '../patch.js';
 import { normalizeText, textSha256 } from '../text-scan.js';
@@ -74,7 +74,7 @@ export function planOp3(ir: CapabilityIR, snapshots: Readonly<Record<string, str
       url: u.url,
       ref: ref.path,
       sha256: ref.sha256,
-      markdown: `Vendored snapshot: read \`${ref.path}\` (SHA-256 \`${ref.sha256}\`) instead of fetching it. Remote fetch removed by SkillForge OP-3.`,
+      markdown: `Vendored snapshot: read \`${ref.path}\` (SHA-256 \`${ref.sha256}\`) instead of fetching it. Remote fetch removed by ARX OP-3.`,
       rationale: rationaleFor(u.url, u.artifactPath, u.line),
     });
     editsByPath.set(u.artifactPath, ops);
@@ -83,7 +83,7 @@ export function planOp3(ir: CapabilityIR, snapshots: Readonly<Record<string, str
   const entry = ir.source.entrypoint.path;
   const refs = [...byUrl.values()];
   const table = [
-    '## Vendored references (SkillForge OP-3)',
+    '## Vendored references (ARX OP-3)',
     '',
     'Remote fetches in this skill were replaced with local snapshots pinned by SHA-256. Read the local file and never fetch these from the network during a session. Refreshing a snapshot is a maintainer task that goes through review.',
     '',

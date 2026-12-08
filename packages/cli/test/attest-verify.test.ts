@@ -9,7 +9,7 @@ const FIXTURE_DEPLOY = path.join(ROOT, 'spike/gate3/fixtures/deploy-to-vercel');
 
 const tempDirs: string[] = [];
 function makeTmp(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'skillforge-cli-attest-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'arx-cli-attest-'));
   tempDirs.push(dir);
   return dir;
 }

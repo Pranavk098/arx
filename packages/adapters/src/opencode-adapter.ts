@@ -15,8 +15,8 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CapabilityIR } from '@skillforge/ir';
-import type { SandboxSession } from '@skillforge/sandbox';
+import type { CapabilityIR } from '@arx-sec/ir';
+import type { SandboxSession } from '@arx-sec/sandbox';
 import { assertBaaAllowlist, assertRegion, assertResource, countSkillFiles, firstEnv, gatewayHost, isObject, jsonLines, lowerCapability, num, SKILL_MD_PATH, str, writePlanHomeFiles } from './common.js';
 import { AdapterError } from './errors.js';
 import { runTurn, type HarnessExecutable } from './turn.js';
@@ -40,7 +40,7 @@ export const OPENCODE_PINNED_VERSION = '2.4.4';
 export const OPENCODE_NPM_PACKAGE = '@opencode/cli';
 export const OPENCODE_SKILL_ROOT = '.agents/skills';
 export const OPENCODE_DEFAULT_PUBLIC_PROVIDER = 'opencode-go';
-export const OPENCODE_VPC_PROVIDER = 'skf-vpc';
+export const OPENCODE_VPC_PROVIDER = 'arx-vpc';
 
 export const OPENCODE_HARDENING_ENV: Readonly<Record<string, string>> = { OPENCODE_DISABLE_AUTOUPDATE: '1' };
 
@@ -167,23 +167,23 @@ export class OpenCodeAdapter implements HarnessAdapter {
       case 'vpc-gateway': {
         const host = gatewayHost(baa.baseUrl);
         const models = baa.models?.length ? baa.models : ['default'];
-        const apiKey = baa.apiKey ?? firstEnv(hostEnv, 'SKF_VPC_API_KEY');
+        const apiKey = baa.apiKey ?? firstEnv(hostEnv, 'ARX_VPC_API_KEY');
         const config = {
           $schema: 'https://opencode.ai/config.json',
           provider: {
             [OPENCODE_VPC_PROVIDER]: {
               npm: '@ai-sdk/openai-compatible',
-              name: 'SkillForge customer VPC gateway',
-              options: { baseURL: baa.baseUrl, ...(apiKey ? { apiKey: '{env:SKF_VPC_API_KEY}' } : {}) },
+              name: 'ARX customer VPC gateway',
+              options: { baseURL: baa.baseUrl, ...(apiKey ? { apiKey: '{env:ARX_VPC_API_KEY}' } : {}) },
               models: Object.fromEntries(models.map((m) => [m, { name: m }])),
             },
           },
         };
         plan = {
           ...base, homeFiles: [],
-          env: { ...noCatalog, OPENCODE_CONFIG_CONTENT: JSON.stringify(config), ...(apiKey ? { SKF_VPC_API_KEY: apiKey } : {}) },
+          env: { ...noCatalog, OPENCODE_CONFIG_CONTENT: JSON.stringify(config), ...(apiKey ? { ARX_VPC_API_KEY: apiKey } : {}) },
           allowHosts: [host],
-          authMode: apiKey ? 'env:SKF_VPC_API_KEY (referenced from OPENCODE_CONFIG_CONTENT)' : 'none (gateway-terminated auth)',
+          authMode: apiKey ? 'env:ARX_VPC_API_KEY (referenced from OPENCODE_CONFIG_CONTENT)' : 'none (gateway-terminated auth)',
           defaultModel: `${OPENCODE_VPC_PROVIDER}/${models[0]}`,
         };
         break;

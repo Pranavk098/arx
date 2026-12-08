@@ -1,4 +1,4 @@
-import type { LicenseTier, PostHardenAudit } from '@skillforge/ir';
+import type { LicenseTier, PostHardenAudit } from '@arx-sec/ir';
 
 export type HardenerErrorCode =
   | 'NO_APPLICABLE_OPERATOR'

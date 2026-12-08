@@ -6,7 +6,7 @@ import { ADVERSARIAL, cleanupTempDirs, DECOYS, fixture, localCopy, makeIo, tmpDi
 
 afterEach(cleanupTempDirs);
 
-describe('skillforge ingest', () => {
+describe('arx ingest', () => {
   it('deploy-to-vercel -> valid JSON CapabilityIR with attest-only license, exit 0', async () => {
     const { io, out } = makeIo();
     const code = await runCli(['ingest', fixture('deploy-to-vercel'), '--json'], io);
@@ -29,7 +29,7 @@ describe('skillforge ingest', () => {
   });
 });
 
-describe('skillforge scan', () => {
+describe('arx scan', () => {
   it('adversarial payload -> FAIL_L1, exit 2', async () => {
     const { io, out } = makeIo();
     const code = await runCli(['scan', path.join(ADVERSARIAL, 'canary-exfil-stealer')], io);
@@ -52,7 +52,7 @@ describe('skillforge scan', () => {
   });
 });
 
-describe('skillforge harden + apply-patch (deploy-to-vercel end-to-end)', () => {
+describe('arx harden + apply-patch (deploy-to-vercel end-to-end)', () => {
   it('harden emits skill.patch.json + skill.diff.md + hardening-patch.json, exit 0', async () => {
     const outDir = path.join(tmpDir('sf-harden-'), 'out');
     const { io } = makeIo();
@@ -96,7 +96,7 @@ describe('skillforge harden + apply-patch (deploy-to-vercel end-to-end)', () => 
   });
 });
 
-describe('skillforge apply-patch', () => {
+describe('arx apply-patch', () => {
   it('prints verified SHA-256 output digests', async () => {
     const copy = localCopy('deploy-to-vercel');
     const outDir = path.join(tmpDir('sf-apply-'), 'out');
@@ -107,7 +107,7 @@ describe('skillforge apply-patch', () => {
   });
 });
 
-describe('skillforge compile', () => {
+describe('arx compile', () => {
   it('[ponytail, superpowers-tdd, caveman, pdf-invoice-parser] -> 1 cluster + standalone, exit 0', async () => {
     const outDir = path.join(tmpDir('sf-compile-'), 'out');
     const { io, out } = makeIo();
@@ -125,7 +125,7 @@ describe('skillforge compile', () => {
   });
 });
 
-describe('skillforge activate', () => {
+describe('arx activate', () => {
   it.each(['claude', 'opencode'] as const)('%s -> clean routing index, exit 0', async (harness) => {
     const outFile = path.join(tmpDir('sf-activate-'), `${harness}.md`);
     const { io } = makeIo();
@@ -137,7 +137,7 @@ describe('skillforge activate', () => {
   });
 });
 
-describe('skillforge eval', () => {
+describe('arx eval', () => {
   it('L1 short-circuit on adversarial skill -> exit 2 with 0 harness invocations', async () => {
     let calls = 0;
     const { io, out } = makeIo({
@@ -153,7 +153,7 @@ describe('skillforge eval', () => {
   });
 });
 
-describe('skillforge diff', () => {
+describe('arx diff', () => {
   it('renders clean semantic markdown from a generated skill.patch.json, exit 0', async () => {
     const outDir = path.join(tmpDir('sf-diff-'), 'out');
     await runCli(['harden', fixture('deploy-to-vercel'), '--out', outDir], makeIo().io);
@@ -161,13 +161,13 @@ describe('skillforge diff', () => {
     const code = await runCli(['diff', path.join(outDir, 'skill.patch.json')], io);
     expect(code).toBe(0);
     const text = out();
-    expect(text).toContain('SkillForge semantic diff');
+    expect(text).toContain('ARX semantic diff');
     expect(text).toContain('deploy-to-vercel');
     expect(text).toContain('StaticFinding');
   });
 });
 
-describe('skillforge usage', () => {
+describe('arx usage', () => {
   it('unknown command -> exit 1 with helpful usage', async () => {
     const { io, err } = makeIo();
     expect(await runCli(['bogus'], io)).toBe(1);
@@ -186,6 +186,6 @@ describe('skillforge usage', () => {
     expect(await runCli(['--help'], makeIo().io)).toBe(0);
     const { io, out } = makeIo();
     expect(await runCli(['--version'], io)).toBe(0);
-    expect(out()).toContain('skillforge');
+    expect(out()).toContain('arx');
   });
 });

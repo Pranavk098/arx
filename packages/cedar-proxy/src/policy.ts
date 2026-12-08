@@ -4,7 +4,7 @@
  * allowlist, forbid rules, SSRF/domain allowlist, destructive HITL, then permit rules.
  */
 import { performance } from 'node:perf_hooks';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { PolicyDecision, RuntimePolicyEvaluator, ToolInvocationRequest } from './types.js';
 import { checkDomainAndSsrf } from './network-guard.js';
 import { HitlTokenAuthority } from './hitl.js';

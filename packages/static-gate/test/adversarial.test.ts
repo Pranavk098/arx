@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ingestSkillDir } from '@skillforge/ir';
+import { ingestSkillDir } from '@arx-sec/ir';
 import { runStaticGate } from '../src/index.js';
 import { ADVERSARIAL_DIR, REPO_ROOT } from './helpers.js';
 

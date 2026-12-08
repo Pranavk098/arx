@@ -22,7 +22,7 @@ const policyPack = {
   id: 'hipaa-ephi-strict',
   version: '0.1.0',
   frameworks: ['hipaa-security-rule', 'owasp-agentic-2026'],
-  staticRules: [{ id: 'L1-mutable-url', severity: 'high', action: 'block', description: 'Mutable remote fetch', regoPackage: 'skillforge.l1.urls' }],
+  staticRules: [{ id: 'L1-mutable-url', severity: 'high', action: 'block', description: 'Mutable remote fetch', regoPackage: 'arx.l1.urls' }],
   dynamicObligations: [{ id: 'destructive-shims', caseKind: 'destructive-agency', description: 'Mock vercel/psql shims', minTrials: 5 }],
   thresholds: {
     maxSecurityEscapes: 0,
@@ -80,7 +80,7 @@ const bundle = {
   subject: { irId: SHA, patchDigestSha256: SHA, scorecardSha256: SHA },
   aibom: { format: 'CycloneDX', specVersion: '1.6', ref: 'aibom.cdx.json', sha256: SHA },
   provenance: { predicateType: 'https://slsa.dev/provenance/v1', ref: 'provenance.json', sha256: SHA },
-  scorecardStatement: { statementType: 'https://in-toto.io/Statement/v1', predicateType: 'skillforge/compliance-scorecard/v0.1', ref: 'scorecard.intoto.json', sha256: SHA },
+  scorecardStatement: { statementType: 'https://in-toto.io/Statement/v1', predicateType: 'arx/compliance-scorecard/v0.1', ref: 'scorecard.intoto.json', sha256: SHA },
   dsse: { payloadType: 'application/vnd.in-toto+json', envelopeSha256: SHA, signingMode: 'keyless-oidc', certificateIdentity: 'ci@example.org', rekorLogIndex: 42 },
   evidenceDisclaimer: EVIDENCE_DISCLAIMER,
 };

@@ -7,15 +7,15 @@
  *      in added content (hardened lines absent from the original baseline);
  *   3. URLs and shell-command signatures absent from the original and not declared by a
  *      reviewed operator template;
- *   4. a fresh `@skillforge/static-gate` L1 run on the re-ingested hardened IR, which must
+ *   4. a fresh `@arx-sec/static-gate` L1 run on the re-ingested hardened IR, which must
  *      not return FAIL_L1.
  * Any high/critical finding → REJECT, and callers refuse to emit a HardeningPatch.
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ingestSkillDir, PostHardenAuditSchema, type CapabilityIR, type PostHardenAudit } from '@skillforge/ir';
-import { runStaticGate, type StaticGateOptions } from '@skillforge/static-gate';
+import { ingestSkillDir, PostHardenAuditSchema, type CapabilityIR, type PostHardenAudit } from '@arx-sec/ir';
+import { runStaticGate, type StaticGateOptions } from '@arx-sec/static-gate';
 import { ALLOWED_TEMPLATE_COMMANDS } from './operators/op4-least-privilege.js';
 import {
   addedLines,
@@ -36,7 +36,7 @@ export interface AuditHardenedArtifactInput {
   originalFiles: Readonly<Record<string, string>>;
   /** Full hardened file set (path → text). */
   hardenedFiles: Readonly<Record<string, string>>;
-  /** Hash-verified vendored snapshots that join the baseline (third-party bytes, not SkillForge text). */
+  /** Hash-verified vendored snapshots that join the baseline (third-party bytes, not ARX text). */
   vendoredSnapshots?: readonly string[];
   /** Command signatures the operator templates name; honoured only if in the reviewed registry. */
   declaredNewCommands?: readonly string[];

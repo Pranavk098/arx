@@ -1,13 +1,13 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
-export const HELP_TEXT = `skillforge ${VERSION} — self-hosted agent skill & MCP verification CLI
+export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
-Usage: skillforge <command> [options]
+Usage: arx <command> [options]
 
 Commands:
   init         [--policy <pack>] [--harness <claude|opencode>] [--github-action] [--force]
-                 Write a commented skillforge.yaml (and .github/workflows/skillforge.yml with --github-action).
+                 Write a commented arx.yaml (and .github/workflows/arx.yml with --github-action).
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
   scan         [dir...] [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
@@ -40,7 +40,7 @@ Commands:
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the
-discoveryRoots in skillforge.yaml. skillforge.yaml supplies defaults; explicit flags always win.
+discoveryRoots in arx.yaml. arx.yaml supplies defaults; explicit flags always win.
   --version                 Print the CLI version.
 
 Frozen exit codes:

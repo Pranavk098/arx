@@ -1,9 +1,9 @@
-/** `skillforge compile <dir...>` — compile SKILLCLASH conflict clusters client-side. */
+/** `arx compile <dir...>` — compile SKILLCLASH conflict clusters client-side. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { compileConflictCluster } from '@skillforge/hardener';
-import { runStaticGate } from '@skillforge/static-gate';
+import { compileConflictCluster } from '@arx-sec/hardener';
+import { runStaticGate } from '@arx-sec/static-gate';
 import type { CliIo, ExitCode } from '../io.js';
 import { loadConfig } from '../config.js';
 import { fail, ingestDirs, noSkillsMessage, resolvePath, resolvePolicy, resolveSkillDirs } from './shared.js';
@@ -22,7 +22,7 @@ export async function compileCommand(args: string[], io: CliIo): Promise<ExitCod
   const gate = runStaticGate(irs, { roots, policyPack: resolvePolicy(io.cwd, config.policyPack), allowHosts: config.allowHosts });
   const res = await compileConflictCluster({ irs, conflicts: gate.conflicts, roots });
 
-  const outDir = values.out ? resolvePath(io.cwd, values.out) : path.join(io.cwd, '.skillforge', 'out');
+  const outDir = values.out ? resolvePath(io.cwd, values.out) : path.join(io.cwd, '.arx', 'out');
   const written: string[] = [];
   for (const c of res.clusters) {
     const dir = path.join(outDir, c.moduleSlug);

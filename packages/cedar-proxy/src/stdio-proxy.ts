@@ -4,7 +4,7 @@
  * and verifies live `tools/list` results against pinned tool digests (rug-pull detection).
  */
 import type { Readable, Writable } from 'node:stream';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { InvocationPrincipal, RuntimePolicyEvaluator, ToolAnnotations, ToolInvocationRequest } from './types.js';
 import type { HashChainedAuditLog } from './audit.js';
 
@@ -136,9 +136,9 @@ export class McpJsonRpcGate {
     if (rug !== null) {
       return {
         type: 'block',
-        response: errorResponse(msg.id, -32004, 'SKILLFORGE_RUGPULL_DETECTED', {
+        response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
           effect: 'DENY',
-          reasons: ['SKILLFORGE_RUGPULL_DETECTED'],
+          reasons: ['ARX_RUGPULL_DETECTED'],
           matchedRuleIds: [],
           tool: rug,
         }),

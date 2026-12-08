@@ -26,7 +26,7 @@ import { classifyLicense } from './license.js';
 import { decodeBlob, estimateTokens, sha256Hex, type DecodedBlob } from './text.js';
 import { listFiles } from './walk.js';
 
-export const INGESTOR_ID = `@skillforge/ir@${IR_VERSION}`;
+export const INGESTOR_ID = `@arx-sec/ir@${IR_VERSION}`;
 export const ENTRYPOINT = 'SKILL.md';
 
 export const EXECUTABLE_EXTENSIONS: ReadonlySet<string> = new Set([

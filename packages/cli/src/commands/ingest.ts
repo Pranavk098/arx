@@ -1,8 +1,8 @@
-/** `skillforge ingest <dir...>` — canonical CapabilityIR ingestion. */
+/** `arx ingest <dir...>` — canonical CapabilityIR ingestion. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import type { CapabilityIR } from '@skillforge/ir';
+import type { CapabilityIR } from '@arx-sec/ir';
 import type { CliIo, ExitCode } from '../io.js';
 import { loadConfig } from '../config.js';
 import { fail, ingestDirs, noSkillsMessage, resolvePath, resolveSkillDirs } from './shared.js';

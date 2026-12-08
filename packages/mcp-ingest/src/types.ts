@@ -2,7 +2,7 @@
  * Public types for MCP server ingestion (ADR-001 `kind: "mcp-server"`, ADR-005).
  *
  * `McpToolDefinition` mirrors one item of an MCP JSON-RPC `tools/list` result. The lowered
- * CapabilityIR itself is imported from `@skillforge/ir` and never redefined here.
+ * CapabilityIR itself is imported from `@arx-sec/ir` and never redefined here.
  */
 
 export type McpTransport = 'stdio' | 'streamable-http' | 'sse';

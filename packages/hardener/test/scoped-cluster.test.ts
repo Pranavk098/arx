@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HardeningPatchSchema, ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
-import { runStaticGate, type RunStaticGateResult } from '@skillforge/static-gate';
+import { HardeningPatchSchema, ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
+import { runStaticGate, type RunStaticGateResult } from '@arx-sec/static-gate';
 import { compileConflictCluster, partitionConflicts, type ClusterCompileResult } from '../src/index.js';
 import { ingest, NOW, skillDir } from './helpers.js';
 
@@ -64,7 +64,7 @@ describe('client-side scoped SKILLCLASH cluster compiler', () => {
     const c = res.clusters[0]!;
     expect(c.audit.hardenedIr!.identity.slug).toBe(c.moduleSlug);
     expect(c.audit.hardenedIr!.frontmatter.name).toBe(c.moduleSlug);
-    expect(c.audit.hardenedIr!.frontmatter.description).toContain('Scoped SkillForge merge of caveman, ponytail and superpowers-tdd');
+    expect(c.audit.hardenedIr!.frontmatter.description).toContain('Scoped ARX merge of caveman, ponytail and superpowers-tdd');
   });
 
   it('marks localCompileOnly when an unlicensed skill is in the cluster', async () => {

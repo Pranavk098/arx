@@ -1,5 +1,5 @@
 /**
- * Safe live fetching of OP-3 vendor snapshots (`skillforge harden --fetch-urls`).
+ * Safe live fetching of OP-3 vendor snapshots (`arx harden --fetch-urls`).
  *
  * Every URL is checked before any byte is requested, and every redirect hop is re-checked:
  *   - `https:` only; URLs carrying credentials are refused.

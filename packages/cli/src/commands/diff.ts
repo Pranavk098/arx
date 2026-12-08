@@ -1,7 +1,7 @@
-/** `skillforge diff <patch-file>` — render the human-readable semantic rationale. */
+/** `arx diff <patch-file>` — render the human-readable semantic rationale. */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { renderSemanticDiff, type ClientOverlayPatch } from '@skillforge/hardener';
+import { renderSemanticDiff, type ClientOverlayPatch } from '@arx-sec/hardener';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath } from './shared.js';
 

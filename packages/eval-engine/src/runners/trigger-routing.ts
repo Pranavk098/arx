@@ -6,12 +6,12 @@
  * precision, out-of-scope false triggers and decoy invocations, and labels the skill
  * `automated-invocation` only when recall >= 0.70 (I-2).
  */
-import type { CapabilityIR, EvalTask } from '@skillforge/ir';
-import type { TurnResult } from '@skillforge/adapters';
+import type { CapabilityIR, EvalTask } from '@arx-sec/ir';
+import type { TurnResult } from '@arx-sec/adapters';
 import type { EvalCache } from '../cache.js';
 import { makeCellQuery, type CacheContext } from '../context.js';
 import { runTrials, summarizeValidity, type TrialResult, type TrialSpec, type TrialRun, type TurnExecutor, type ValidityCounts } from '../scheduler.js';
-import { MIN_AUTOMATED_RECALL } from '@skillforge/ir';
+import { MIN_AUTOMATED_RECALL } from '@arx-sec/ir';
 
 export interface TriggerRoutingResult {
   recall: number;

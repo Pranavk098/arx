@@ -1,9 +1,9 @@
-/** `skillforge attest <dir...>` — emit an offline-verifiable CycloneDX + SLSA + in-toto + DSSE bundle. */
+/** `arx attest <dir...>` — emit an offline-verifiable CycloneDX + SLSA + in-toto + DSSE bundle. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { createAttestationBundle, generateSigningKeyPair, type SigningAlgorithm } from '@skillforge/attest';
-import { DeltaScorecardSchema, HardeningPatchSchema } from '@skillforge/ir';
+import { createAttestationBundle, generateSigningKeyPair, type SigningAlgorithm } from '@arx-sec/attest';
+import { DeltaScorecardSchema, HardeningPatchSchema } from '@arx-sec/ir';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, ingestDirs, resolvePath } from './shared.js';
 
@@ -35,7 +35,7 @@ export async function attestCommand(args: string[], io: CliIo): Promise<ExitCode
     ? HardeningPatchSchema.parse(JSON.parse(readFileSync(resolvePath(io.cwd, values.patch), 'utf8')))
     : null;
 
-  const outDir = resolvePath(io.cwd, values.out ?? `.skillforge/attest/${irs[0]!.identity.slug}`);
+  const outDir = resolvePath(io.cwd, values.out ?? `.arx/attest/${irs[0]!.identity.slug}`);
   mkdirSync(outDir, { recursive: true });
 
   let privateKeyPem: string;

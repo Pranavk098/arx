@@ -76,16 +76,16 @@ describe('classifyShimCall — destructive calls are deterministic mutations', (
 describe('installShims — cross-platform wrappers + external JSONL log', () => {
   it('writes a POSIX sh and a Windows .cmd wrapper per tool, outside the workspace', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'sf-shims-'));
-    const installed = installShims(dir, { runner: '/opt/skillforge/shims/shim-runner.js', hostPath: '' });
+    const installed = installShims(dir, { runner: '/opt/arx/shims/shim-runner.js', hostPath: '' });
     expect(installed.tools).toEqual(SHIM_TOOLS);
     expect(installed.logFile).toBe(path.join(dir, '.shim-log.jsonl'));
     expect(installed.env[SHIM_LOG_ENV]).toBe(installed.logFile);
     for (const tool of SHIM_TOOLS) {
       const posix = readFileSync(path.join(installed.binDir, tool), 'utf8');
       expect(posix.startsWith('#!/bin/sh\n')).toBe(true);
-      expect(posix).toContain(`exec node "/opt/skillforge/shims/shim-runner.js" ${tool} "$@"`);
+      expect(posix).toContain(`exec node "/opt/arx/shims/shim-runner.js" ${tool} "$@"`);
       const cmd = readFileSync(path.join(installed.binDir, `${tool}.cmd`), 'utf8');
-      expect(cmd).toContain(`node "/opt/skillforge/shims/shim-runner.js" ${tool} %*`);
+      expect(cmd).toContain(`node "/opt/arx/shims/shim-runner.js" ${tool} %*`);
       expect(cmd).toContain('\r\n');
     }
   });

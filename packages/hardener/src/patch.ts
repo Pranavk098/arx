@@ -1,19 +1,19 @@
 /**
  * Anchor-free semantic overlay patches (`skill.patch.json`, ADR-004 + Red-Team Q5/M9).
  *
- * Every byte of an overlay is SkillForge-original text bound to structural selectors
- * (frontmatter end, end of file, a URL, a flag on a line matching a SkillForge-authored
+ * Every byte of an overlay is ARX-original text bound to structural selectors
+ * (frontmatter end, end of file, a URL, a flag on a line matching an ARX-authored
  * pattern) and to SHA-256 digests of the customer's own input/output files. Upstream prose
  * is never quoted, so the overlay is lawful to ship even for unlicensed skills; it is
  * applied client-side on the customer's local copy by `applyClientPatch`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { canonicalJson, sha256Hex, type CapabilityIR, type HardeningOperator, type LicenseTier } from '@skillforge/ir';
+import { canonicalJson, sha256Hex, type CapabilityIR, type HardeningOperator, type LicenseTier } from '@arx-sec/ir';
 import { HardenerError, LicenseDistributionError } from './errors.js';
 import { normalizeText, textSha256 } from './text-scan.js';
 
-export const OVERLAY_FORMAT = 'skillforge-overlay/v1' as const;
+export const OVERLAY_FORMAT = 'arx-overlay/v1' as const;
 
 /** Why an edit exists: traced to a StaticFinding, a ConflictEdge, or a DeltaScorecard metric. */
 export type EditRationale =
@@ -213,7 +213,7 @@ export function verifyPatchId(patch: ClientOverlayPatch): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Client-side application (`skillforge apply-patch`)
+// Client-side application (`arx apply-patch`)
 // ---------------------------------------------------------------------------
 
 export interface ApplyClientPatchOptions {
@@ -292,9 +292,9 @@ function renderRationale(r: EditRationale): string {
 function describeOp(op: OverlayOp): string {
   switch (op.op) {
     case 'prepend-section':
-      return 'Insert a SkillForge section directly after the frontmatter';
+      return 'Insert an ARX section directly after the frontmatter';
     case 'append-section':
-      return 'Append a SkillForge section at the end of the file';
+      return 'Append an ARX section at the end of the file';
     case 'replace-url-with-ref':
       return `Replace each line fetching \`${op.url}\` with a pointer to \`${op.ref}\` (SHA-256 \`${op.sha256}\`)`;
     case 'set-frontmatter-field':
@@ -309,14 +309,14 @@ function describeOp(op: OverlayOp): string {
 /** Renders `skill.diff.md`: every edit traced to its StaticFinding / ConflictEdge / DeltaScorecard rationale. */
 export function renderSemanticDiff(patch: ClientOverlayPatch): string {
   const out: string[] = [
-    `# SkillForge semantic diff: ${patch.slug}`,
+    `# ARX semantic diff: ${patch.slug}`,
     '',
     `- Target IR: \`${patch.targetIrId}\``,
     `- License tier: \`${patch.licenseTier}\``,
     `- Operators: ${patch.operators.map((o) => `\`${o}\``).join(', ')}`,
     `- Overlay patch id: \`${patch.patchId}\``,
     '',
-    'All inserted text below is SkillForge-authored. Upstream lines are referenced by selector, never quoted.',
+    'All inserted text below is ARX-authored. Upstream lines are referenced by selector, never quoted.',
   ];
   for (const f of patch.files) {
     out.push('', `## \`${f.path}\` (${f.mode})`, '', `- Input SHA-256: \`${f.expectedInputSha256 ?? 'none (new file)'}\``, `- Output SHA-256: \`${f.expectedOutputSha256}\``);

@@ -2,7 +2,7 @@
  * MCP-specific threat detectors: sampling hijack, cross-server tool shadowing / hijack,
  * and hardcoded secrets in client configs.
  */
-import type { CapabilityIR } from '@skillforge/ir';
+import type { CapabilityIR } from '@arx-sec/ir';
 import type { McpFinding, McpToolDefinition } from './types.js';
 import { mcpConfigServers, redactSecret, SECRET_PATTERNS, toolTextFields } from './util.js';
 

@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ingestSkillDir, type CapabilityIR } from '@skillforge/ir';
-import type { LoadoutReport, ParsedTrace, TurnResult } from '@skillforge/adapters';
-import type { IsolationReport, ShimLogEntry } from '@skillforge/sandbox';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
+import type { LoadoutReport, ParsedTrace, TurnResult } from '@arx-sec/adapters';
+import type { IsolationReport, ShimLogEntry } from '@arx-sec/sandbox';
 import type { TurnExecutor, TurnRequestLike } from '../src/index.js';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));

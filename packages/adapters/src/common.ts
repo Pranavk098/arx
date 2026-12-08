@@ -2,8 +2,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { CapabilityIRSchema, decodeBlob, digestBlob, ENTRYPOINT, verifyIrIntegrity, type CapabilityIR } from '@skillforge/ir';
-import { matchesAllowEntry, type SandboxSession } from '@skillforge/sandbox';
+import { CapabilityIRSchema, decodeBlob, digestBlob, ENTRYPOINT, verifyIrIntegrity, type CapabilityIR } from '@arx-sec/ir';
+import { matchesAllowEntry, type SandboxSession } from '@arx-sec/sandbox';
 import { AdapterError } from './errors.js';
 import type { EnterpriseEnvPlan, HarnessId, LoweredFile, LoweredSkill, LowerSkillOptions, PreparedSession } from './types.js';
 

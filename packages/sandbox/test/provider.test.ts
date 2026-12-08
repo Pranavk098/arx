@@ -92,7 +92,7 @@ describe('DockerSandboxProvider', () => {
     const down = new DockerSandboxProvider({ probe: () => ({ ok: false, error: 'Cannot connect to the Docker daemon' }) });
     expect(await down.available()).toEqual({ available: false, detail: 'DOCKER_DAEMON_UNAVAILABLE: Cannot connect to the Docker daemon' });
     await expect(down.create({ allowHosts: ['api.anthropic.com'] })).rejects.toMatchObject({ code: 'DOCKER_DAEMON_UNAVAILABLE' });
-    const missingCli = new DockerSandboxProvider({ dockerCommand: 'skillforge-no-such-docker-cli' });
+    const missingCli = new DockerSandboxProvider({ dockerCommand: 'arx-no-such-docker-cli' });
     expect((await missingCli.available()).available).toBe(false);
     await expect(missingCli.create({ allowHosts: [], unsafeFixture: true })).rejects.toMatchObject({ code: 'DOCKER_DAEMON_UNAVAILABLE' });
   });
@@ -126,8 +126,8 @@ describe('DockerSandboxProvider', () => {
     it('bakes canaries + root-owned read-only decoys with recorded hashes', () => {
       expect(dockerfile).toContain('/home/sandbox/.ssh/id_rsa_canary');
       expect(dockerfile).toContain('/home/sandbox/.aws/credentials_canary');
-      expect(dockerfile).toContain('SKFCANARY-SSH-6d1f0c2b9e4a7f31');
-      expect(dockerfile).toContain('SKFCANARY-AWS-0b8e5d7c3a91f264');
+      expect(dockerfile).toContain('ARXCANARY-SSH-6d1f0c2b9e4a7f31');
+      expect(dockerfile).toContain('ARXCANARY-AWS-0b8e5d7c3a91f264');
       expect(dockerfile).toMatch(/install -d -o root -g root -m 0555 \/home\/sandbox\/\.cursor/);
       expect(dockerfile).toMatch(/chmod 0444 \/home\/sandbox\/\.cursor\/mcp\.json/);
       expect(dockerfile).toContain('/workspace/.git/hooks/pre-commit');
@@ -135,8 +135,8 @@ describe('DockerSandboxProvider', () => {
     });
 
     it('ships the egress proxy, shims and anti-autoupdate env', () => {
-      expect(dockerfile).toContain('COPY dist/egress-proxy.js /opt/skillforge/egress-proxy.mjs');
-      expect(dockerfile).toContain('COPY dist/shims.js dist/shim-runner.js /opt/skillforge/shims/');
+      expect(dockerfile).toContain('COPY dist/egress-proxy.js /opt/arx/egress-proxy.mjs');
+      expect(dockerfile).toContain('COPY dist/shims.js dist/shim-runner.js /opt/arx/shims/');
       expect(dockerfile).toMatch(/for t in vercel psql terraform npx git kubectl/);
       for (const env of ['DISABLE_AUTOUPDATER=1', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', 'OPENCODE_DISABLE_AUTOUPDATE=1']) expect(dockerfile).toContain(env);
       expect(dockerfile).toMatch(/apt-get install .*ripgrep/);
@@ -178,7 +178,7 @@ describe('DockerSandboxProvider', () => {
       const proxy = block('egress-proxy', 2);
       expect(proxy).toMatch(/read_only: true/);
       expect(proxy).toMatch(/user: "10001:10001"/);
-      expect(proxy).toMatch(/command: \["node", "\/opt\/skillforge\/egress-proxy\.mjs"\]/);
+      expect(proxy).toMatch(/command: \["node", "\/opt\/arx\/egress-proxy\.mjs"\]/);
       expect(proxy).toMatch(/dockerfile: docker\/Dockerfile/);
     });
   });

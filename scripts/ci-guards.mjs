@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * SkillForge CI invariant guards. Exits 1 on any violation.
+ * ARX CI invariant guards. Exits 1 on any violation.
  *
  *   1. legal-wording  (ADR-004, I-5): no warranty/certification claims in packages/*\/src.
  *      Comment-only lines are allowed (they may explain the ban); test files are skipped.
  *   2. cloud-sdk-leak (SYSTEM-BUILD-ARCHITECTURE §0.2): core packages never import or
  *      depend on cloud SDKs or dockerode.
- *   3. ir-boundary    (I-1): packages other than `ir` consume IR only via the `@skillforge/ir`
+ *   3. ir-boundary    (I-1): packages other than `ir` consume IR only via the `@arx-sec/ir`
  *      entrypoint — no deep/relative imports into packages/ir, no redefined IR contracts.
  *
  * Usage: node scripts/ci-guards.mjs [--root <repoRoot>]
@@ -114,18 +114,18 @@ export function checkIrBoundary(root) {
       if (!CODE_EXT.has(path.extname(file))) continue;
       const text = readFileSync(file, 'utf8');
       for (const spec of importsOf(text)) {
-        if (/^@skillforge\/ir\/(?!schemas\/)/.test(spec)) {
-          violations.push(`${rel(root, file)}: deep import "${spec}" — import from "@skillforge/ir"`);
+        if (/^@arx-sec\/ir\/(?!schemas\/)/.test(spec)) {
+          violations.push(`${rel(root, file)}: deep import "${spec}" — import from "@arx-sec/ir"`);
         } else if (spec.startsWith('.')) {
           const target = path.resolve(path.dirname(file), spec);
           if (target === path.join(root, 'packages', 'ir') || target.startsWith(path.join(root, 'packages', 'ir') + path.sep)) {
-            violations.push(`${rel(root, file)}: relative import "${spec}" reaches into packages/ir — import from "@skillforge/ir"`);
+            violations.push(`${rel(root, file)}: relative import "${spec}" reaches into packages/ir — import from "@arx-sec/ir"`);
           }
         }
       }
       text.split(/\r?\n/).forEach((line, i) => {
         if (!isCommentLine(line) && IR_REDEFINITION_RE.test(line)) {
-          violations.push(`${rel(root, file)}:${i + 1}: redefines an IR contract — import it from "@skillforge/ir"`);
+          violations.push(`${rel(root, file)}:${i + 1}: redefines an IR contract — import it from "@arx-sec/ir"`);
         }
       });
     }

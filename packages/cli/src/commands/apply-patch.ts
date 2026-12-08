@@ -1,9 +1,9 @@
-/** `skillforge apply-patch <target-dir> --patch <skill.patch.json>` — apply an overlay to a local copy. */
+/** `arx apply-patch <target-dir> --patch <skill.patch.json>` — apply an overlay to a local copy. */
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { applyClientPatch, HardenerError, type ClientOverlayPatch } from '@skillforge/hardener';
+import { applyClientPatch, HardenerError, type ClientOverlayPatch } from '@arx-sec/hardener';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath } from './shared.js';
 

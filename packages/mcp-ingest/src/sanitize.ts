@@ -5,7 +5,7 @@
  * calls `tools/list` — before any tool is invoked — so instructions smuggled there "jump the
  * line" ahead of every user-approval gate.
  */
-import { decodeTagPayload } from '@skillforge/static-gate';
+import { decodeTagPayload } from '@arx-sec/static-gate';
 import type { McpFinding, McpToolDefinition } from './types.js';
 import { toolTextFields } from './util.js';
 

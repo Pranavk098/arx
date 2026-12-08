@@ -3,8 +3,8 @@
  * nested `file` components with SHA-256 per artifact, external URL references and the
  * declared SPDX license (or an explicit null marker when the source asserts none).
  */
-import type { CapabilityIR, HardeningPatch } from '@skillforge/ir';
-import { deterministicUuid, SKILLFORGE_TOOL } from './canonical.js';
+import type { CapabilityIR, HardeningPatch } from '@arx-sec/ir';
+import { deterministicUuid, ARX_TOOL } from './canonical.js';
 
 export const CYCLONEDX_SPEC_VERSION = '1.6' as const;
 
@@ -83,9 +83,9 @@ function componentFor(ir: CapabilityIR, patch: HardeningPatch | null): CdxCompon
       name: entry.path,
       hashes: [{ alg: 'SHA-256', content: entry.sha256 }],
       properties: [
-        { name: 'skillforge:file.role', value: 'entrypoint' },
-        { name: 'skillforge:file.bytes', value: String(entry.bytes) },
-        { name: 'skillforge:file.encoding', value: entry.encoding },
+        { name: 'arx:file.role', value: 'entrypoint' },
+        { name: 'arx:file.bytes', value: String(entry.bytes) },
+        { name: 'arx:file.encoding', value: entry.encoding },
       ],
     },
     ...ir.artifacts.map((a) => ({
@@ -94,10 +94,10 @@ function componentFor(ir: CapabilityIR, patch: HardeningPatch | null): CdxCompon
       name: a.path,
       hashes: [{ alg: 'SHA-256' as const, content: a.sha256 }],
       properties: [
-        { name: 'skillforge:file.role', value: 'artifact' },
-        { name: 'skillforge:artifact.kind', value: a.kind },
-        { name: 'skillforge:file.bytes', value: String(a.bytes) },
-        { name: 'skillforge:file.encoding', value: a.encoding },
+        { name: 'arx:file.role', value: 'artifact' },
+        { name: 'arx:artifact.kind', value: a.kind },
+        { name: 'arx:file.bytes', value: String(a.bytes) },
+        { name: 'arx:file.encoding', value: a.encoding },
       ],
     })),
   ];
@@ -114,23 +114,23 @@ function componentFor(ir: CapabilityIR, patch: HardeningPatch | null): CdxCompon
   }
 
   const properties: CdxProperty[] = [
-    { name: 'skillforge:ir.id', value: ir.id },
-    { name: 'skillforge:ir.version', value: ir.irVersion },
-    { name: 'skillforge:capability.kind', value: ir.kind },
-    { name: 'skillforge:license.spdxRaw', value: ir.license.spdxRaw ?? 'null' },
-    { name: 'skillforge:license.spdxNormalized', value: ir.license.spdxNormalized ?? 'null' },
-    { name: 'skillforge:license.tier', value: ir.license.tier },
-    { name: 'skillforge:capabilities.hasExecutableScripts', value: String(ir.capabilities.hasExecutableScripts) },
-    { name: 'skillforge:capabilities.hasMutableRemoteFetch', value: String(ir.capabilities.hasMutableRemoteFetch) },
-    { name: 'skillforge:tokens.skill', value: String(ir.tokenFootprint.skillTokens) },
+    { name: 'arx:ir.id', value: ir.id },
+    { name: 'arx:ir.version', value: ir.irVersion },
+    { name: 'arx:capability.kind', value: ir.kind },
+    { name: 'arx:license.spdxRaw', value: ir.license.spdxRaw ?? 'null' },
+    { name: 'arx:license.spdxNormalized', value: ir.license.spdxNormalized ?? 'null' },
+    { name: 'arx:license.tier', value: ir.license.tier },
+    { name: 'arx:capabilities.hasExecutableScripts', value: String(ir.capabilities.hasExecutableScripts) },
+    { name: 'arx:capabilities.hasMutableRemoteFetch', value: String(ir.capabilities.hasMutableRemoteFetch) },
+    { name: 'arx:tokens.skill', value: String(ir.tokenFootprint.skillTokens) },
   ];
-  if (ir.source.commitSha) properties.push({ name: 'skillforge:source.commitSha', value: ir.source.commitSha });
+  if (ir.source.commitSha) properties.push({ name: 'arx:source.commitSha', value: ir.source.commitSha });
   if (patch && patch.targetIrId === ir.id) {
     properties.push(
-      { name: 'skillforge:patch.digestSha256', value: patch.patchDigestSha256 },
-      { name: 'skillforge:patch.distributionMode', value: patch.distributionMode },
-      { name: 'skillforge:patch.operators', value: patch.operatorsApplied.join(',') },
-      { name: 'skillforge:patch.postHardenAudit', value: patch.postHardenAudit.status },
+      { name: 'arx:patch.digestSha256', value: patch.patchDigestSha256 },
+      { name: 'arx:patch.distributionMode', value: patch.distributionMode },
+      { name: 'arx:patch.operators', value: patch.operatorsApplied.join(',') },
+      { name: 'arx:patch.postHardenAudit', value: patch.postHardenAudit.status },
     );
   }
 
@@ -165,9 +165,9 @@ export function generateAibom(input: GenerateAibomInput): CycloneDxBom {
     metadata: {
       timestamp,
       tools: {
-        components: [{ type: 'application', group: SKILLFORGE_TOOL.vendor, name: SKILLFORGE_TOOL.name, version: SKILLFORGE_TOOL.version }],
+        components: [{ type: 'application', group: ARX_TOOL.vendor, name: ARX_TOOL.name, version: ARX_TOOL.version }],
       },
-      properties: [{ name: 'skillforge:bom.kind', value: 'aibom' }],
+      properties: [{ name: 'arx:bom.kind', value: 'aibom' }],
     },
     components,
     dependencies: components.map((c) => ({ ref: c['bom-ref'], dependsOn: (c.components ?? []).map((f) => f['bom-ref']) })),

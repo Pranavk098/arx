@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AttestationBundleSchema, EVIDENCE_DISCLAIMER, type CapabilityIR, type HardeningPatch } from '@skillforge/ir';
-import { hardenSkill } from '@skillforge/hardener';
+import { AttestationBundleSchema, EVIDENCE_DISCLAIMER, type CapabilityIR, type HardeningPatch } from '@arx-sec/ir';
+import { hardenSkill } from '@arx-sec/hardener';
 import {
   BUNDLE_FILES,
   createAttestationBundle,
@@ -82,11 +82,11 @@ describe('offline attestation bundle round-trip on real deploy-to-vercel', () =>
     expect(aibom.bomFormat).toBe('CycloneDX');
     expect(aibom.specVersion).toBe('1.6');
     expect(aibom.serialNumber).toMatch(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(aibom.metadata.tools.components[0]!.name).toBe('skillforge');
+    expect(aibom.metadata.tools.components[0]!.name).toBe('arx');
     const comp = aibom.components[0]!;
     expect(comp.name).toBe('deploy-to-vercel');
     expect(comp.licenses).toBeUndefined();
-    expect(comp.properties).toEqual(expect.arrayContaining([{ name: 'skillforge:license.spdxNormalized', value: 'null' }, { name: 'skillforge:ir.id', value: ir.id }]));
+    expect(comp.properties).toEqual(expect.arrayContaining([{ name: 'arx:license.spdxNormalized', value: 'null' }, { name: 'arx:ir.id', value: ir.id }]));
     expect(comp.components![0]!.hashes![0]).toEqual({ alg: 'SHA-256', content: ir.source.entrypoint.sha256 });
     expect(comp.externalReferences!.length).toBe(ir.externalUrls.length);
 
@@ -97,7 +97,7 @@ describe('offline attestation bundle round-trip on real deploy-to-vercel', () =>
     expect(provenance.predicate.runDetails.byproducts[0]!.annotations).toMatchObject({ totalTrials: 6, validTrials: 5, nonZeroExitExcluded: 1 });
 
     expect(statement._type).toBe('https://in-toto.io/Statement/v1');
-    expect(statement.predicateType).toBe('https://skillforge.dev/attestation/delta-scorecard/v0.1');
+    expect(statement.predicateType).toBe('https://arx-sec.dev/attestation/delta-scorecard/v0.1');
     expect(statement.subject.map((s) => s.digest.sha256)).toEqual([ir.id, patch.patchDigestSha256]);
     expect(statement.predicate.evidenceDisclaimer).toBe(EVIDENCE_DISCLAIMER);
     expect(envelope.payloadType).toBe('application/vnd.in-toto+json');

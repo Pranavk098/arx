@@ -1,10 +1,19 @@
 {
-  "name": "@skillforge/ir",
-  "version": "0.1.0",
-  "description": "Format-agnostic, content-addressed CapabilityIR, SKILL.md ingestor, and the six frozen v0.1 SkillForge contracts.",
-  "private": true,
+  "name": "@arx-sec/ir",
+  "version": "0.4.0",
+  "description": "Format-agnostic, content-addressed CapabilityIR, SKILL.md ingestor, and the six frozen v0.1 ARX contracts.",
+  "private": false,
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/ir"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/ir#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -14,6 +23,7 @@
   },
   "files": [
     "dist",
+    "!dist/.tsbuildinfo",
     "schemas"
   ],
   "scripts": {
@@ -24,5 +34,11 @@
   "dependencies": {
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

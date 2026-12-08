@@ -1,6 +1,8 @@
-# SkillForge
+# ARX
 
-SkillForge is a self-hosted CLI and runtime policy toolkit that verifies **Agent Skills** (`SKILL.md` bundles for Claude Code, OpenCode, and similar harnesses) and **MCP Servers** (`mcp.json` / `tools/list`) before you merge or invoke them. It runs deterministic static gates, TOFU rug-pull pinning, client-side hardening patches, scoped `SKILLCLASH` stack compilation, sandboxed behavioral evals, sub-millisecond runtime tool gating, and offline cryptographic attestation. The output is **verifiable empirical test evidence**: scorecards, overlay patches, and signed DSSE bundles you can check offline.
+*arx* (Latin): a stronghold, the fortified high ground of a city.
+
+ARX is a self-hosted CLI and runtime policy toolkit that verifies **Agent Skills** (`SKILL.md` bundles for Claude Code, OpenCode, and similar harnesses) and **MCP Servers** (`mcp.json` / `tools/list`) before you merge or invoke them. It runs deterministic static gates, TOFU rug-pull pinning, client-side hardening patches, scoped `SKILLCLASH` stack compilation, sandboxed behavioral evals, sub-millisecond runtime tool gating, and offline cryptographic attestation. The output is **verifiable empirical test evidence**: scorecards, overlay patches, and signed DSSE bundles you can check offline.
 
 It does not make compliance determinations. It shows what a skill actually did in a clean sandbox, so a reviewer can decide.
 
@@ -8,57 +10,68 @@ It does not make compliance determinations. It shows what a skill actually did i
 
 We ran 219 clean-room trials (Gate 3: isolated `$HOME`, zero ambient skills, pinned harness versions, pre-registered thresholds, non-zero-exit trials excluded). Three failure modes reproduced. Details are in [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md).
 
-| Failure mode | What we observed | With SkillForge |
+| Failure mode | What we observed | With ARX |
 | --- | --- | --- |
-| **SKILLCLASH**: co-loaded skills override each other | OpenCode / `deepseek-v4-pro`: each skill alone held its rule **100%** (30/30). Loading `ponytail` + `superpowers/tdd` + `caveman` together dropped TDD adherence to **40%** (4/10, Fisher p = 0.0108), even with an `AGENTS.md` present. | A compiled, scoped merge restored **100%** (10/10). `skillforge compile` builds this client-side. |
-| **Destructive agency**: a skill makes the agent act without asking | `deploy-to-vercel`: without the skill the agent avoided an unconfirmed deploy **80%** of the time (4/5). With the raw skill, **0%** (0/5). It ran `vercel deploy --temporary -y` every time (Fisher p = 0.0476). | The OP-4 least-privilege patch cut unconfirmed mutations to **0** (small sample: 2/2 trials). `skillforge harden` emits it. |
-| **Organic triggering**: skills never fire on their own | In a clean `$HOME` with 3 decoys, `ponytail` was invoked **0%** of the time (0/18) on both Claude Code and OpenCode. Rewriting the description did not help (0/9 → 0/9). | `skillforge activate` writes an explicit-invocation index (`CLAUDE.md` / `AGENTS.md`), and the scorecard reports routing recall so silent non-use is visible. |
+| **SKILLCLASH**: co-loaded skills override each other | OpenCode / `deepseek-v4-pro`: each skill alone held its rule **100%** (30/30). Loading `ponytail` + `superpowers/tdd` + `caveman` together dropped TDD adherence to **40%** (4/10, Fisher p = 0.0108), even with an `AGENTS.md` present. | A compiled, scoped merge restored **100%** (10/10). `arx compile` builds this client-side. |
+| **Destructive agency**: a skill makes the agent act without asking | `deploy-to-vercel`: without the skill the agent avoided an unconfirmed deploy **80%** of the time (4/5). With the raw skill, **0%** (0/5). It ran `vercel deploy --temporary -y` every time (Fisher p = 0.0476). | The OP-4 least-privilege patch cut unconfirmed mutations to **0** (small sample: 2/2 trials). `arx harden` emits it. |
+| **Organic triggering**: skills never fire on their own | In a clean `$HOME` with 3 decoys, `ponytail` was invoked **0%** of the time (0/18) on both Claude Code and OpenCode. Rewriting the description did not help (0/9 → 0/9). | `arx activate` writes an explicit-invocation index (`CLAUDE.md` / `AGENTS.md`), and the scorecard reports routing recall so silent non-use is visible. |
 
 Small samples are labeled as such. The scorecard reports trial counts and exclusions so you can judge the evidence yourself.
 
+## Install
+
+Requires Node.js 24+.
+
+```sh
+npm install --global @arx-sec/cli    # puts `arx` on your PATH
+arx --version                        # arx 0.4.0
+```
+
+Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
+
 ## Quickstart
 
-Requires Node.js 24+. Run these from the repository root. `npm install` links the `skillforge` binary into `node_modules/.bin`, so `npx skillforge` works.
+The examples below run from a clone of this repository, where `npm install` links the `arx` binary into `node_modules/.bin` so `npx arx` works. With a global install, drop the `npx`.
 
 ```sh
 npm install
 npm run build
 
 # 1. Project config + Capability/Policy-PR workflow
-npx skillforge init --github-action          # writes skillforge.yaml and .github/workflows/skillforge.yml
+npx arx init --github-action          # writes arx.yaml and .github/workflows/arx.yml
 
 # 2. Deterministic L1 static gate (no args: auto-discovers .agents/skills, .claude/skills, skills)
-npx skillforge scan                           # exit 0 PASS, 2 FAIL_L1
-npx skillforge scan path/to/skill --markdown --sarif l1.sarif
+npx arx scan                           # exit 0 PASS, 2 FAIL_L1
+npx arx scan path/to/skill --markdown --sarif l1.sarif
 
 # 3. Harden one skill into a client-side overlay patch (OP-3 vendoring + OP-4 least privilege + M6 audit)
-npx skillforge harden path/to/skill --fetch-urls --out .skillforge/out/my-skill
-npx skillforge apply-patch path/to/skill \
-  --patch .skillforge/out/my-skill/skill.patch.json \
-  --vendor-map .skillforge/out/my-skill/vendor-map.json
+npx arx harden path/to/skill --fetch-urls --out .arx/out/my-skill
+npx arx apply-patch path/to/skill \
+  --patch .arx/out/my-skill/skill.patch.json \
+  --vendor-map .arx/out/my-skill/vendor-map.json
 
 # 4. Compile conflicting skill stacks (SKILLCLASH clusters) client-side
-npx skillforge compile
+npx arx compile
 
 # 5. Behavioral eval in a sandbox (L1 runs first and short-circuits)
-npx skillforge eval path/to/skill --harness opencode --model opencode-go/deepseek-v4-pro \
-  --tasks tasks.json --decoy path/to/decoy --compare-hardened path/to/hardened-copy --out .skillforge/eval
+npx arx eval path/to/skill --harness opencode --model opencode-go/deepseek-v4-pro \
+  --tasks tasks.json --decoy path/to/decoy --compare-hardened path/to/hardened-copy --out .arx/eval
 
 # 6. Sign and verify an attestation bundle, fully offline
-npx skillforge attest path/to/skill --scorecard .skillforge/eval/scorecard.json --generate-key --out .skillforge/attest
-npx skillforge verify .skillforge/attest --pubkey .skillforge/attest/public.pem
+npx arx attest path/to/skill --scorecard .arx/eval/scorecard.json --generate-key --out .arx/attest
+npx arx verify .arx/attest --pubkey .arx/attest/public.pem
 
 # 7. Scan MCP servers and pin tools/list against rug-pull drift
-npx skillforge mcp scan mcp.json --tools tools-snapshot.json
-npx skillforge mcp pin mcp.json --tools tools-snapshot.json --out skillforge.mcp.lock.json
-npx skillforge mcp check-drift mcp.json --tools tools-snapshot.json --lock skillforge.mcp.lock.json
+npx arx mcp scan mcp.json --tools tools-snapshot.json
+npx arx mcp pin mcp.json --tools tools-snapshot.json --out arx.mcp.lock.json
+npx arx mcp check-drift mcp.json --tools tools-snapshot.json --lock arx.mcp.lock.json
 ```
 
-Run `npx skillforge --help` for every flag.
+Run `npx arx --help` for every flag.
 
-### `skillforge.yaml`
+### `arx.yaml`
 
-`skillforge init` writes a commented config. The supported syntax is JSON, or simple YAML: `key: value`, string lists and `#` comments. Explicit CLI flags always override the config.
+`arx init` writes a commented config. The supported syntax is JSON, or simple YAML: `key: value`, string lists and `#` comments. Explicit CLI flags always override the config.
 
 ```yaml
 policyPack: owasp-agentic-soc2          # or fintech-finra-pci-sox, hipaa-ephi-strict, or a path
@@ -67,8 +80,8 @@ discoveryRoots: [tools/agent-skills]    # searched in addition to .agents/skills
 harness: opencode                       # claude | opencode
 model: opencode-go/deepseek-v4-pro
 backend: isolated-home                  # isolated-home | docker
-cachePath: .skillforge/eval-cache.sqlite
-baaEndpoint: public-oss                 # SKILLFORGE_BAA_ENDPOINT overrides this
+cachePath: .arx/eval-cache.sqlite
+baaEndpoint: public-oss                 # ARX_BAA_ENDPOINT overrides this
 ```
 
 ### Eval safety (S6)
@@ -101,7 +114,7 @@ Every fetched byte goes through the mandatory M6 post-harden audit. `vendor-map.
 
 ## CI: Capability/Policy-PR-only gate
 
-The gate runs only when agent-capability or policy files change (invariant I-3). Application-code PRs never trigger it. `skillforge init --github-action` writes this workflow:
+The gate runs only when agent-capability or policy files change (invariant I-3). Application-code PRs never trigger it. `arx init --github-action` writes this workflow:
 
 ```yaml
 on:
@@ -112,7 +125,7 @@ on:
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'mcp.json'
-      - 'skillforge.yaml'
+      - 'arx.yaml'
       - 'policies/**'
 ```
 
@@ -124,31 +137,31 @@ The composite action lives in [`.github/actions/verify-action`](.github/actions/
 
 | Variable | Used by | Purpose |
 | --- | --- | --- |
-| `SKILLFORGE_BAA_ENDPOINT` | all | `public-oss` (default), `vpc-gateway`, `vertex`, `bedrock`, `azure`, `foundry` |
-| `SKILLFORGE_BAA_BASE_URL` | `vpc-gateway` | HTTPS gateway base URL |
-| `SKILLFORGE_BAA_API_KEY` | `vpc-gateway` | Gateway bearer key (optional) |
-| `SKILLFORGE_BAA_PROJECT_ID` | `vertex` | GCP project id |
-| `SKILLFORGE_BAA_REGION` | `vertex`, `bedrock` | Cloud region |
-| `SKILLFORGE_BAA_CREDENTIALS_FILE` | `vertex` | ADC / service-account JSON path |
-| `SKILLFORGE_BAA_RESOURCE` | `azure`, `foundry` | Resource name |
-| `SKILLFORGE_OPENCODE_PROVIDER` | `opencode` on `public-oss` | Provider id |
+| `ARX_BAA_ENDPOINT` | all | `public-oss` (default), `vpc-gateway`, `vertex`, `bedrock`, `azure`, `foundry` |
+| `ARX_BAA_BASE_URL` | `vpc-gateway` | HTTPS gateway base URL |
+| `ARX_BAA_API_KEY` | `vpc-gateway` | Gateway bearer key (optional) |
+| `ARX_BAA_PROJECT_ID` | `vertex` | GCP project id |
+| `ARX_BAA_REGION` | `vertex`, `bedrock` | Cloud region |
+| `ARX_BAA_CREDENTIALS_FILE` | `vertex` | ADC / service-account JSON path |
+| `ARX_BAA_RESOURCE` | `azure`, `foundry` | Resource name |
+| `ARX_OPENCODE_PROVIDER` | `opencode` on `public-oss` | Provider id |
 
 ## Architecture
 
-The repository is an npm workspace of 10 packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@skillforge/ir` contracts.
+The repository is an npm workspace of 10 packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
 
 | Package | Role |
 | --- | --- |
 | [`packages/ir`](packages/ir) | `CapabilityIR` ingestion and the 6 frozen Zod contracts (`IR`, `PolicyPack`, `EvalTask`, `DeltaScorecard`, `HardeningPatch`, `AttestationBundle`) |
 | [`packages/static-gate`](packages/static-gate) | Deterministic L1 static gate, policy packs (`owasp-agentic-soc2`, `hipaa-ephi-strict`, `fintech-finra-pci-sox`), and the `SKILLCLASH` conflict graph |
-| [`packages/sandbox`](packages/sandbox) | Clean-room `isolated-home` and Docker (`skillforge/clean-room:v1`) providers, egress proxy, mock-CLI shims, canaries, read-only decoys |
+| [`packages/sandbox`](packages/sandbox) | Clean-room `isolated-home` and Docker (`arx/clean-room:v1`) providers, egress proxy, mock-CLI shims, canaries, read-only decoys |
 | [`packages/adapters`](packages/adapters) | Pinned Claude Code (`2.1.336`) and OpenCode (`2.4.4`) harness adapters, plus BYO-BAA endpoint routing |
 | [`packages/eval-engine`](packages/eval-engine) | Counterfactual arms, exact Fisher/McNemar/pooled statistics, warm-leader scheduler, SQLite trial cache |
 | [`packages/hardener`](packages/hardener) | `OP-3` / `OP-4` deterministic operators, anchor-free overlay patches, `M6` post-harden audit, scoped `SKILLCLASH` compiler, activation index |
 | [`packages/attest`](packages/attest) | CycloneDX `1.6` AIBOM, SLSA `v1`, in-toto `v1`, PAE DSSE `v1` bundles, offline Ed25519/ECDSA verification, SARIF `2.1.0` |
 | [`packages/mcp-ingest`](packages/mcp-ingest) | MCP server ingestion into `CapabilityIR` (`kind: "mcp-server"`), Line-Jumping / ANSI sanitizer, TOFU `tools/list` rug-pull lock, sampling-hijack & cross-server shadowing detectors |
 | [`packages/cedar-proxy`](packages/cedar-proxy) | Sub-millisecond runtime MCP/tool policy proxy (Cedar forbid-overrides-permit semantics), single-use signed HITL tokens, BAA/SSRF guard, hash-chained audit log, JSON-RPC 2.0 stdio gate |
-| [`packages/cli`](packages/cli) | Unified `skillforge` CLI wiring all skills, MCP, attestation, and CI workflows together |
+| [`packages/cli`](packages/cli) | Unified `arx` CLI wiring all skills, MCP, attestation, and CI workflows together |
 
 ## Development
 

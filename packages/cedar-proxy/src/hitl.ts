@@ -17,7 +17,7 @@ import {
   timingSafeEqual,
   verify,
 } from 'node:crypto';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 
 export type HitlAlgorithm = 'hmac-sha256' | 'ed25519';
 
@@ -123,8 +123,13 @@ export class HitlTokenAuthority {
   verify(token: string, input: HitlVerifyInput): HitlVerification {
     const dot = token.indexOf('.');
     if (dot <= 0) return { ok: false, reason: 'malformed' };
-    const payloadBytes = Buffer.from(token.slice(0, dot), 'base64url');
-    const sig = Buffer.from(token.slice(dot + 1), 'base64url');
+    const payloadPart = token.slice(0, dot);
+    const sigPart = token.slice(dot + 1);
+    const payloadBytes = Buffer.from(payloadPart, 'base64url');
+    const sig = Buffer.from(sigPart, 'base64url');
+    if (payloadBytes.toString('base64url') !== payloadPart || sig.toString('base64url') !== sigPart) {
+      return { ok: false, reason: 'invalid-signature' };
+    }
     const body = payloadBytes.toString('utf8');
     if (!this.verifySignature(body, sig)) return { ok: false, reason: 'invalid-signature' };
 

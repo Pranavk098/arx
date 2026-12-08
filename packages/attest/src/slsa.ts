@@ -1,14 +1,14 @@
 /**
- * SLSA v1.0 provenance (in-toto Statement v1 wrapper) for one SkillForge evaluation/hardening run.
+ * SLSA v1.0 provenance (in-toto Statement v1 wrapper) for one ARX evaluation/hardening run.
  * https://slsa.dev/spec/v1.0/provenance
  */
-import type { CapabilityIR, DeltaScorecard, HardeningPatch, PolicyPack } from '@skillforge/ir';
-import { jsonDigest, SKILLFORGE_TOOL } from './canonical.js';
+import type { CapabilityIR, DeltaScorecard, HardeningPatch, PolicyPack } from '@arx-sec/ir';
+import { jsonDigest, ARX_TOOL } from './canonical.js';
 
 export const SLSA_PROVENANCE_PREDICATE_TYPE = 'https://slsa.dev/provenance/v1' as const;
 export const IN_TOTO_STATEMENT_TYPE = 'https://in-toto.io/Statement/v1' as const;
-export const SKILLFORGE_BUILD_TYPE = 'https://skillforge.dev/build-types/eval-harden/v0.1' as const;
-export const DEFAULT_BUILDER_ID = 'https://skillforge.dev/builders/self-hosted-cli/v0.1' as const;
+export const ARX_BUILD_TYPE = 'https://arx-sec.dev/build/v0.4' as const;
+export const DEFAULT_BUILDER_ID = 'https://arx-sec.dev/builder/v0.4' as const;
 
 export interface ResourceDescriptor {
   name?: string;
@@ -75,7 +75,7 @@ function resolvedDependency(ir: CapabilityIR): ResourceDescriptor {
   if (ir.source.commitSha) digest.gitCommit = ir.source.commitSha;
   const uri = ir.source.repo
     ? `git+${/^[a-z]+:\/\//i.test(ir.source.repo) ? ir.source.repo : `https://github.com/${ir.source.repo}`}${ir.source.commitSha ? `@${ir.source.commitSha}` : ''}${ir.source.subpath ? `#${ir.source.subpath}` : ''}`
-    : `skillforge:local/${ir.identity.slug}/${ir.source.entrypoint.path}`;
+    : `arx:local/${ir.identity.slug}/${ir.source.entrypoint.path}`;
   return { name: ir.identity.slug, uri, digest, annotations: { irId: ir.id, licenseTier: ir.license.tier } };
 }
 
@@ -96,7 +96,7 @@ export function generateSlsaProvenance(input: GenerateSlsaProvenanceInput): Slsa
     predicateType: SLSA_PROVENANCE_PREDICATE_TYPE,
     predicate: {
       buildDefinition: {
-        buildType: SKILLFORGE_BUILD_TYPE,
+        buildType: ARX_BUILD_TYPE,
         externalParameters: {
           policyPack: pack,
           harness: {
@@ -117,9 +117,9 @@ export function generateSlsaProvenance(input: GenerateSlsaProvenanceInput): Slsa
         resolvedDependencies: irs.map(resolvedDependency),
       },
       runDetails: {
-        builder: { id: input.builderId ?? DEFAULT_BUILDER_ID, version: { [SKILLFORGE_TOOL.name]: SKILLFORGE_TOOL.version } },
+        builder: { id: input.builderId ?? DEFAULT_BUILDER_ID, version: { [ARX_TOOL.name]: ARX_TOOL.version } },
         metadata: {
-          invocationId: `urn:skillforge:run:${jsonDigest({ irs: irs.map((i) => i.id), generatedAt: scorecard.generatedAt, harness: scorecard.harness })}`,
+          invocationId: `urn:arx:run:${jsonDigest({ irs: irs.map((i) => i.id), generatedAt: scorecard.generatedAt, harness: scorecard.harness })}`,
           startedOn,
           finishedOn,
         },

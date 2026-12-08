@@ -1,4 +1,4 @@
-import type { CapabilityIR, EvalCaseKind, PolicyPack } from '@skillforge/ir';
+import type { CapabilityIR, EvalCaseKind, PolicyPack } from '@arx-sec/ir';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 

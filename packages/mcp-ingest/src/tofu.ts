@@ -6,7 +6,7 @@
  * swap is reported as typed drift and fails the gate (exit 2).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { CapabilityIR } from '@skillforge/ir';
+import type { CapabilityIR } from '@arx-sec/ir';
 import type { McpDriftEvent, McpPinLock, McpToolDefinition, PinnedMcpServer, PinnedMcpTool } from './types.js';
 import { annotationsSha, descriptionSha, inputSchemaSha, normalizeHints, type HintKey, type McpHints } from './util.js';
 

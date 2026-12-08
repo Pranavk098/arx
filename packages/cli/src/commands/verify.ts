@@ -1,7 +1,7 @@
-/** `skillforge verify <bundle-dir> --pubkey <public.pem>` — offline tamper-evident bundle verification. */
+/** `arx verify <bundle-dir> --pubkey <public.pem>` — offline tamper-evident bundle verification. */
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { verifyAttestationBundle } from '@skillforge/attest';
+import { verifyAttestationBundle } from '@arx-sec/attest';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath } from './shared.js';
 

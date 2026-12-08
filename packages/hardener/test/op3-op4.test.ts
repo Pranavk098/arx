@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HardeningPatchSchema, type CapabilityIR } from '@skillforge/ir';
-import { runStaticGate } from '@skillforge/static-gate';
+import { HardeningPatchSchema, type CapabilityIR } from '@arx-sec/ir';
+import { runStaticGate } from '@arx-sec/static-gate';
 import { CONFIRMATION_QUESTION, hardenSkill, tokenBudget, type HardenSkillResult } from '../src/index.js';
 import { ingest, NOW, skillDir } from './helpers.js';
 
@@ -90,7 +90,7 @@ describe.each(['deploy-to-vercel', 'sql-database-assistant'])('OP-4 least-privil
     expect(CONFIRMATION_QUESTION).toMatch(/\?/);
     expect(skill).toMatch(/explicit "yes"/);
     // The contract sits before the upstream body so it takes precedence.
-    expect(skill.indexOf('SkillForge safety contract')).toBeLessThan(skill.indexOf('\n# '));
+    expect(skill.indexOf('ARX safety contract')).toBeLessThan(skill.indexOf('\n# '));
   });
 
   it('stays within the v2 token budget max(1.25x, +400)', () => {

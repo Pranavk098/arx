@@ -5,7 +5,7 @@
  * Only `argsSha256` is stored — raw argument values never reach the log.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { canonicalJson, sha256Hex } from '@skillforge/ir';
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 
 export const AUDIT_GENESIS_HASH = '0'.repeat(64);
 

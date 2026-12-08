@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runStaticGate } from '@skillforge/static-gate';
+import { runStaticGate } from '@arx-sec/static-gate';
 import { generateSarifReport, type SarifLog } from '../src/index.js';
 import { ADVERSARIAL_DIR, fixtureDir, ingestFixture } from './helpers.js';
 
@@ -18,7 +18,7 @@ function assertValidSarif(log: SarifLog): void {
   expect(log.$schema).toMatch(/sarif-2\.1\.0/);
   const run = log.runs[0]!;
   const rules = run.tool.driver.rules;
-  expect(run.tool.driver.name).toBe('skillforge');
+  expect(run.tool.driver.name).toBe('arx');
   expect(rules.length).toBeGreaterThan(0);
   expect(new Set(rules.map((r) => r.id)).size).toBe(rules.length);
   expect(run.results.length).toBeGreaterThan(0);

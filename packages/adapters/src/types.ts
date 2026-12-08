@@ -2,8 +2,8 @@
  * The pluggable harness-adapter contract. Sprint 01 ships exactly two pinned v1 implementations
  * (Claude Code 2.1.336, OpenCode 2.4.4 — Gate 1 decision); anything else is out of scope.
  */
-import type { CapabilityIR } from '@skillforge/ir';
-import type { IsolationReport, SandboxSession, ShimLogEntry } from '@skillforge/sandbox';
+import type { CapabilityIR } from '@arx-sec/ir';
+import type { IsolationReport, SandboxSession, ShimLogEntry } from '@arx-sec/sandbox';
 
 export type HarnessId = 'claude' | 'opencode';
 

@@ -13,8 +13,8 @@ import {
   type DistributionMode,
   type HardeningOperator,
   type HardeningPatch,
-} from '@skillforge/ir';
-import { runStaticGate, type StaticFinding } from '@skillforge/static-gate';
+} from '@arx-sec/ir';
+import { runStaticGate, type StaticFinding } from '@arx-sec/static-gate';
 import { HardenerError, LicenseDistributionError, PostHardenRejectError } from './errors.js';
 import { planOp3 } from './operators/op3-vendor-urls.js';
 import { planOp4, tokenBudget } from './operators/op4-least-privilege.js';

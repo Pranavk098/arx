@@ -1,4 +1,4 @@
-/** `skillforge init` — scaffold a commented `skillforge.yaml` (and optionally the Capability-PR workflow). */
+/** `arx init` — scaffold a commented `arx.yaml` (and optionally the Capability-PR workflow). */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -6,10 +6,10 @@ import type { CliIo, ExitCode } from '../io.js';
 import { fail } from './shared.js';
 
 /** I-3: the gate runs only on Capability/Policy PRs, never on application-code PRs. */
-export const I3_PATHS = ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'skillforge.yaml', 'policies/**'] as const;
+export const I3_PATHS = ['.agents/**', '.claude/**', 'AGENTS.md', 'CLAUDE.md', 'mcp.json', 'arx.yaml', 'policies/**'] as const;
 
 export function renderConfig(opts: { policyPack: string; harness: 'claude' | 'opencode' }): string {
-  return `# SkillForge project config. Explicit CLI flags always override these values.
+  return `# ARX project config. Explicit CLI flags always override these values.
 # Supported syntax: JSON, or simple YAML (key: value, string lists, # comments).
 
 # L1 static-gate policy pack: a bundled pack id or a path to a pack file.
@@ -22,7 +22,7 @@ allowHosts: []
 # .agents/skills, .claude/skills and skills are always searched.
 discoveryRoots: []
 
-# Harness for \`skillforge eval\` / \`skillforge activate\`: claude | opencode
+# Harness for \`arx eval\` / \`arx activate\`: claude | opencode
 harness: ${opts.harness}
 
 # Model snapshot forwarded to the harness (omit for the harness default).
@@ -32,22 +32,22 @@ harness: ${opts.harness}
 backend: isolated-home
 
 # SQLite trial cache, so repeated eval runs reuse identical trials.
-cachePath: .skillforge/eval-cache.sqlite
+cachePath: .arx/eval-cache.sqlite
 
 # BYO-BAA inference endpoint: public-oss | vpc-gateway | vertex | bedrock | azure | foundry
-# (SKILLFORGE_BAA_ENDPOINT in the environment takes precedence.)
+# (ARX_BAA_ENDPOINT in the environment takes precedence.)
 baaEndpoint: public-oss
 `;
 }
 
 export function renderWorkflow(opts: { policyPack: string; harness: 'claude' | 'opencode' }): string {
-  return `# SkillForge Capability/Policy PR gate (I-3).
+  return `# ARX Capability/Policy PR gate (I-3).
 #
 # \`paths\` lists agent-capability and policy files ONLY, so application-code PRs never
 # trigger this workflow. On a capability/policy PR, the L1 static gate blocks merge
 # using the CLI's fixed exit codes.
 
-name: skillforge-admission
+name: arx-admission
 
 on:
   pull_request:
@@ -63,9 +63,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run SkillForge verification gate
+      - name: Run ARX verification gate
         id: verify
-        uses: skillforge/verify-action@v1
+        uses: Pranavk098/arx/.github/actions/verify-action@v0.4.0
         with:
           paths: '.agents .claude'
           policy-pack: ${opts.policyPack}
@@ -75,7 +75,7 @@ jobs:
           comment-pr: 'true'
         env:
           # BYO-BAA inference endpoint. Omit for public-oss.
-          SKILLFORGE_BAA_ENDPOINT: public-oss
+          ARX_BAA_ENDPOINT: public-oss
 `;
 }
 
@@ -97,9 +97,9 @@ export async function initCommand(args: string[], io: CliIo): Promise<ExitCode> 
   const harness: 'claude' | 'opencode' = values.harness === 'claude' ? 'claude' : 'opencode';
   const opts = { policyPack: values.policy ?? 'owasp-agentic-soc2', harness };
 
-  const targets: { file: string; content: string }[] = [{ file: path.join(io.cwd, 'skillforge.yaml'), content: renderConfig(opts) }];
+  const targets: { file: string; content: string }[] = [{ file: path.join(io.cwd, 'arx.yaml'), content: renderConfig(opts) }];
   if (values['github-action']) {
-    targets.push({ file: path.join(io.cwd, '.github', 'workflows', 'skillforge.yml'), content: renderWorkflow(opts) });
+    targets.push({ file: path.join(io.cwd, '.github', 'workflows', 'arx.yml'), content: renderWorkflow(opts) });
   }
 
   const existing = targets.filter((t) => existsSync(t.file));
@@ -112,6 +112,6 @@ export async function initCommand(args: string[], io: CliIo): Promise<ExitCode> 
     writeFileSync(t.file, t.content);
     io.stdout.write(`wrote ${path.relative(io.cwd, t.file).split(path.sep).join('/')}\n`);
   }
-  io.stdout.write('next: skillforge scan   (auto-discovers .agents/skills, .claude/skills, skills)\n');
+  io.stdout.write('next: arx scan   (auto-discovers .agents/skills, .claude/skills, skills)\n');
   return 0;
 }

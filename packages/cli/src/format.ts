@@ -1,6 +1,6 @@
 /** High-signal CLI + GitHub PR comment renderers (never emit forbidden warranty wording). */
-import { EVIDENCE_DISCLAIMER, type CapabilityIR, type DeltaScorecard, type LicenseTier } from '@skillforge/ir';
-import type { RunStaticGateResult, StaticFinding } from '@skillforge/static-gate';
+import { EVIDENCE_DISCLAIMER, type CapabilityIR, type DeltaScorecard, type LicenseTier } from '@arx-sec/ir';
+import type { RunStaticGateResult, StaticFinding } from '@arx-sec/static-gate';
 
 function distributionLabel(tier: LicenseTier): string {
   switch (tier) {
@@ -18,10 +18,10 @@ function findingLine(f: StaticFinding): string {
   return `  [${f.severity}] ${f.ruleId} @ ${loc} — ${f.message}`;
 }
 
-/** Compact deterministic text table for `skillforge scan`. */
+/** Compact deterministic text table for `arx scan`. */
 export function renderScanTable(result: RunStaticGateResult, irs: CapabilityIR[]): string {
   const lines: string[] = [];
-  lines.push(`SkillForge L1 static gate: ${result.verdict} (exit ${result.exitCode}, ${result.elapsedMs}ms)`);
+  lines.push(`ARX L1 static gate: ${result.verdict} (exit ${result.exitCode}, ${result.elapsedMs}ms)`);
   lines.push('');
   lines.push('skills:');
   for (const ir of irs) lines.push(`  ${ir.identity.slug}\t${distributionLabel(ir.license.tier)}`);
@@ -39,7 +39,7 @@ export function renderScanTable(result: RunStaticGateResult, irs: CapabilityIR[]
 /** GitHub PR comment markdown: L1 findings, SKILLCLASH edges, optional delta scorecard, license mode, evidence disclaimer. */
 export function renderPrComment(result: RunStaticGateResult, irs: CapabilityIR[], scorecard?: DeltaScorecard): string {
   const out: string[] = [];
-  out.push('## SkillForge verify — L1 static gate', '');
+  out.push('## ARX verify — L1 static gate', '');
   out.push(`**Verdict: ${result.verdict}** · exit ${result.exitCode} · ${result.elapsedMs}ms`, '');
 
   out.push('| Skill | License tier | Distribution |', '| --- | --- | --- |');

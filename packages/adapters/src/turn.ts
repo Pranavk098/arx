@@ -1,5 +1,5 @@
 /** Shared one-turn skeleton: side-channel inspections → harness turn → trace, loadout, isolation, validity. */
-import type { SandboxSession } from '@skillforge/sandbox';
+import type { SandboxSession } from '@arx-sec/sandbox';
 import { resolveHomeFileEnv } from './common.js';
 import type { HarnessAdapter, TurnRequest, TurnResult } from './types.js';
 import { computeTrialValidity } from './validity.js';

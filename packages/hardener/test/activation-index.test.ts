@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HardeningPatchSchema, type CapabilityIR } from '@skillforge/ir';
+import { HardeningPatchSchema, type CapabilityIR } from '@arx-sec/ir';
 import { generateActivationConfig } from '../src/index.js';
 import { ingest, NOW } from './helpers.js';
 

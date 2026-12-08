@@ -1,4 +1,4 @@
-import type { EvalArm, EvalTask } from '@skillforge/ir';
+import type { EvalArm, EvalTask } from '@arx-sec/ir';
 import { taskSha, type CellQuery } from './cache.js';
 
 /** Shared cache-key context every runner folds into its cells. */

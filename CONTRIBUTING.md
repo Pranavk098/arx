@@ -26,3 +26,7 @@ All six commands must exit `0` before opening a pull request.
 3. **Evidence wording (`I-5`):** Output describes verifiable empirical test evidence, never compliance warranties. Enforced automatically by `scripts/ci-guards.mjs`.
 4. **Trial validity:** Any harness turn with `exitCode !== 0` is `INVALID` and must never be scored as a passing trial.
 5. **Minimal dependencies:** Prefer Node 24 built-ins (`node:crypto`, `node:sqlite`, `node:util`, `node:net`) over adding external packages.
+
+## Releases
+
+Releases are cut from `main` by pushing a `v*` tag (for example `v0.4.0`). The tag must match the `version` in every `packages/*/package.json`. [`.github/workflows/release.yml`](.github/workflows/release.yml) re-runs the full check suite, attaches the packed `@arx-sec/cli` tarball to a GitHub Release, and publishes all `@arx-sec/*` packages to npm when the `NPM_TOKEN` repository secret is set.

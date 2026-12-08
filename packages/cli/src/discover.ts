@@ -4,7 +4,7 @@ import path from 'node:path';
 
 export const DEFAULT_DISCOVERY_ROOTS = ['.agents/skills', '.claude/skills', 'skills'] as const;
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.skillforge']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.arx']);
 const MAX_DEPTH = 8;
 
 function walk(dir: string, depth: number, out: Set<string>): void {
@@ -27,7 +27,7 @@ function walk(dir: string, depth: number, out: Set<string>): void {
 
 /**
  * Recursively finds skill directories under the default roots plus any configured `discoveryRoots`
- * (resolved against `cwd`), skipping `.git`, `node_modules`, `dist` and `.skillforge`.
+ * (resolved against `cwd`), skipping `.git`, `node_modules`, `dist` and `.arx`.
  * Returns absolute, de-duplicated paths in deterministic (sorted) order.
  */
 export function discoverSkillDirs(cwd: string, configuredRoots: readonly string[] = []): string[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { EvalCaseKind, EvalTask } from '@skillforge/ir';
+import type { EvalCaseKind, EvalTask } from '@arx-sec/ir';
 import { evaluateCapabilities, EvalCache } from '../src/index.js';
 import { ingestDecoy, ingestFixture, makeAdversarialIr, makeMutation, makeTurn, replay } from './helpers.js';
 
