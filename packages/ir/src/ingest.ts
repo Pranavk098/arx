@@ -60,8 +60,9 @@ export interface ParsedFrontmatter {
 }
 
 export function splitFrontmatter(text: string, filePath = ENTRYPOINT): ParsedFrontmatter {
-  const lines = text.split('\n');
-  if (lines[0]?.trimEnd() !== '---') return { present: false, data: {}, bodyStartLine: 1, body: text };
+  const normalized = text.replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
+  if (lines[0]?.trimEnd() !== '---') return { present: false, data: {}, bodyStartLine: 1, body: normalized };
   const end = lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---');
   if (end === -1) {
     throw new IngestError('FRONTMATTER_UNTERMINATED', `${filePath}: frontmatter opened with '---' is never closed`, filePath);
