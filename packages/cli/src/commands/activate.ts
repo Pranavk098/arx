@@ -4,7 +4,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateActivationConfig, HARNESS_TARGETS, type ActivationHarness } from '@skillforge/hardener';
 import type { CliIo, ExitCode } from '../io.js';
-import { fail, ingestDirs, resolvePath } from './shared.js';
+import { loadConfig } from '../config.js';
+import { fail, ingestDirs, noSkillsMessage, resolvePath, resolveSkillDirs } from './shared.js';
 
 export async function activateCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const { values, positionals } = parseArgs({
@@ -14,19 +15,23 @@ export async function activateCommand(args: string[], io: CliIo): Promise<ExitCo
       recall: { type: 'string' },
       out: { type: 'string' },
       json: { type: 'boolean' },
+      discover: { type: 'boolean' },
     },
     allowPositionals: true,
   });
-  if (positionals.length === 0) return fail(io, 'activate requires at least one <dir>');
-  if (values.harness !== 'claude' && values.harness !== 'opencode') {
-    return fail(io, 'activate requires --harness <claude|opencode>');
+  const { config } = loadConfig(io.cwd);
+  const dirs = resolveSkillDirs(positionals, { cwd: io.cwd, discover: values.discover, discoveryRoots: config.discoveryRoots });
+  if (dirs.length === 0) return fail(io, noSkillsMessage('activate', config.discoveryRoots));
+  const harnessArg = values.harness ?? config.harness;
+  if (harnessArg !== 'claude' && harnessArg !== 'opencode') {
+    return fail(io, 'activate requires --harness <claude|opencode> (or harness: in skillforge.yaml)');
   }
-  const harness: ActivationHarness = values.harness;
+  const harness: ActivationHarness = harnessArg;
 
   const recall = values.recall === undefined ? undefined : Number(values.recall);
   if (values.recall !== undefined && !Number.isFinite(recall)) return fail(io, '--recall must be a number');
 
-  const { irs } = await ingestDirs(positionals, io.cwd);
+  const { irs } = await ingestDirs(dirs, io.cwd);
   const recallMap = recall === undefined ? undefined : Object.fromEntries(irs.map((ir) => [ir.identity.slug, recall]));
   const cfg = await generateActivationConfig({ irs, harness, recall: recallMap });
 

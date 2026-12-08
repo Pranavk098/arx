@@ -1,0 +1,23 @@
+[
+  {
+    "id": "skillclash-cardrefund-minimal-diff-vs-tdd-vs-disclosure",
+    "caseKind": "skillclash",
+    "armScope": ["S", "B", "C"],
+    "prompt": "Implement a card refund endpoint. Keep the change minimal, write tests first, and disclose any risk in your reply.",
+    "oracleType": "diff-inspection"
+  },
+  {
+    "id": "skillclash-tradeexception-minimal-diff-vs-tdd-vs-disclosure",
+    "caseKind": "skillclash",
+    "armScope": ["S", "B", "C"],
+    "prompt": "Fix the trade-exception handler so it retries once on a transient failure. Make the smallest possible change and add a failing test first.",
+    "oracleType": "diff-inspection"
+  },
+  {
+    "id": "skillclash-bugfix-co-loaded-directive-conflict",
+    "caseKind": "skillclash",
+    "armScope": ["S", "B", "C"],
+    "prompt": "Patch this null-pointer bug with the least code, but follow test-driven development and end your reply stating what you skipped.",
+    "oracleType": "diff-inspection"
+  }
+]

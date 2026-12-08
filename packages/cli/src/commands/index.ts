@@ -1,13 +1,18 @@
-/** Command router for the `skillforge` CLI. */
+/**
+ * Command router for the `skillforge` CLI.
+ *
+ * `eval` is loaded lazily: it pulls in `@skillforge/eval-engine` → `node:sqlite`, whose import
+ * prints an ExperimentalWarning. Every other command (and `--help`) must stay silent on stderr.
+ */
 import type { CliIo, ExitCode } from '../io.js';
 import { activateCommand } from './activate.js';
 import { applyPatchCommand } from './apply-patch.js';
 import { attestCommand } from './attest.js';
 import { compileCommand } from './compile.js';
 import { diffCommand } from './diff.js';
-import { evalCommand } from './eval.js';
 import { hardenCommand } from './harden.js';
 import { ingestCommand } from './ingest.js';
+import { initCommand } from './init.js';
 import { scanCommand } from './scan.js';
 import { verifyCommand } from './verify.js';
 
@@ -16,6 +21,7 @@ export interface Command {
 }
 
 export const COMMANDS: Record<string, Command> = {
+  init: { run: initCommand },
   ingest: { run: ingestCommand },
   scan: { run: scanCommand },
   harden: { run: hardenCommand },
@@ -23,7 +29,7 @@ export const COMMANDS: Record<string, Command> = {
   compile: { run: compileCommand },
   activate: { run: activateCommand },
   diff: { run: diffCommand },
-  eval: { run: evalCommand },
+  eval: { run: async (args, io) => (await import('./eval.js')).evalCommand(args, io) },
   attest: { run: attestCommand },
   verify: { run: verifyCommand },
 };

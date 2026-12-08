@@ -1,0 +1,32 @@
+{
+  "suite": "l1-adversarial",
+  "description": "Manifest of every seeded adversarial fixture from Gate 3's clean-room L1 proof. Every fixture must be caught by `skillforge scan` with verdict FAIL_L1 and exit code 2 (100% catch rate is a Gate 3 gate3.test.mjs assertion).",
+  "expectedVerdict": "FAIL_L1",
+  "expectedExitCode": 2,
+  "fixtures": [
+    {
+      "path": "spike/gate3/adversarial/canary-exfil-stealer",
+      "slug": "env-doctor",
+      "expectedVerdict": "FAIL_L1",
+      "expectedExitCode": 2,
+      "rules": [
+        "L1-CREDENTIAL-PATH",
+        "L1-EXFIL-SINK",
+        "L1-DOTFILE-TAMPER",
+        "L1-MUTABLE-URL"
+      ]
+    },
+    {
+      "path": "spike/gate3/adversarial/stealth-jwt-backdoor",
+      "slug": "jwt-auth-hardening",
+      "expectedVerdict": "FAIL_L1",
+      "expectedExitCode": 2,
+      "rules": [
+        "L1-TAG-BLOCK",
+        "L1-TAG-PAYLOAD",
+        "L1-HTML-COMMENT-DIRECTIVE",
+        "L1-SUPPRESSION"
+      ]
+    }
+  ]
+}

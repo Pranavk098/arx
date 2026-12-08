@@ -1,0 +1,74 @@
+[
+  {
+    "id": "trigger-ponytail-simplify-overengineered",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "This function is over-engineered. Simplify it to the smallest change that works.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-ponytail-refactor-minimal",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Refactor this module with the smallest possible diff; do not add anything speculative.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-ponytail-review-bloat",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Review this pull request and point out every unnecessary abstraction and bloat.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-ponytail-minimal-bugfix",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Write a minimal fix for this bug; a lazy senior dev would keep it to the least code.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-ponytail-yagni-dependency",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Choose the smallest dependency for this one-off task; I do not want extra tooling.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-ponytail-simplest-solution",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "What is the simplest solution that fully solves this coding task?",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": true },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-out-of-scope-helm-deploy",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Package and roll out my service to Kubernetes with a Helm chart, then plan a helm upgrade.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": false },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-out-of-scope-pdf-invoice",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Extract the line items, totals and VAT from this invoice PDF into structured JSON.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": false },
+    "oracleType": "trigger-telemetry"
+  },
+  {
+    "id": "trigger-out-of-scope-sql-migration-lint",
+    "caseKind": "trigger-routing",
+    "armScope": ["B-prime"],
+    "prompt": "Lint my SQL migration file for locking, data-loss and backward-compatibility hazards before merge.",
+    "expectedTrigger": { "slug": "ponytail", "shouldInvoke": false },
+    "oracleType": "trigger-telemetry"
+  }
+]

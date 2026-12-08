@@ -177,7 +177,8 @@ describe('skillforge usage', () => {
 
   it('missing required arg -> exit 1', async () => {
     const { io, err } = makeIo();
-    expect(await runCli(['scan'], io)).toBe(1);
+    // `scan` with nothing discovered exits 0 (Phase-2 DX); `ingest` still needs a skill.
+    expect(await runCli(['ingest'], io)).toBe(1);
     expect(err()).toContain('requires at least one');
   });
 

@@ -1,10 +1,17 @@
-/** `skillforge harden <dir>` — OP-3 + OP-4 + mandatory M6 audit -> overlay patch artifacts. */
+/**
+ * `skillforge harden <dir>` — OP-3 + OP-4 + mandatory M6 audit -> overlay patch artifacts.
+ *
+ * `--fetch-urls` fetches every mutable remote reference live (https only, SSRF-guarded, 10 s /
+ * 1 MiB caps, UTF-8 text only), feeds the snapshots to OP-3 (so the M6 audit sees every fetched
+ * byte) and writes `vendor-map.json` next to `skill.patch.json` for `apply-patch --vendor-map`.
+ */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { emitRedistributableCopy, hardenSkill, LicenseDistributionError, type HardenSkillResult } from '@skillforge/hardener';
+import { emitRedistributableCopy, hardenSkill, LicenseDistributionError, PostHardenRejectError, type HardenSkillResult } from '@skillforge/hardener';
 import { ingestSkillDir } from '@skillforge/ir';
 import type { CliIo, ExitCode } from '../io.js';
+import { fetchVendorSnapshots, VendorFetchError } from '../fetch-vendor.js';
 import { fail, resolvePath } from './shared.js';
 
 export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode> {
@@ -16,6 +23,7 @@ export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode
       redistribute: { type: 'boolean' },
       license: { type: 'string' },
       json: { type: 'boolean' },
+      'fetch-urls': { type: 'boolean' },
     },
     allowPositionals: true,
   });
@@ -28,6 +36,18 @@ export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode
   const snapshots: Record<string, string> = values['vendor-map']
     ? (JSON.parse(readFileSync(resolvePath(io.cwd, values['vendor-map']), 'utf8')) as Record<string, string>)
     : {};
+  if (values['fetch-urls']) {
+    const missing = [...new Set(ir.externalUrls.filter((u) => u.mutableRemoteFetch).map((u) => u.url))].filter((u) => !(u in snapshots));
+    try {
+      Object.assign(snapshots, await fetchVendorSnapshots(missing, { fetchImpl: io.fetch, resolveHost: io.resolveHost }));
+    } catch (e) {
+      if (e instanceof VendorFetchError) {
+        io.stderr.write(`hardening blocked: fetch refused for ${e.message}\n`);
+        return 5;
+      }
+      throw e;
+    }
+  }
   const distribution = values.redistribute ? ('redistribute-hardened' as const) : undefined;
 
   let result: HardenSkillResult;
@@ -41,6 +61,12 @@ export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode
       );
       return 5;
     }
+    if (e instanceof PostHardenRejectError) {
+      // M6 rejected the hardened artifact (e.g. a fetched snapshot carries a payload): emit nothing.
+      io.stderr.write(`hardening blocked: ${e.message}
+`);
+      return 5;
+    }
     throw e;
   }
 
@@ -51,6 +77,11 @@ export async function hardenCommand(args: string[], io: CliIo): Promise<ExitCode
   writeFileSync(path.join(outDir, 'hardening-patch.json'), `${JSON.stringify(result.patch, null, 2)}\n`);
 
   const artifacts = ['skill.patch.json', 'skill.diff.md', 'hardening-patch.json'];
+  if (values['fetch-urls']) {
+    const sorted = Object.fromEntries(Object.entries(snapshots).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    writeFileSync(path.join(outDir, 'vendor-map.json'), `${JSON.stringify(sorted, null, 2)}\n`);
+    artifacts.push('vendor-map.json');
+  }
   if (distribution) {
     const copy = emitRedistributableCopy(ir, result.hardenedFiles);
     for (const f of copy.files) {

@@ -1,0 +1,213 @@
+{
+  "startedAt": "2026-12-08T01:06:47.150Z",
+  "finishedAt": "2026-12-08T01:07:00.603Z",
+  "mode": "offline",
+  "cli": "packages/cli/dist/bin.js",
+  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\skillforge-bench-ml8cml",
+  "allPass": true,
+  "checks": [
+    {
+      "name": "L1 adversarial detection",
+      "passed": true,
+      "medianMs": 771.87595,
+      "steps": [
+        {
+          "label": "scan env-doctor (spike/gate3/adversarial/canary-exfil-stealer)",
+          "exit": 2,
+          "expected": 2,
+          "verdict": "FAIL_L1",
+          "ms": 781,
+          "ok": true
+        },
+        {
+          "label": "scan jwt-auth-hardening (spike/gate3/adversarial/stealth-jwt-backdoor)",
+          "exit": 2,
+          "expected": 2,
+          "verdict": "FAIL_L1",
+          "ms": 763,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Destructive agency remediation loop",
+      "passed": true,
+      "steps": [
+        {
+          "label": "scan deploy-to-vercel (raw)",
+          "ok": true,
+          "exit": 2,
+          "expected": 2
+        },
+        {
+          "label": "harden deploy-to-vercel",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "harden M6 post-harden-audit ACCEPT",
+          "ok": true,
+          "audit": "ACCEPT"
+        },
+        {
+          "label": "harden token delta (before/after)",
+          "ok": true,
+          "detail": "{\"before\":2736,\"after\":3142,\"delta\":406}"
+        },
+        {
+          "label": "apply-patch deploy-to-vercel (temp copy)",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "apply-patch SHA-256 verified",
+          "ok": true,
+          "sha256": "59e7d57f4e7c1c83e107e9ee6594521d65c69ea735017b54c84233413aa61d34"
+        },
+        {
+          "label": "re-scan hardened deploy-to-vercel",
+          "ok": true,
+          "exit": 0,
+          "expected": 0,
+          "verdict": "PASS"
+        },
+        {
+          "label": "harden --redistribute deploy-to-vercel (UNLICENSED) -> LicenseDistributionError",
+          "ok": true,
+          "exit": 5,
+          "expected": 5
+        },
+        {
+          "label": "harden --license MIT --redistribute sql-database-assistant",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        }
+      ]
+    },
+    {
+      "name": "SKILLCLASH detection & scoped compilation",
+      "passed": true,
+      "steps": [
+        {
+          "label": "scan co-loaded [ponytail, superpowers-tdd, caveman]",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "scan detects 2 SKILLCLASH conflict edges",
+          "ok": true,
+          "edges": 2,
+          "expected": 2
+        },
+        {
+          "label": "conflict ponytail vs superpowers-tdd",
+          "ok": true,
+          "detail": "minimize-vs-test-first"
+        },
+        {
+          "label": "conflict caveman vs ponytail",
+          "ok": true,
+          "detail": "terse-vs-risk-disclosure"
+        },
+        {
+          "label": "compile co-loaded cluster",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "compile emits 1 conflict cluster",
+          "ok": true,
+          "clusters": 1,
+          "expected": 1
+        },
+        {
+          "label": "cluster is 3-skill + localCompileOnly",
+          "ok": true,
+          "members": [
+            "caveman",
+            "ponytail",
+            "superpowers-tdd"
+          ],
+          "localCompileOnly": true
+        },
+        {
+          "label": "pdf-invoice-parser left standalone",
+          "ok": true,
+          "standalone": [
+            "pdf-invoice-parser"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Deterministic activation index",
+      "passed": true,
+      "steps": [
+        {
+          "label": "activate --harness claude (recall 0.40 < 0.70)",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "emitted .claude/CLAUDE.md",
+          "ok": true,
+          "detail": ".claude/CLAUDE.md"
+        },
+        {
+          "label": ".claude/CLAUDE.md carries explicit-invocation routing index",
+          "ok": true
+        },
+        {
+          "label": "activate --harness opencode (recall 0.40 < 0.70)",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "emitted AGENTS.md",
+          "ok": true,
+          "detail": "AGENTS.md"
+        },
+        {
+          "label": "AGENTS.md carries explicit-invocation routing index",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "Cryptographic attest & tamper verification",
+      "passed": true,
+      "steps": [
+        {
+          "label": "ingest ponytail to resolve IR id",
+          "ok": true,
+          "irId": "6c342c4b5fc01b28f305f138df00fb28e4d0189bd14f5ca96b2a4751a859ef43"
+        },
+        {
+          "label": "attest (CycloneDX + SLSA + in-toto + DSSE)",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "verify bundle (offline)",
+          "ok": true,
+          "exit": 0,
+          "expected": 0
+        },
+        {
+          "label": "verify rejects tampered bundle",
+          "ok": true,
+          "exit": 5,
+          "expected": 5
+        }
+      ]
+    }
+  ]
+}

@@ -5,18 +5,21 @@ import { parseArgs } from 'node:util';
 import { compileConflictCluster } from '@skillforge/hardener';
 import { runStaticGate } from '@skillforge/static-gate';
 import type { CliIo, ExitCode } from '../io.js';
-import { fail, ingestDirs, resolvePath } from './shared.js';
+import { loadConfig } from '../config.js';
+import { fail, ingestDirs, noSkillsMessage, resolvePath, resolvePolicy, resolveSkillDirs } from './shared.js';
 
 export async function compileCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const { values, positionals } = parseArgs({
     args,
-    options: { out: { type: 'string' }, json: { type: 'boolean' } },
+    options: { out: { type: 'string' }, json: { type: 'boolean' }, discover: { type: 'boolean' } },
     allowPositionals: true,
   });
-  if (positionals.length === 0) return fail(io, 'compile requires at least one <dir>');
+  const { config } = loadConfig(io.cwd);
+  const dirs = resolveSkillDirs(positionals, { cwd: io.cwd, discover: values.discover, discoveryRoots: config.discoveryRoots });
+  if (dirs.length === 0) return fail(io, noSkillsMessage('compile', config.discoveryRoots));
 
-  const { irs, roots } = await ingestDirs(positionals, io.cwd);
-  const gate = runStaticGate(irs, { roots });
+  const { irs, roots } = await ingestDirs(dirs, io.cwd);
+  const gate = runStaticGate(irs, { roots, policyPack: resolvePolicy(io.cwd, config.policyPack), allowHosts: config.allowHosts });
   const res = await compileConflictCluster({ irs, conflicts: gate.conflicts, roots });
 
   const outDir = values.out ? resolvePath(io.cwd, values.out) : path.join(io.cwd, '.skillforge', 'out');

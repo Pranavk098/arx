@@ -9,6 +9,8 @@
  *   and NEVER served: a crashed trial is not a passing cache hit.
  */
 import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { EvalArm } from '@skillforge/ir';
 
@@ -99,6 +101,7 @@ export class EvalCache {
   private armASharedReuseCount = 0;
 
   constructor(dbPath: string = ':memory:') {
+    if (dbPath !== ':memory:') mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     this.db.exec(SCHEMA);
   }

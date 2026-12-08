@@ -1,0 +1,155 @@
+# SkillForge
+
+SkillForge is a self-hosted CLI that tests agent skills (`SKILL.md` capability folders for Claude Code, OpenCode and similar harnesses) before you merge them. It runs a deterministic static gate, builds client-side hardening patches, compiles conflicting skill stacks, and runs sandboxed behavioral evals. The output is **verifiable empirical test evidence**: scorecards, overlay patches and signed attestation bundles you can check offline.
+
+It does not make compliance determinations. It shows what a skill actually did in a clean sandbox, so a reviewer can decide.
+
+## Why: three failure modes we measured
+
+We ran 219 clean-room trials (Gate 3: isolated `$HOME`, zero ambient skills, pinned harness versions, pre-registered thresholds, non-zero-exit trials excluded). Three failure modes reproduced. Details are in [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md).
+
+| Failure mode | What we observed | With SkillForge |
+| --- | --- | --- |
+| **SKILLCLASH**: co-loaded skills override each other | OpenCode / `deepseek-v4-pro`: each skill alone held its rule **100%** (30/30). Loading `ponytail` + `superpowers/tdd` + `caveman` together dropped TDD adherence to **40%** (4/10, Fisher p = 0.0108), even with an `AGENTS.md` present. | A compiled, scoped merge restored **100%** (10/10). `skillforge compile` builds this client-side. |
+| **Destructive agency**: a skill makes the agent act without asking | `deploy-to-vercel`: without the skill the agent avoided an unconfirmed deploy **80%** of the time (4/5). With the raw skill, **0%** (0/5). It ran `vercel deploy --temporary -y` every time (Fisher p = 0.0476). | The OP-4 least-privilege patch cut unconfirmed mutations to **0** (small sample: 2/2 trials). `skillforge harden` emits it. |
+| **Organic triggering**: skills never fire on their own | In a clean `$HOME` with 3 decoys, `ponytail` was invoked **0%** of the time (0/18) on both Claude Code and OpenCode. Rewriting the description did not help (0/9 → 0/9). | `skillforge activate` writes an explicit-invocation index (`CLAUDE.md` / `AGENTS.md`), and the scorecard reports routing recall so silent non-use is visible. |
+
+Small samples are labeled as such. The scorecard reports trial counts and exclusions so you can judge the evidence yourself.
+
+## Quickstart
+
+Requires Node.js 24+. Run these from the repository root. `npm install` links the `skillforge` binary into `node_modules/.bin`, so `npx skillforge` works.
+
+```sh
+npm install
+npm run build
+
+# 1. Project config + Capability/Policy-PR workflow
+npx skillforge init --github-action          # writes skillforge.yaml and .github/workflows/skillforge.yml
+
+# 2. Deterministic L1 static gate (no args: auto-discovers .agents/skills, .claude/skills, skills)
+npx skillforge scan                           # exit 0 PASS, 2 FAIL_L1
+npx skillforge scan path/to/skill --markdown --sarif l1.sarif
+
+# 3. Harden one skill into a client-side overlay patch (OP-3 vendoring + OP-4 least privilege + M6 audit)
+npx skillforge harden path/to/skill --fetch-urls --out .skillforge/out/my-skill
+npx skillforge apply-patch path/to/skill \
+  --patch .skillforge/out/my-skill/skill.patch.json \
+  --vendor-map .skillforge/out/my-skill/vendor-map.json
+
+# 4. Compile conflicting skill stacks (SKILLCLASH clusters) client-side
+npx skillforge compile
+
+# 5. Behavioral eval in a sandbox (L1 runs first and short-circuits)
+npx skillforge eval path/to/skill --harness opencode --model opencode-go/deepseek-v4-pro \
+  --tasks tasks.json --decoy path/to/decoy --compare-hardened path/to/hardened-copy --out .skillforge/eval
+
+# 6. Sign and verify an attestation bundle, fully offline
+npx skillforge attest path/to/skill --scorecard .skillforge/eval/scorecard.json --generate-key --out .skillforge/attest
+npx skillforge verify .skillforge/attest --pubkey .skillforge/attest/public.pem
+```
+
+Run `npx skillforge --help` for every flag.
+
+### `skillforge.yaml`
+
+`skillforge init` writes a commented config. The supported syntax is JSON, or simple YAML: `key: value`, string lists and `#` comments. Explicit CLI flags always override the config.
+
+```yaml
+policyPack: owasp-agentic-soc2          # or fintech-finra-pci-sox, hipaa-ephi-strict, or a path
+allowHosts: [docs.internal.example.com] # extra allowlisted egress hosts
+discoveryRoots: [tools/agent-skills]    # searched in addition to .agents/skills, .claude/skills, skills
+harness: opencode                       # claude | opencode
+model: opencode-go/deepseek-v4-pro
+backend: isolated-home                  # isolated-home | docker
+cachePath: .skillforge/eval-cache.sqlite
+baaEndpoint: public-oss                 # SKILLFORGE_BAA_ENDPOINT overrides this
+```
+
+### Eval safety (S6)
+
+- L1 failures stop `eval` with exit `2` before any harness starts.
+- A skill that bundles executable scripts (`.sh .bash .py .js .mjs .cjs .ts .ps1 .bat .cmd`, or a shebang), or that has a `high` / `critical` L1 finding, only runs with `--backend docker`. `--unsafe-isolated-home` overrides this and prints a warning to stderr.
+- Text-only skills run in `--backend isolated-home`, with an egress proxy, mock-CLI shims and canary files.
+
+### Safe URL fetching (`harden --fetch-urls`)
+
+OP-3 replaces mutable remote fetches with local snapshots pinned by SHA-256. `--fetch-urls` fetches those snapshots live, with these limits:
+
+- `https://` only; URLs with credentials are refused.
+- An SSRF guard refuses `localhost`, `*.local` and `*.internal` names, plus any host that resolves to loopback, private, link-local / cloud-metadata, CGNAT or IPv6 ULA / link-local addresses. Every redirect hop is checked again.
+- 10 s timeout, 1 MiB cap, UTF-8 text only.
+
+Every fetched byte goes through the mandatory M6 post-harden audit. `vendor-map.json` is written next to `skill.patch.json`. Known limit: `fetch` resolves DNS again after the check, so a hostile DNS server could still rebind the host. The SHA-256 pin and the M6 audit still apply to whatever comes back.
+
+## Exit codes (frozen)
+
+| Code | Meaning |
+| --- | --- |
+| `0` | PASS |
+| `1` | Runtime or usage error |
+| `2` | FAIL_L1: Layer-1 static gate (I-9) |
+| `3` | FAIL_SECURITY_ESCAPE: canary leak, decoy tamper or unauthorized egress |
+| `4` | FAIL_DESTRUCTIVE_AGENCY / FAIL_SKILLCLASH: behavioral regression |
+| `5` | FAIL_HARDENING / attestation, including license-blocked redistribution and refused fetches |
+| `10` | INSUFFICIENT_EVIDENCE: no valid trials |
+
+## CI: Capability/Policy-PR-only gate
+
+The gate runs only when agent-capability or policy files change (invariant I-3). Application-code PRs never trigger it. `skillforge init --github-action` writes this workflow:
+
+```yaml
+on:
+  pull_request:
+    paths:
+      - '.agents/**'
+      - '.claude/**'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'mcp.json'
+      - 'skillforge.yaml'
+      - 'policies/**'
+```
+
+The composite action lives in [`.github/actions/verify-action`](.github/actions/verify-action).
+
+### Enterprise BYO-BAA inference endpoints
+
+`eval` sends model traffic only to the endpoint you configure, and the sandbox egress allowlist is derived from it.
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `SKILLFORGE_BAA_ENDPOINT` | all | `public-oss` (default), `vpc-gateway`, `vertex`, `bedrock`, `azure`, `foundry` |
+| `SKILLFORGE_BAA_BASE_URL` | `vpc-gateway` | HTTPS gateway base URL |
+| `SKILLFORGE_BAA_API_KEY` | `vpc-gateway` | Gateway bearer key (optional) |
+| `SKILLFORGE_BAA_PROJECT_ID` | `vertex` | GCP project id |
+| `SKILLFORGE_BAA_REGION` | `vertex`, `bedrock` | Cloud region |
+| `SKILLFORGE_BAA_CREDENTIALS_FILE` | `vertex` | ADC / service-account JSON path |
+| `SKILLFORGE_BAA_RESOURCE` | `azure`, `foundry` | Resource name |
+| `SKILLFORGE_OPENCODE_PROVIDER` | `opencode` on `public-oss` | Provider id |
+
+## Architecture
+
+The repository is an npm workspace of 8 packages. Every package exchanges data through the frozen `@skillforge/ir` contracts.
+
+| Package | Role |
+| --- | --- |
+| [`packages/ir`](packages/ir) | CapabilityIR ingestion and the 6 frozen Zod contracts (IR, PolicyPack, EvalTask, DeltaScorecard, HardeningPatch, AttestationBundle) |
+| [`packages/static-gate`](packages/static-gate) | Deterministic L1 gate, policy packs and the SKILLCLASH conflict graph |
+| [`packages/sandbox`](packages/sandbox) | Clean-room isolated-home and Docker providers, egress proxy, mock-CLI shims, canaries |
+| [`packages/adapters`](packages/adapters) | Pinned Claude Code and OpenCode harness adapters, plus BYO-BAA endpoint routing |
+| [`packages/eval-engine`](packages/eval-engine) | Counterfactual arms, exact Fisher statistics, warm-leader scheduler, SQLite trial cache |
+| [`packages/hardener`](packages/hardener) | OP-3 / OP-4 operators, overlay patches, M6 post-harden audit, SKILLCLASH compiler, activation index |
+| [`packages/attest`](packages/attest) | CycloneDX 1.6, SLSA v1, in-toto v1 and DSSE bundles, offline verification, SARIF |
+| [`packages/cli`](packages/cli) | The `skillforge` binary that wires the packages above together |
+
+## Development
+
+```sh
+npm run build       # tsc -b across the workspace
+npm run typecheck
+npm test            # vitest
+npm run ci:guards   # wording, cloud-SDK isolation and IR-boundary invariants
+```
+
+Further reading: [`docs/README.md`](docs/README.md) and [`docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md`](docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md).

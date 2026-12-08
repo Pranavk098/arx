@@ -6,6 +6,7 @@
  * zero global state, and `node dist/bin.js` wires the same runner to the real process.
  */
 import type { TurnExecutor } from '@skillforge/eval-engine';
+import type { FetchImpl, ResolveHost } from './fetch-vendor.js';
 
 /** Frozen CLI exit codes: 0 pass · 1 runtime/usage · 2 L1/I-9 · 3 escape · 4 regression · 5 hardening/attest · 10 insufficient evidence. */
 export type ExitCode = 0 | 1 | 2 | 3 | 4 | 5 | 10;
@@ -17,6 +18,10 @@ export interface CliIo {
   env?: NodeJS.ProcessEnv;
   /** Injectable turn executor for offline `eval` tests (library API); real harness wiring is built otherwise. */
   runTurn?: TurnExecutor;
+  /** Injectable `fetch` for `harden --fetch-urls` (defaults to `globalThis.fetch`). */
+  fetch?: FetchImpl;
+  /** Injectable DNS resolver for the `--fetch-urls` SSRF guard (defaults to `dns.lookup`). */
+  resolveHost?: ResolveHost;
 }
 
 export function defaultIo(): CliIo {

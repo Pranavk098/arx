@@ -3,9 +3,10 @@ import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { generateSarifReport } from '@skillforge/attest';
 import { runStaticGate } from '@skillforge/static-gate';
+import { loadConfig } from '../config.js';
 import { renderPrComment, renderScanTable } from '../format.js';
 import type { CliIo, ExitCode } from '../io.js';
-import { fail, ingestDirs, resolvePath } from './shared.js';
+import { ingestDirs, noSkillsMessage, resolvePath, resolvePolicy, resolveSkillDirs } from './shared.js';
 
 export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const { values, positionals } = parseArgs({
@@ -17,13 +18,25 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       markdown: { type: 'boolean' },
       sarif: { type: 'string' },
       out: { type: 'string' },
+      discover: { type: 'boolean' },
     },
     allowPositionals: true,
   });
-  if (positionals.length === 0) return fail(io, 'scan requires at least one <dir>');
+  const { config } = loadConfig(io.cwd);
+  const dirs = resolveSkillDirs(positionals, { cwd: io.cwd, discover: values.discover, discoveryRoots: config.discoveryRoots });
+  if (dirs.length === 0) {
+    // Nothing to gate is not a failure: a Capability-PR job with no skills passes cleanly.
+    io.stdout.write(`${noSkillsMessage('scan', config.discoveryRoots)}
+`);
+    return 0;
+  }
 
-  const { irs, roots } = await ingestDirs(positionals, io.cwd);
-  const result = runStaticGate(irs, { roots, policyPack: values.policy, allowHosts: values['allow-host'] });
+  const { irs, roots } = await ingestDirs(dirs, io.cwd);
+  const result = runStaticGate(irs, {
+    roots,
+    policyPack: resolvePolicy(io.cwd, values.policy ?? config.policyPack),
+    allowHosts: values['allow-host'] ?? config.allowHosts,
+  });
 
   if (values.sarif) {
     const sarif = generateSarifReport(result, irs);
