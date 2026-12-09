@@ -15,6 +15,9 @@
     { "path": "../hardener" },
     { "path": "../attest" },
     { "path": "../mcp-ingest" },
-    { "path": "../cedar-proxy" }
+    { "path": "../cedar-proxy" },
+    { "path": "../control-registry" },
+    { "path": "../oscal-export" },
+    { "path": "../verifier-kernel" }
   ]
 }

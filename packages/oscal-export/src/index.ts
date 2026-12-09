@@ -1,0 +1,31 @@
+export {
+  OSCAL_VERSION,
+  type OscalAssessmentResults,
+  type OscalAssessmentResultsDocument,
+  type OscalControlRef,
+  type OscalControlSelection,
+  type OscalFinding,
+  type OscalFindingTarget,
+  type OscalImportAp,
+  type OscalIncludeControl,
+  type OscalLink,
+  type OscalMetadata,
+  type OscalMethod,
+  type OscalObjectiveState,
+  type OscalObservation,
+  type OscalObservationType,
+  type OscalParty,
+  type OscalProp,
+  type OscalRelatedObservation,
+  type OscalRelevantEvidence,
+  type OscalResult,
+  type OscalReviewedControls,
+  type OscalSubjectReference,
+} from './types.js';
+export { exportOscalAssessmentResults, type ExportOscalInput } from './export.js';
+export {
+  FORBIDDEN_WARRANTY_RE,
+  validateOscalAssessmentResults,
+  type OscalValidationResult,
+  type OscalValidationStats,
+} from './validate.js';

@@ -35,12 +35,15 @@
     "@arx-sec/adapters": "0.4.0",
     "@arx-sec/attest": "0.4.0",
     "@arx-sec/cedar-proxy": "0.4.0",
+    "@arx-sec/control-registry": "0.4.0",
     "@arx-sec/eval-engine": "0.4.0",
     "@arx-sec/hardener": "0.4.0",
     "@arx-sec/ir": "0.4.0",
     "@arx-sec/mcp-ingest": "0.4.0",
+    "@arx-sec/oscal-export": "0.4.0",
     "@arx-sec/sandbox": "0.4.0",
-    "@arx-sec/static-gate": "0.4.0"
+    "@arx-sec/static-gate": "0.4.0",
+    "@arx-sec/verifier-kernel": "0.4.0"
   },
   "keywords": [
     "arx",

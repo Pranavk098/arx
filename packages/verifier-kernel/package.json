@@ -1,0 +1,44 @@
+{
+  "name": "@arx-sec/verifier-kernel",
+  "version": "0.4.0",
+  "description": "100% LLM-free deterministic Verifier Kernel: byte-span FindingProof grounding, ChangeScope confinement, cross-family critic separation and the 4-gate Before=FAIL -> Patch -> After=PASS proof-carrying verification pipeline.",
+  "private": false,
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/verifier-kernel"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/verifier-kernel#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@arx-sec/attest": "0.4.0",
+    "@arx-sec/hardener": "0.4.0",
+    "@arx-sec/ir": "0.4.0",
+    "@arx-sec/static-gate": "0.4.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

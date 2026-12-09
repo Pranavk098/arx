@@ -1,0 +1,43 @@
+{
+  "name": "@arx-sec/oscal-export",
+  "version": "0.4.0",
+  "description": "NIST OSCAL v1.1.2 assessment-results JSON exporter and structural validator for ARX static gate, behavioral scorecard, MCP and offline attestation evidence.",
+  "private": false,
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/oscal-export"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/oscal-export#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@arx-sec/ir": "0.4.0",
+    "@arx-sec/static-gate": "0.4.0",
+    "@arx-sec/attest": "0.4.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -37,6 +37,10 @@ Commands:
                  Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper or invalid).
   mcp          <scan|pin|check-drift> <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--out <file>] [--json]
                  Scan MCP servers (Line-Jumping, shadowing, sampling hijack) and verify TOFU tools/list locks.
+  controls     <list|promote|verify> [--catalog <file>] [--reviewer-id <id> --reviewer-role <role>] [--pubkey <pem>] [--json]
+                 Inspect, promote/Ed25519-sign, and offline-verify regulatory control catalogs.
+  oscal        <export|validate> [dir...] [--catalog <signed.json> --pubkey <pem>] [--out <oscal.json>]
+                 Export and validate NIST OSCAL v1.1.2 assessment-results JSON.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

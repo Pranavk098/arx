@@ -9,11 +9,13 @@ import { activateCommand } from './activate.js';
 import { applyPatchCommand } from './apply-patch.js';
 import { attestCommand } from './attest.js';
 import { compileCommand } from './compile.js';
+import { controlsCommand } from './controls.js';
 import { diffCommand } from './diff.js';
 import { hardenCommand } from './harden.js';
 import { ingestCommand } from './ingest.js';
 import { initCommand } from './init.js';
 import { mcpCommand } from './mcp.js';
+import { oscalCommand } from './oscal.js';
 import { scanCommand } from './scan.js';
 import { verifyCommand } from './verify.js';
 
@@ -34,4 +36,6 @@ export const COMMANDS: Record<string, Command> = {
   attest: { run: attestCommand },
   verify: { run: verifyCommand },
   mcp: { run: mcpCommand },
+  controls: { run: controlsCommand },
+  oscal: { run: oscalCommand },
 };

@@ -1,0 +1,42 @@
+{
+  "name": "@arx-sec/control-registry",
+  "version": "0.4.0",
+  "description": "Signed, versioned control catalog and verified citation lookup for ARX evidence.",
+  "private": false,
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/control-registry"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/control-registry#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc -b && node -e \"const fs=require('node:fs');fs.cpSync('catalogs','dist/catalogs',{recursive:true})\"",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "catalog:sign": "tsx src/build-default-catalog.ts"
+  },
+  "dependencies": {
+    "@arx-sec/ir": "0.4.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

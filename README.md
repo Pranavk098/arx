@@ -65,6 +65,12 @@ npx arx verify .arx/attest --pubkey .arx/attest/public.pem
 npx arx mcp scan mcp.json --tools tools-snapshot.json
 npx arx mcp pin mcp.json --tools tools-snapshot.json --out arx.mcp.lock.json
 npx arx mcp check-drift mcp.json --tools tools-snapshot.json --lock arx.mcp.lock.json
+
+# 8. Inspect/sign a regulatory control catalog and export NIST OSCAL 1.1.2 assessment results
+npx arx controls list --rule L1-HITL-BYPASS
+npx arx controls promote --reviewer-id grc@org.example --reviewer-role compliance-lead --generate-key --out .arx/controls
+npx arx oscal export path/to/skill --catalog .arx/controls/arx-controls.signed.json --pubkey .arx/controls/catalog.pub.pem --out .arx/assessment-results.oscal.json
+npx arx oscal validate .arx/assessment-results.oscal.json
 ```
 
 Run `npx arx --help` for every flag.
@@ -148,7 +154,7 @@ The composite action lives in [`.github/actions/verify-action`](.github/actions/
 
 ## Architecture
 
-The repository is an npm workspace of 10 packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
+The repository is an npm workspace of 13 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
 
 | Package | Role |
 | --- | --- |
@@ -161,12 +167,15 @@ The repository is an npm workspace of 10 packages with minimal runtime dependenc
 | [`packages/attest`](packages/attest) | CycloneDX `1.6` AIBOM, SLSA `v1`, in-toto `v1`, PAE DSSE `v1` bundles, offline Ed25519/ECDSA verification, SARIF `2.1.0` |
 | [`packages/mcp-ingest`](packages/mcp-ingest) | MCP server ingestion into `CapabilityIR` (`kind: "mcp-server"`), Line-Jumping / ANSI sanitizer, TOFU `tools/list` rug-pull lock, sampling-hijack & cross-server shadowing detectors |
 | [`packages/cedar-proxy`](packages/cedar-proxy) | Sub-millisecond runtime MCP/tool policy proxy (Cedar forbid-overrides-permit semantics), single-use signed HITL tokens, BAA/SSRF guard, hash-chained audit log, JSON-RPC 2.0 stdio gate |
-| [`packages/cli`](packages/cli) | Unified `arx` CLI wiring all skills, MCP, attestation, and CI workflows together |
+| [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
+| [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
+| [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
+| [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, attestation, and CI workflows together |
 
 ## Development
 
 ```sh
-npm run build             # tsc -b across all 10 workspace packages
+npm run build             # tsc -b across all 13 workspace packages
 npm run typecheck         # strict typecheck incl. tests
 npm test                  # vitest suite
 npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants
