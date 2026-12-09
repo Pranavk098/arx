@@ -51,6 +51,8 @@ export interface ProposerContext {
   /** Operator-defined ChangeScope ceiling; the Kernel enforces its intersection with the proposal's. */
   changeScope: DeclaredScope;
   tier0: Tier0Summary;
+  /** Deterministic Kernel rejection reasons from a prior attempt (self-correction feedback only). */
+  repairFeedback?: string[];
 }
 
 /** What a Proposer may emit. There is deliberately no verdict field; unknown keys are discarded. */
@@ -94,6 +96,13 @@ export interface TieredDispatcher {
   critic?: CriticDriver;
 }
 
+/** Args the harness hands an isolated scratchpad test/check runner (actual before/after sets). */
+export interface IsolatedRepoCheckOptions {
+  repoRoot: string;
+  beforeFiles: Readonly<Record<string, string>>;
+  afterFiles: Readonly<Record<string, string>>;
+}
+
 // ------------------------------------------------------------------------------------------ harness
 
 export interface Tier0Options {
@@ -118,6 +127,12 @@ export interface RemediationHarnessInput extends TieredDispatcher {
   scorecard?: DeltaScorecard | ((afterIr: CapabilityIR) => DeltaScorecard);
   regressionCheck?: () => Promise<RegressionCheckResult>;
   counterfactualCheck?: () => Promise<CounterfactualCheckResult>;
+  /** Isolated scratchpad test/check runner: receives the actual before/after file sets (Gate 2). */
+  isolatedRepoCheck?: (opts: IsolatedRepoCheckOptions) => Promise<RegressionCheckResult>;
+  /** Gate 3 counterfactual re-scan of the proposed after-files. */
+  afterFindingsCheck?: (afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>;
+  /** Deterministic Kernel rejection reasons fed back to a live proposer on a retry attempt. */
+  repairFeedback?: string[];
   attestationOutDir?: string;
   policyPack?: string;
   now?: Date;
@@ -319,8 +334,16 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
       llmParticipants: over.llmParticipants,
       declaredNewCommands: over.declaredNewCommands,
       ...(input.policyPack ? { policyPack: input.policyPack } : {}),
-      ...(input.regressionCheck ? { regressionCheck: input.regressionCheck } : {}),
-      ...(input.counterfactualCheck ? { counterfactualCheck: input.counterfactualCheck } : {}),
+      ...(input.regressionCheck
+        ? { regressionCheck: input.regressionCheck }
+        : input.isolatedRepoCheck
+          ? { regressionCheck: () => input.isolatedRepoCheck!({ repoRoot: skillDir, beforeFiles: over.beforeFiles, afterFiles: over.afterFiles }) }
+          : {}),
+      ...(input.counterfactualCheck
+        ? { counterfactualCheck: input.counterfactualCheck }
+        : input.afterFindingsCheck
+          ? { counterfactualCheck: () => input.afterFindingsCheck!(over.afterFiles) }
+          : {}),
       ...(over.sign && input.signer ? { signer: input.signer } : {}),
       ...(input.scorecard ? { scorecard: input.scorecard } : {}),
       ...(over.sign && input.attestationOutDir ? { attestationOutDir: input.attestationOutDir } : {}),
@@ -394,7 +417,7 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
 
   const tools = new ConfinedToolSurface({ repoRoot: skillDir, controlLookup: input.controlLookup });
   result.llmCalls++;
-  const rawProposal: unknown = await input.proposer.propose({ findings: grounded, tools, changeScope: ceiling, tier0: { ...result.tier0 } });
+  const rawProposal: unknown = await input.proposer.propose({ findings: grounded, tools, changeScope: ceiling, tier0: { ...result.tier0 }, ...(input.repairFeedback && input.repairFeedback.length > 0 ? { repairFeedback: input.repairFeedback } : {}) });
   const parsed = CandidateProposalSchema.safeParse(rawProposal);
   if (rawProposal && typeof rawProposal === 'object') {
     const known = new Set(Object.keys(CandidateProposalSchema.shape));

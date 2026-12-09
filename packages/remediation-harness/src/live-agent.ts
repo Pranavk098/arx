@@ -1,0 +1,384 @@
+/**
+ * Live LLM tool-calling drivers over pure Node 24 `fetch` (injectable `fetchImpl` for 100% offline
+ * Vitest). Two wire protocols:
+ *   - 'openai-compatible': POST ${baseUrl}/chat/completions (OpenAI, OpenCode-Go, Azure, vLLM, ...)
+ *   - 'anthropic':         POST ${baseUrl}/messages            (Anthropic / Bedrock / Vertex gateways)
+ *
+ * The proposer is confined to the same 4 read/propose-only tools as every other driver: the model
+ * may only call read_file_span / list_files / query_control_registry / propose_patch_op, every call
+ * is dispatched through the ConfinedToolSurface, and the final proposal is rebuilt strictly from the
+ * scratchpad — the model can never inject afterFiles, declaredScope or a verdict. The critic only
+ * reads a diff and returns { approve, objections }.
+ */
+import { ALLOWED_PROPOSER_TOOLS, assertNoExecutionPrimitives, type ConfinedToolSurface, type ToolResult } from './tools.js';
+import {
+  CandidateProposalSchema,
+  CriticReviewSchema,
+  type CandidateProposal,
+  type CriticContext,
+  type CriticDriver,
+  type CriticReview,
+  type ProposerContext,
+  type ProposerDriver,
+} from './proposer.js';
+import { normalizeLf, type DeclaredScope, type FindingProof } from '@arx-sec/verifier-kernel';
+
+export type LiveProtocol = 'openai-compatible' | 'anthropic';
+
+export interface FetchLikeInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}
+export interface FetchLikeResponse {
+  ok: boolean;
+  status: number;
+  headers: { get(name: string): string | null };
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+export type FetchLike = (url: string, init?: FetchLikeInit) => Promise<FetchLikeResponse>;
+
+/** Node 24 global fetch, narrowed to the injectable contract. */
+const defaultFetch: FetchLike = (url, init) =>
+  globalThis.fetch(url, { method: init?.method, headers: init?.headers, body: init?.body, signal: init?.signal });
+
+export interface LiveDriverConfig {
+  protocol: LiveProtocol;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+  vendor: string;
+  maxToolTurns?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  fetchImpl?: FetchLike;
+}
+
+// ------------------------------------------------------------------------------------ tool schemas
+
+interface ToolJson {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+const DECLARED_SCOPE_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    allowedFiles: { type: 'array', items: { type: 'string' } },
+    maxLinesChanged: { type: 'integer', minimum: 0 },
+    allowNewDependencies: { type: 'boolean' },
+    allowNewUrls: { type: 'boolean' },
+    forbiddenPathPrefixes: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['allowedFiles', 'maxLinesChanged', 'allowNewDependencies', 'allowNewUrls'],
+};
+
+const PROPOSER_TOOLS: ToolJson[] = [
+  {
+    name: 'read_file_span',
+    description: 'Read an exact line span of a repo-relative text file (read-only).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        path: { type: 'string', description: 'repo-relative POSIX path' },
+        startLine: { type: 'integer', minimum: 1 },
+        endLine: { type: 'integer', minimum: 1 },
+      },
+      required: ['path', 'startLine', 'endLine'],
+    },
+  },
+  {
+    name: 'list_files',
+    description: 'List repo-relative text files (read-only).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { subDir: { type: 'string', description: 'optional sub-directory to list' } },
+    },
+  },
+  {
+    name: 'query_control_registry',
+    description: 'Look up a verified compliance-control citation by id (read-only).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { controlId: { type: 'string' } },
+      required: ['controlId'],
+    },
+  },
+  {
+    name: 'propose_patch_op',
+    description: 'Stage a full-file replacement in the in-memory scratchpad (never writes the repo).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        filePath: { type: 'string', description: 'repo-relative POSIX path to replace' },
+        replacementText: { type: 'string', description: 'the complete new file text' },
+        declaredScope: DECLARED_SCOPE_JSON_SCHEMA,
+        rationale: { type: 'string', description: 'why this change fixes the finding' },
+      },
+      required: ['filePath', 'replacementText', 'declaredScope', 'rationale'],
+    },
+  },
+];
+
+function toOpenAiTools(): unknown[] {
+  return PROPOSER_TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+}
+function toAnthropicTools(): unknown[] {
+  return PROPOSER_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+}
+
+// --------------------------------------------------------------------------------------- dispatch
+
+type Dispatch = (name: string, args: unknown) => ToolResult<unknown>;
+
+function dispatchProposerTool(tools: ConfinedToolSurface, name: string, args: unknown): ToolResult<unknown> {
+  switch (name) {
+    case 'read_file_span':
+      return tools.read_file_span(args as { path: string; startLine: number; endLine: number });
+    case 'list_files':
+      return tools.list_files((args as { subDir?: string } | undefined) ?? {});
+    case 'query_control_registry':
+      return tools.query_control_registry(args as { controlId: string });
+    case 'propose_patch_op':
+      return tools.propose_patch_op(args as { filePath: string; replacementText: string; declaredScope: DeclaredScope; rationale: string });
+    default:
+      return { ok: false, error: `unknown tool "${name}" — not on the read/propose-only allowlist` };
+  }
+}
+
+function safeJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw ?? {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function describeFinding(f: FindingProof): string {
+  return `${f.findingId} — ${f.ruleId} (${f.productionRisk}) at ${f.artifact.path}:${f.artifact.startLine}-${f.artifact.endLine} :: ${JSON.stringify(f.artifact.verbatimExcerpt)}`;
+}
+
+function proposerSystemPrompt(ctx: ProposerContext): string {
+  const lines: string[] = [];
+  lines.push('You are a remediation agent. You propose patches to a repository using ONLY the tools provided.');
+  lines.push('You have NO shell, NO network, NO direct file writes and NO verdict. The only way to change a file is `propose_patch_op`, which stages a full-file replacement in an in-memory scratchpad. A deterministic Verifier Kernel judges the patch; you cannot set the verdict.');
+  lines.push('');
+  lines.push('## Grounded findings (all must be remediated)');
+  for (const f of ctx.findings) lines.push(`- ${describeFinding(f)}`);
+  lines.push('');
+  lines.push('## Change-scope ceiling (stay within it)');
+  lines.push(JSON.stringify(ctx.changeScope));
+  if (ctx.repairFeedback && ctx.repairFeedback.length > 0) {
+    lines.push('');
+    lines.push('## Kernel rejection feedback');
+    lines.push('Your previous candidate was REJECTED by the deterministic Verifier Kernel. Fix ONLY these issues and re-propose:');
+    for (const r of ctx.repairFeedback) lines.push(`- ${r}`);
+  }
+  return lines.join('\n');
+}
+
+// --------------------------------------------------------------------------------------- post
+
+async function postJson(fetchImpl: FetchLike, url: string, headers: Record<string, string>, body: unknown, timeoutMs: number): Promise<any> {
+  const res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) {
+    let detail = '';
+    try {
+      const txt = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (txt) detail = `: ${txt}`;
+    } catch {
+      // ignore body read failures
+    }
+    throw new Error(`LLM endpoint ${url} returned HTTP ${res.status}${detail}`);
+  }
+  return res.json();
+}
+
+interface LoopOpts {
+  fetchImpl: FetchLike;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+  temperature: number;
+  timeoutMs: number;
+  maxToolTurns: number;
+  system: string;
+  user: string;
+  dispatch: Dispatch;
+}
+
+async function runOpenAiToolLoop(p: LoopOpts): Promise<void> {
+  const url = `${p.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const messages: any[] = [
+    { role: 'system', content: p.system },
+    { role: 'user', content: p.user },
+  ];
+  for (let turn = 0; turn < p.maxToolTurns; turn++) {
+    const body = await postJson(p.fetchImpl, url, { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` }, { model: p.modelId, temperature: p.temperature, messages, tools: toOpenAiTools(), tool_choice: 'auto' }, p.timeoutMs);
+    const message = body?.choices?.[0]?.message;
+    if (!message) break;
+    const toolCalls: any[] = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    if (toolCalls.length === 0) break;
+    messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: toolCalls });
+    for (const tc of toolCalls) {
+      const result = p.dispatch(String(tc?.function?.name ?? ''), safeJson(tc?.function?.arguments));
+      messages.push({ role: 'tool', tool_call_id: String(tc?.id ?? ''), content: JSON.stringify(result) });
+    }
+  }
+}
+
+async function runAnthropicToolLoop(p: LoopOpts): Promise<void> {
+  const url = `${p.baseUrl.replace(/\/+$/, '')}/messages`;
+  const messages: any[] = [{ role: 'user', content: p.user }];
+  for (let turn = 0; turn < p.maxToolTurns; turn++) {
+    const body = await postJson(p.fetchImpl, url, { 'Content-Type': 'application/json', 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01' }, { model: p.modelId, max_tokens: 4096, temperature: p.temperature, system: p.system, messages, tools: toAnthropicTools() }, p.timeoutMs);
+    const content: any[] = Array.isArray(body?.content) ? body.content : [];
+    const toolUses = content.filter((c) => c?.type === 'tool_use');
+    if (body?.stop_reason !== 'tool_use' || toolUses.length === 0) break;
+    messages.push({ role: 'assistant', content });
+    const results: any[] = [];
+    for (const tu of toolUses) {
+      const result = p.dispatch(String(tu?.name ?? ''), tu?.input ?? {});
+      results.push({ type: 'tool_result', tool_use_id: String(tu?.id ?? ''), content: JSON.stringify(result) });
+    }
+    messages.push({ role: 'user', content: results });
+  }
+}
+
+function extractProposal(ctx: ProposerContext): CandidateProposal {
+  const afterFiles = ctx.tools.scratchpadFiles();
+  const ops = ctx.tools.scratchpadOps();
+  const last = ops[ops.length - 1];
+  const declaredScope: DeclaredScope = last?.declaredScope ?? { allowedFiles: [], maxLinesChanged: 0, allowNewDependencies: false, allowNewUrls: false };
+  return CandidateProposalSchema.parse({
+    afterFiles,
+    declaredScope,
+    declaredNewCommands: [],
+    rationale: last?.rationale ?? '',
+  });
+}
+
+// --------------------------------------------------------------------------------------- drivers
+
+export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriver {
+  assertNoExecutionPrimitives([...ALLOWED_PROPOSER_TOOLS]);
+  const maxToolTurns = config.maxToolTurns ?? 8;
+  const temperature = config.temperature ?? 0;
+  const timeoutMs = config.timeoutMs ?? 60_000;
+  const fetchImpl = config.fetchImpl ?? defaultFetch;
+
+  return {
+    identity: { role: 'proposer', modelId: config.modelId, vendor: config.vendor },
+    async propose(ctx: ProposerContext): Promise<CandidateProposal> {
+      const system = proposerSystemPrompt(ctx);
+      const user = 'Propose the smallest patch that remediates every grounded finding while staying inside the change-scope ceiling. Inspect files with read_file_span / list_files, then call propose_patch_op once per changed file with the complete replacement text. Stop calling tools when the proposal is complete.';
+      const loop: LoopOpts = { fetchImpl, baseUrl: config.baseUrl, apiKey: config.apiKey, modelId: config.modelId, temperature, timeoutMs, maxToolTurns, system, user, dispatch: (n, a) => dispatchProposerTool(ctx.tools, n, a) };
+      if (config.protocol === 'anthropic') await runAnthropicToolLoop(loop);
+      else await runOpenAiToolLoop(loop);
+      return extractProposal(ctx);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------- critic
+
+function minimalDiff(before: string, after: string): string {
+  const b = normalizeLf(before).split('\n');
+  const a = normalizeLf(after).split('\n');
+  let lo = 0;
+  while (lo < b.length && lo < a.length && b[lo] === a[lo]) lo++;
+  let hiB = b.length;
+  let hiA = a.length;
+  while (hiB > lo && hiA > lo && b[hiB - 1] === a[hiA - 1]) {
+    hiB--;
+    hiA--;
+  }
+  const out: string[] = [];
+  if (lo > 0) out.push(`  ... ${lo} unchanged line(s) ...`);
+  for (let i = lo; i < hiB; i++) out.push(`- ${b[i]}`);
+  for (let i = lo; i < hiA; i++) out.push(`+ ${a[i]}`);
+  return out.join('\n');
+}
+
+function criticPrompt(ctx: CriticContext): string {
+  const lines: string[] = [];
+  lines.push('## Grounded findings');
+  for (const f of ctx.findings) lines.push(`- ${describeFinding(f)}`);
+  lines.push('');
+  lines.push(`## Proposer: ${ctx.proposerIdentity.modelId} (${ctx.proposerIdentity.vendor})`);
+  lines.push('');
+  lines.push(`## Changed files: ${ctx.changedFiles.join(', ') || '(none)'}`);
+  for (const rel of ctx.changedFiles) {
+    lines.push('');
+    lines.push(`### ${rel} (before → after)`);
+    lines.push('```diff');
+    lines.push(minimalDiff(ctx.beforeFiles[rel] ?? '', ctx.afterFiles[rel] ?? ''));
+    lines.push('```');
+  }
+  lines.push('');
+  lines.push('Answer ONLY with a JSON object: {"approve": boolean, "objections": string[]}. Raise objections for logic/business-intent regressions; approve only when the patch faithfully fixes the findings without introducing new problems.');
+  return lines.join('\n');
+}
+
+function parseCriticReview(text: string): CriticReview {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) return { approve: false, objections: ['malformed critic response'] };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return { approve: false, objections: ['malformed critic response'] };
+  }
+  const review = CriticReviewSchema.safeParse(parsed);
+  return review.success ? review.data : { approve: false, objections: ['malformed critic response'] };
+}
+
+interface SingleOpts {
+  fetchImpl: FetchLike;
+  baseUrl: string;
+  apiKey: string;
+  modelId: string;
+  temperature: number;
+  timeoutMs: number;
+  system: string;
+  user: string;
+}
+
+async function openAiSingle(p: SingleOpts): Promise<string> {
+  const url = `${p.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const body = await postJson(p.fetchImpl, url, { 'Content-Type': 'application/json', Authorization: `Bearer ${p.apiKey}` }, { model: p.modelId, temperature: p.temperature, messages: [{ role: 'system', content: p.system }, { role: 'user', content: p.user }] }, p.timeoutMs);
+  return String(body?.choices?.[0]?.message?.content ?? '');
+}
+
+async function anthropicSingle(p: SingleOpts): Promise<string> {
+  const url = `${p.baseUrl.replace(/\/+$/, '')}/messages`;
+  const body = await postJson(p.fetchImpl, url, { 'Content-Type': 'application/json', 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01' }, { model: p.modelId, max_tokens: 4096, temperature: p.temperature, system: p.system, messages: [{ role: 'user', content: p.user }] }, p.timeoutMs);
+  const content = body?.content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((c) => c?.type === 'text').map((c) => String(c.text ?? '')).join('\n');
+}
+
+export function createLiveCriticDriver(config: LiveDriverConfig): CriticDriver {
+  const temperature = config.temperature ?? 0;
+  const timeoutMs = config.timeoutMs ?? 60_000;
+  const fetchImpl = config.fetchImpl ?? defaultFetch;
+  const system = 'You are a code-review critic. Read the diff and grounded findings, then answer with ONLY a JSON object: {"approve": boolean, "objections": string[]}.';
+  return {
+    identity: { role: 'critic', modelId: config.modelId, vendor: config.vendor },
+    async critique(ctx: CriticContext): Promise<CriticReview> {
+      const single: SingleOpts = { fetchImpl, baseUrl: config.baseUrl, apiKey: config.apiKey, modelId: config.modelId, temperature, timeoutMs, system, user: criticPrompt(ctx) };
+      const text = config.protocol === 'anthropic' ? await anthropicSingle(single) : await openAiSingle(single);
+      return parseCriticReview(text);
+    },
+  };
+}

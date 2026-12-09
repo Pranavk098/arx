@@ -41,6 +41,7 @@ jobs:
       - run: npm test
       - run: npm run ci:guards
       - run: npm run watchman:verify
+      - run: npm run deploy:verify
 
       - name: Pack @arx-sec/cli
         id: pack
@@ -52,7 +53,7 @@ jobs:
       - name: Publish public @arx-sec/* packages to npm
         if: env.NPM_TOKEN != ''
         run: |
-          for dir in packages/ir packages/static-gate packages/sandbox packages/attest packages/control-registry packages/cedar-proxy packages/adapters packages/hardener packages/mcp-ingest packages/oscal-export packages/eval-engine packages/verifier-kernel packages/enterprise-sinks packages/remediation-harness packages/cli; do
+          for dir in packages/ir packages/static-gate packages/sandbox packages/attest packages/control-registry packages/cedar-proxy packages/adapters packages/hardener packages/mcp-ingest packages/oscal-export packages/eval-engine packages/verifier-kernel packages/workflow-scanner packages/enterprise-sinks packages/remediation-harness packages/cli; do
             echo "=== Publishing $dir ==="
             npm publish "./$dir" --access public --provenance
           done

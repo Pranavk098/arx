@@ -1,6 +1,6 @@
 # ARX deployment: private VPC and air-gapped operation
 
-This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 0.6.0.
+This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 0.7.0.
 It covers two different operating modes. Read the next section before choosing a values file.
 
 ## 1. Two modes, one chart
@@ -19,7 +19,7 @@ deployment is not air-gapped, even when the VPC has no internet gateway. The rea
 (`docs/enterprise/02-ARX-ENTERPRISE-READINESS-GAP-AND-BUILD-PLAN.md`) treats the two as separate
 deliverables for this reason.
 
-The control plane itself opens no outbound connection in 0.6.0. Its NetworkPolicy allows cluster
+The control plane itself opens no outbound connection in 0.7.0. Its NetworkPolicy allows cluster
 DNS and the ranges in `networkPolicy.allowedCidrs`, which in air-gapped mode are private ranges only.
 Only sandbox pods may use the proxy.
 
@@ -52,7 +52,7 @@ Checked, on the commit that added this directory:
   Kubernetes 1.29.0 schemas.
 - `terraform validate` and `terraform fmt -check` pass for all three modules, with `hashicorp/aws`
   5.100.0, `hashicorp/google` 6.50.0 and `hashicorp/azurerm` 4.81.0.
-- The control plane at 0.6.0, started from source with the variables the chart sets and a fresh data
+- The control plane at 0.7.0, started from source with the variables the chart sets and a fresh data
   directory, writes its database there and answers `GET /healthz` with `200`. It was not run from a
   container image.
 - `node deploy/validate-deploy.mjs` and `npm run ci:guards` exit 0.
@@ -73,26 +73,26 @@ You need `git`, Node.js 24, npm, Docker with the Compose plugin and `skopeo`.
 
 ```sh
 git clone https://github.com/Pranavk098/arx.git && cd arx
-git checkout v0.6.0
+git checkout v0.7.0
 
 # 1. Images as OCI archives.
 #    The repository has no Dockerfile for the control plane and the release workflow publishes
-#    npm packages only. Build arx/control-plane:0.6.0 from apps/control-plane first; see section 11.
-skopeo copy docker-daemon:arx/control-plane:0.6.0 oci-archive:arx-control-plane-0.6.0.oci
+#    npm packages only. Build arx/control-plane:0.7.0 from apps/control-plane first; see section 11.
+skopeo copy docker-daemon:arx/control-plane:0.7.0 oci-archive:arx-control-plane-0.7.0.oci
 npm run typecheck            # the sandbox Dockerfile copies dist/egress-proxy.js
 docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml build
 skopeo copy docker-daemon:arx/clean-room:v1 oci-archive:arx-clean-room-v1.oci
 
 # 2. npm tarballs: the fifteen @arx-sec packages and their two runtime dependencies.
 mkdir bundle && cd bundle
-npm pack @arx-sec/adapters@0.6.0 @arx-sec/attest@0.6.0 @arx-sec/cedar-proxy@0.6.0 \
-  @arx-sec/cli@0.6.0 @arx-sec/control-registry@0.6.0 @arx-sec/enterprise-sinks@0.6.0 \
-  @arx-sec/eval-engine@0.6.0 @arx-sec/hardener@0.6.0 @arx-sec/ir@0.6.0 @arx-sec/mcp-ingest@0.6.0 \
-  @arx-sec/oscal-export@0.6.0 @arx-sec/remediation-harness@0.6.0 @arx-sec/sandbox@0.6.0 \
-  @arx-sec/static-gate@0.6.0 @arx-sec/verifier-kernel@0.6.0 zod@4.6.7 yaml@2.9.1
+npm pack @arx-sec/adapters@0.7.0 @arx-sec/attest@0.7.0 @arx-sec/cedar-proxy@0.7.0 \
+  @arx-sec/cli@0.7.0 @arx-sec/control-registry@0.7.0 @arx-sec/enterprise-sinks@0.7.0 \
+  @arx-sec/eval-engine@0.7.0 @arx-sec/hardener@0.7.0 @arx-sec/ir@0.7.0 @arx-sec/mcp-ingest@0.7.0 \
+  @arx-sec/oscal-export@0.7.0 @arx-sec/remediation-harness@0.7.0 @arx-sec/sandbox@0.7.0 \
+  @arx-sec/static-gate@0.7.0 @arx-sec/verifier-kernel@0.7.0 zod@4.6.7 yaml@2.9.1
 
 # 3. Record the image digests in mirror-manifest.json (the "digest" fields are null until you do).
-skopeo inspect --raw oci-archive:../arx-control-plane-0.6.0.oci | sha256sum
+skopeo inspect --raw oci-archive:../arx-control-plane-0.7.0.oci | sha256sum
 skopeo inspect --raw oci-archive:arx-clean-room-v1.oci | sha256sum
 
 # 4. Checksums for everything that crosses the air gap.
@@ -129,7 +129,7 @@ terraform apply
 ```
 
 The modules create the evidence bucket, its key and write-only access for the control plane. The
-control plane at 0.6.0 does not write to that bucket yet: no code in the release reads the `worm.*`
+control plane at 0.7.0 does not write to that bucket yet: no code in the release reads the `worm.*`
 values. The chart checks them (`worm.mode` must be `COMPLIANCE`, because a `GOVERNANCE` retention can
 be removed by a privileged user) and passes them to nothing. Writing evidence to the bucket from
 the control plane is work that has not been done; `@arx-sec/enterprise-sinks` has the S3 Object Lock
@@ -168,7 +168,7 @@ cd bundle && sha256sum -c SHA256SUMS && for t in *.tgz; do tar -tzf "$t" > /dev/
 node deploy/validate-deploy.mjs
 
 # 1. Import the images.
-skopeo copy oci-archive:arx-control-plane-0.6.0.oci docker://registry.internal.example.com/arx/control-plane:0.6.0
+skopeo copy oci-archive:arx-control-plane-0.7.0.oci docker://registry.internal.example.com/arx/control-plane:0.7.0
 skopeo copy oci-archive:arx-clean-room-v1.oci        docker://registry.internal.example.com/arx/clean-room:v1
 
 # 2. Namespace, the pull secret and the session secret. The chart creates neither Secret.
@@ -192,7 +192,7 @@ For the private VPC mode leave out `-f deploy/helm/arx/values-airgap.yaml` and s
 and `egressProxy.allowHosts` to your inference provider.
 
 The CLI on a host inside the VPC: publish the seventeen tarballs to your internal npm registry, then
-`npm install -g @arx-sec/cli@0.6.0 --registry <internal registry URL>`. The fifteen `@arx-sec`
+`npm install -g @arx-sec/cli@0.7.0 --registry <internal registry URL>`. The fifteen `@arx-sec`
 tarballs alone are not enough for `npm install`: the packages import `zod` and `yaml`.
 
 ### Secrets
@@ -211,7 +211,7 @@ Do not put secret values in a values file. To generate the session secret:
 ### What the chart passes to the control plane
 
 The chart sets these environment variables. They are the ones `apps/control-plane/src/main.ts`
-reads at 0.6.0:
+reads at 0.7.0:
 
 | Variable | Set from | Purpose |
 |---|---|---|
@@ -300,7 +300,7 @@ Delete the claim yourself when the data is no longer needed.
 
    ```sh
    helm upgrade arx deploy/helm/arx --namespace arx -f deploy/helm/arx/values-airgap.yaml \
-     --set image.tag=0.6.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
+     --set image.tag=0.7.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
    ```
 
 3. To return to an earlier revision:
@@ -365,7 +365,7 @@ tunnel for that host and refuses any other.
 **CLI offline**
 
 ```sh
-arx --version                                                  # arx 0.6.0
+arx --version                                                  # arx 0.7.0
 arx scan <skill directory> --json                              # exit 0 PASS, exit 2 FAIL_L1
 arx attest <skill directory> --scorecard <scorecard.json> --generate-key --out bundle --json
 arx verify bundle --pubkey <publicKeyPath from the previous output>   # exit 0
@@ -396,7 +396,7 @@ air-gap acceptance; this document is only the procedure.
   when the pod is replaced. Ship it to your log system if you need it longer.
 - **No pipeline builds the control-plane image.** The repository has no Dockerfile for
   `apps/control-plane` and the release workflow publishes npm packages only. `mirror-manifest.json`
-  records the name the chart expects, `arx/control-plane:0.6.0`, as a requirement for whoever builds it.
+  records the name the chart expects, `arx/control-plane:0.7.0`, as a requirement for whoever builds it.
 - **The control plane does not write to the evidence bucket.** See section 5.
 - **`terraform validate` is not an acceptance test.** See section 3.
 - On Azure the retention applies to blobs in the `evidence` container, and the control plane's role

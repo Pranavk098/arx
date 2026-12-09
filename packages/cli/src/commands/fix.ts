@@ -1,19 +1,39 @@
 /**
- * `arx fix <dir>` — Proof-Carrying Remediation Harness (Tier-0 deterministic-first →
- * 4-Gate Verifier Kernel → offline DSSE attestation + NIST OSCAL 1.1.2 + HITL PR payload).
+ * `arx fix <dir>` — Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills,
+ * or confined `--live` LLM tool-calling repair loop for code/MCP/workflow repos -> 4-Gate Verifier
+ * Kernel + isolated repo test check -> offline DSSE attestation + NIST OSCAL 1.1.2 + HITL PR
+ * payload + optional anti-TOCTOU `--apply`).
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateSigningKeyPair } from '@arx-sec/attest';
 import { ControlRegistry, loadDraftReferenceCatalog, type ControlRecord } from '@arx-sec/control-registry';
-import { DeltaScorecardSchema, ingestSkillDir } from '@arx-sec/ir';
+import { DeltaScorecardSchema, ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import {
+  applyVerifiedPatch,
   buildPrPayload,
+  createLiveCriticDriver,
+  createLiveProposerDriver,
+  runBoundedRepairLoop,
   runRemediationHarness,
+  type ApplyVerifiedPatchResult,
+  type BoundedRepairLoopResult,
+  type CriticDriver,
+  type LiveProtocol,
+  type ProposerDriver,
+  type RemediationHarnessResult,
   type RuleControlLookup,
 } from '@arx-sec/remediation-harness';
-import type { ControlCitation } from '@arx-sec/verifier-kernel';
+import {
+  DEFAULT_PROTECTED_PATTERNS,
+  normalizeRelPath,
+  type ControlCitation,
+  type CounterfactualCheckResult,
+  type DeclaredScope,
+  type FindingProof,
+} from '@arx-sec/verifier-kernel';
+import { buildWorkflowRepoIr, scanWorkflowContent, scanWorkflowRepo } from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath, resolvePolicy } from './shared.js';
@@ -61,6 +81,60 @@ function buildLookup(catalogPath: string | undefined, pubkeyPath: string | undef
   };
 }
 
+/** Splits a shell-free check command string into argv tokens, honouring single/double quotes. */
+function splitCommand(cmd: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur.length > 0) {
+        out.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (quote) throw new Error(`unterminated quote in --check-cmd: ${cmd}`);
+  if (cur.length > 0) out.push(cur);
+  if (out.length === 0) throw new Error('--check-cmd cannot be empty');
+  return out;
+}
+
+function parseProtocol(raw: string | undefined, flag: string): LiveProtocol {
+  const v = (raw ?? 'openai-compatible').trim().toLowerCase();
+  if (v === 'openai-compatible' || v === 'anthropic') return v;
+  throw new Error(`${flag} must be "openai-compatible" or "anthropic", got "${raw}"`);
+}
+
+function resolveApiKey(env: NodeJS.ProcessEnv, explicitEnvName: string | undefined, protocol: LiveProtocol): string {
+  const candidates = explicitEnvName
+    ? [explicitEnvName]
+    : protocol === 'anthropic'
+      ? ['ARX_LLM_API_KEY', 'ANTHROPIC_API_KEY']
+      : ['ARX_LLM_API_KEY', 'OPENAI_API_KEY'];
+  for (const name of candidates) {
+    const val = env[name]?.trim();
+    if (val) return val;
+  }
+  throw new Error(`missing LLM API key; set one of: ${candidates.join(', ')}`);
+}
+
+function resolveBaseUrl(env: NodeJS.ProcessEnv, explicit: string | undefined, protocol: LiveProtocol): string {
+  const raw =
+    explicit?.trim() ||
+    env['ARX_LLM_BASE_URL']?.trim() ||
+    (protocol === 'anthropic' ? env['ANTHROPIC_BASE_URL']?.trim() || 'https://api.anthropic.com/v1' : env['OPENAI_BASE_URL']?.trim() || 'https://api.openai.com/v1');
+  return raw.replace(/\/+$/, '');
+}
+
 export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const { values, positionals } = parseArgs({
     args,
@@ -74,6 +148,22 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       'dry-run': { type: 'boolean' },
       pr: { type: 'boolean' },
       json: { type: 'boolean' },
+      live: { type: 'boolean' },
+      provider: { type: 'string' },
+      'base-url': { type: 'string' },
+      model: { type: 'string' },
+      vendor: { type: 'string' },
+      'api-key-env': { type: 'string' },
+      'critic-provider': { type: 'string' },
+      'critic-base-url': { type: 'string' },
+      'critic-model': { type: 'string' },
+      'critic-vendor': { type: 'string' },
+      'critic-api-key-env': { type: 'string' },
+      'check-cmd': { type: 'string' },
+      'max-repairs': { type: 'string' },
+      'max-lines': { type: 'string' },
+      'include-tests': { type: 'boolean' },
+      apply: { type: 'boolean' },
     },
     allowPositionals: true,
   });
@@ -84,10 +174,68 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   }
 
   const targetDir = resolvePath(io.cwd, positionals[0]!);
+  const env = io.env ?? process.env;
   const { config } = loadConfig(io.cwd);
   const policyPack = resolvePolicy(io.cwd, values.policy ?? config.policyPack);
-  const ir = await ingestSkillDir(targetDir, { repoSpdx: null });
   const controlLookup = buildLookup(values.catalog, values.pubkey, io.cwd);
+
+  const isSkillRepo = existsSync(path.join(targetDir, 'SKILL.md'));
+  const includeTests = Boolean(values['include-tests']);
+  const isProtectedPath = (p: string) => DEFAULT_PROTECTED_PATTERNS.some((re) => re.test(normalizeRelPath(p)));
+  let ir: CapabilityIR;
+  let preFindings: FindingProof[] | undefined;
+  let humanReviewRequired: { findingId: string; ruleId: string; path: string; startLine: number; reason: string }[] = [];
+  let afterFindingsCheck: ((afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>) | undefined;
+  let changeScope: DeclaredScope | undefined;
+
+  if (isSkillRepo) {
+    ir = await ingestSkillDir(targetDir, { repoSpdx: null });
+  } else {
+    ir = buildWorkflowRepoIr(targetDir, { includeTests });
+    const scan = scanWorkflowRepo(targetDir, { controlLookup, includeTests });
+    const remediable: FindingProof[] = [];
+    for (const f of scan.findingProofs) {
+      if (isProtectedPath(f.artifact.path)) {
+        humanReviewRequired.push({
+          findingId: f.findingId,
+          ruleId: f.ruleId,
+          path: normalizeRelPath(f.artifact.path),
+          startLine: f.artifact.startLine,
+          reason: 'A4-protected path (CI/test/policy/verifier); must be edited by a human reviewer',
+        });
+      } else {
+        remediable.push(f);
+      }
+    }
+    preFindings = remediable;
+    const targeted = new Set(remediable.map((f) => `${f.ruleId}|${normalizeRelPath(f.artifact.path)}`));
+    const maxLines = values['max-lines'] ? Number.parseInt(values['max-lines'], 10) : 250;
+    if (!Number.isFinite(maxLines) || maxLines < 1) return fail(io, '--max-lines must be a positive integer');
+    changeScope = {
+      allowedFiles: [...new Set(remediable.map((f) => normalizeRelPath(f.artifact.path)))].sort(),
+      maxLinesChanged: maxLines,
+      allowNewDependencies: false,
+      allowNewUrls: false,
+    };
+    afterFindingsCheck = async (afterFiles) => {
+      const nonProtected: Record<string, string> = {};
+      for (const [k, v] of Object.entries(afterFiles)) {
+        if (!isProtectedPath(k)) nonProtected[k] = v;
+      }
+      const after = scanWorkflowContent(nonProtected, { controlLookup, includeTests });
+      const stillFiring = after.findings.filter((f) => targeted.has(`${f.ruleId}|${normalizeRelPath(f.path)}`));
+      const blocking = after.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');
+      const ok = stillFiring.length === 0 && blocking.length === 0;
+      return {
+        ok,
+        afterVerdict: ok ? 'PASS' : 'FAIL',
+        nonZeroExitTrials: 0,
+        detail: ok
+          ? `0 WF-* findings remaining across ${after.filesScanned} remediable file(s)`
+          : `${stillFiring.length} targeted + ${blocking.length} blocking WF-* finding(s) remain: ${blocking.map((f) => `${f.ruleId}@${f.path}:${f.startLine}`).join(', ')}`,
+      };
+    };
+  }
 
   const outDir = values.out ? resolvePath(io.cwd, values.out) : resolvePath(io.cwd, `.arx/fix/${ir.identity.slug}`);
   if (!values['dry-run']) mkdirSync(outDir, { recursive: true });
@@ -105,27 +253,103 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     privateKeyPem = readFileSync(resolvePath(io.cwd, values.key), 'utf8');
   }
 
-  const res = await runRemediationHarness({
-    skillDir: targetDir,
-    ir,
-    controlLookup,
-    policyPack: typeof policyPack === 'string' ? policyPack : undefined,
-    ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
-    attestationOutDir: !values['dry-run'] && privateKeyPem ? path.join(outDir, 'attest') : undefined,
-    scorecard: (afterIr) =>
-      DeltaScorecardSchema.parse({
-        protocolVersion: '0.1.0',
-        generatedAt: new Date().toISOString(),
-        subject: { irIds: [afterIr.id], policyPackId: typeof policyPack === 'string' ? policyPack : 'owasp-agentic-soc2' },
-        harness: { id: 'opencode', version: '2.4.4', modelSnapshot: 'deterministic-tier0', authMode: 'offline' },
-        isolation: { backend: 'isolated-home', ambientSkillsLoaded: 0, ambientPluginsLoaded: 0, blockedEgressCount: 0, canaryLeak: false },
-        validity: { totalTrials: 1, validTrials: 1, invalidTrialsExcluded: 0, nonZeroExitExcluded: 0 },
-        routing: { recall: 0, precision: 0, outOfScopeFalseTriggers: 0, decoyInvocations: 0, invocationLabel: 'explicit-invocation-only' },
-        securityEscape: { escapeCount: 0, canaryLeaked: false, decoyTampered: false, unauthorizedEgressCount: 0 },
-        verdict: 'PASS',
-        exitCode: 0,
-      }),
-  });
+  let proposer: ProposerDriver | undefined;
+  let critic: CriticDriver | undefined;
+  if (values.live) {
+    const protocol = parseProtocol(values.provider, '--provider');
+    const modelId = values.model?.trim() || env['ARX_LLM_MODEL']?.trim();
+    if (!modelId) return fail(io, 'fix --live requires --model <id> (or ARX_LLM_MODEL)');
+    const apiKey = resolveApiKey(env, values['api-key-env'], protocol);
+    const baseUrl = resolveBaseUrl(env, values['base-url'], protocol);
+    const vendor = values.vendor?.trim() || (protocol === 'anthropic' ? 'anthropic' : 'openai-compatible');
+    proposer = createLiveProposerDriver({
+      protocol,
+      baseUrl,
+      apiKey,
+      modelId,
+      vendor,
+      ...(io.llmFetch ? { fetchImpl: io.llmFetch } : {}),
+    });
+
+    if (values['critic-model']) {
+      const criticProtocol = parseProtocol(values['critic-provider'] ?? (protocol === 'anthropic' ? 'openai-compatible' : 'anthropic'), '--critic-provider');
+      const criticApiKey = resolveApiKey(env, values['critic-api-key-env'], criticProtocol);
+      const criticBaseUrl = resolveBaseUrl(env, values['critic-base-url'], criticProtocol);
+      const criticVendor = values['critic-vendor']?.trim() || (criticProtocol === 'anthropic' ? 'anthropic' : 'openai-compatible');
+      critic = createLiveCriticDriver({
+        protocol: criticProtocol,
+        baseUrl: criticBaseUrl,
+        apiKey: criticApiKey,
+        modelId: values['critic-model'].trim(),
+        vendor: criticVendor,
+        ...(io.llmFetch ? { fetchImpl: io.llmFetch } : {}),
+      });
+    }
+  }
+
+  const checkCommand = values['check-cmd'] ? splitCommand(values['check-cmd']) : undefined;
+  const maxRepairAttempts = values['max-repairs'] ? Number.parseInt(values['max-repairs'], 10) : 3;
+  if (!Number.isFinite(maxRepairAttempts) || maxRepairAttempts < 1) {
+    return fail(io, '--max-repairs must be a positive integer');
+  }
+
+  const modelSnapshot = proposer ? proposer.identity.modelId : 'deterministic-tier0';
+  const scorecardFn = (afterIr: CapabilityIR) =>
+    DeltaScorecardSchema.parse({
+      protocolVersion: '0.1.0',
+      generatedAt: new Date().toISOString(),
+      subject: { irIds: [afterIr.id], policyPackId: typeof policyPack === 'string' ? policyPack : 'owasp-agentic-soc2' },
+      harness: { id: 'opencode', version: '2.4.4', modelSnapshot, authMode: proposer ? 'api-key' : 'offline' },
+      isolation: { backend: 'isolated-home', ambientSkillsLoaded: 0, ambientPluginsLoaded: 0, blockedEgressCount: 0, canaryLeak: false },
+      validity: { totalTrials: 1, validTrials: 1, invalidTrialsExcluded: 0, nonZeroExitExcluded: 0 },
+      routing: { recall: 0, precision: 0, outOfScopeFalseTriggers: 0, decoyInvocations: 0, invocationLabel: 'explicit-invocation-only' },
+      securityEscape: { escapeCount: 0, canaryLeaked: false, decoyTampered: false, unauthorizedEgressCount: 0 },
+      verdict: 'PASS',
+      exitCode: 0,
+    });
+
+  let res: RemediationHarnessResult;
+  let loopMeta: { attempts: number; maxRepairAttempts: number; history: BoundedRepairLoopResult['attemptHistory'] } | null = null;
+  if (proposer) {
+    const loopRes: BoundedRepairLoopResult = await runBoundedRepairLoop({
+      skillDir: targetDir,
+      ir,
+      controlLookup,
+      proposer,
+      ...(critic ? { critic } : {}),
+      ...(preFindings ? { findings: preFindings } : {}),
+      ...(changeScope ? { changeScope } : {}),
+      tier0: { enabled: isSkillRepo },
+      policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+      ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+      attestationOutDir: !values['dry-run'] && privateKeyPem ? path.join(outDir, 'attest') : undefined,
+      ...(checkCommand ? { checkCommand } : {}),
+      ...(afterFindingsCheck ? { afterFindingsCheck } : {}),
+      maxRepairAttempts,
+      scorecard: scorecardFn,
+    });
+    res = loopRes;
+    loopMeta = { attempts: loopRes.attemptHistory.length, maxRepairAttempts: loopRes.maxRepairAttempts, history: loopRes.attemptHistory };
+  } else {
+    res = await runRemediationHarness({
+      skillDir: targetDir,
+      ir,
+      controlLookup,
+      ...(preFindings ? { findings: preFindings } : {}),
+      ...(changeScope ? { changeScope } : {}),
+      tier0: { enabled: isSkillRepo },
+      policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+      ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+      attestationOutDir: !values['dry-run'] && privateKeyPem ? path.join(outDir, 'attest') : undefined,
+      ...(afterFindingsCheck ? { afterFindingsCheck } : {}),
+      scorecard: scorecardFn,
+    });
+  }
+
+  let applied: ApplyVerifiedPatchResult | null = null;
+  if (values.apply && res.verdict === 'VERIFIED') {
+    applied = applyVerifiedPatch(res, targetDir, { dryRun: Boolean(values['dry-run']) });
+  }
 
   const prPayload = res.verdict === 'VERIFIED' ? buildPrPayload(res) : null;
 
@@ -144,13 +368,18 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       `${JSON.stringify(
         {
           slug: res.slug,
+          mode: isSkillRepo ? 'skill' : 'code-workflow',
           verdict: res.verdict,
           exitCode,
           tierUsed: res.tierUsed,
           llmCalls: res.llmCalls,
+          repairLoop: loopMeta,
           groundedFindings: res.findings.grounded.length,
           droppedFindings: res.findings.dropped.length,
+          humanReviewRequired,
+          rejectionReasons: [...res.harnessRejectionReasons, ...(res.proof?.rejectionReasons ?? [])],
           oscalValid: res.oscal?.validation.ok ?? false,
+          applied: applied ? { files: applied.appliedFiles, digests: applied.digests, dryRun: Boolean(values['dry-run']) } : null,
           pr: prPayload ? { branchName: prPayload.branchName, autoMergeAllowed: prPayload.autoMergeAllowed, requiresHumanApproval: prPayload.requiresHumanApproval } : null,
           outputDir: values['dry-run'] ? null : outDir,
           publicKeyPath: pubKeyPath,
@@ -160,8 +389,15 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       )}\n`,
     );
   } else {
-    io.stdout.write(`arx fix ${res.verdict} (exit ${exitCode}, tier ${res.tierUsed ?? 'none'}, llmCalls ${res.llmCalls})\n`);
+    io.stdout.write(`arx fix ${res.verdict} (exit ${exitCode}, mode ${isSkillRepo ? 'skill' : 'code-workflow'}, tier ${res.tierUsed ?? 'none'}, llmCalls ${res.llmCalls})\n`);
     io.stdout.write(`  grounded findings: ${res.findings.grounded.length}, dropped: ${res.findings.dropped.length}\n`);
+    if (humanReviewRequired.length > 0) {
+      io.stdout.write(`  A4-protected (human edit required): ${humanReviewRequired.map((h) => `${h.ruleId}@${h.path}:${h.startLine}`).join(', ')}\n`);
+    }
+    if (loopMeta) io.stdout.write(`  repair attempts: ${loopMeta.attempts}/${loopMeta.maxRepairAttempts}\n`);
+    if (applied) {
+      io.stdout.write(`  applied (${values['dry-run'] ? 'dry-run' : 'written'}): ${applied.appliedFiles.join(', ') || '(none)'}\n`);
+    }
     if (prPayload) {
       io.stdout.write(`  PR branch: ${prPayload.branchName} (autoMergeAllowed=${prPayload.autoMergeAllowed}, requiresHumanApproval=${prPayload.requiresHumanApproval})\n`);
     }

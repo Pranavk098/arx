@@ -11,6 +11,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   canonicalJson,
+  CapabilityIRSchema,
+  computeIrId,
+  estimateTokens,
   EVIDENCE_DISCLAIMER,
   ingestSkillDir,
   sha256Hex,
@@ -112,15 +115,66 @@ async function rescanAfter(
       mkdirSync(path.dirname(full), { recursive: true });
       writeFileSync(full, text, 'utf8');
     }
-    const lic = input.beforeIr.license;
-    const ir = await ingestSkillDir(dir, {
-      repoSpdx: lic.spdxNormalized ?? null,
-      ...(lic.grantRef ? { grantRef: lic.grantRef } : {}),
-      repo: input.beforeIr.source.repo ?? null,
-      commitSha: input.beforeIr.source.commitSha ?? null,
-      subpath: input.beforeIr.source.subpath ?? null,
-      now,
-    });
+    let ir: CapabilityIR;
+    if (input.beforeIr.kind === 'skill') {
+      const lic = input.beforeIr.license;
+      ir = await ingestSkillDir(dir, {
+        repoSpdx: lic.spdxNormalized ?? null,
+        ...(lic.grantRef ? { grantRef: lic.grantRef } : {}),
+        repo: input.beforeIr.source.repo ?? null,
+        commitSha: input.beforeIr.source.commitSha ?? null,
+        subpath: input.beforeIr.source.subpath ?? null,
+        now,
+      });
+    } else {
+      const afterByRel = new Map(Object.entries(input.afterFiles).map(([k, v]) => [normalizeRelPath(k), normalizeLf(v)]));
+      const entryPath = normalizeRelPath(input.beforeIr.source.entrypoint.path);
+      const entryText = afterByRel.get(entryPath);
+      const entryBuf = entryText !== undefined ? Buffer.from(entryText, 'utf8') : null;
+      const updatedEntry = entryBuf
+        ? { ...input.beforeIr.source.entrypoint, bytes: entryBuf.byteLength, sha256: sha256Hex(entryBuf) }
+        : input.beforeIr.source.entrypoint;
+      const existingPaths = new Set<string>([entryPath]);
+      const updatedArtifacts = input.beforeIr.artifacts.map((a) => {
+        const rel = normalizeRelPath(a.path);
+        existingPaths.add(rel);
+        const text = afterByRel.get(rel);
+        if (text === undefined || a.encoding === 'binary') return a;
+        const buf = Buffer.from(text, 'utf8');
+        return { ...a, bytes: buf.byteLength, sha256: sha256Hex(buf), estimatedTokens: estimateTokens(text) };
+      });
+      for (const [rel, text] of [...afterByRel.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+        if (existingPaths.has(rel)) continue;
+        const buf = Buffer.from(text, 'utf8');
+        const isExec = /\.(?:[cm]?[jt]sx?|py|sh)$/i.test(rel);
+        updatedArtifacts.push({
+          path: rel,
+          bytes: buf.byteLength,
+          sha256: sha256Hex(buf),
+          kind: isExec ? 'executable-script' : 'reference-text',
+          encoding: 'utf8',
+          estimatedTokens: estimateTokens(text),
+          executableReason: isExec ? 'extension' : null,
+        });
+      }
+      const { id: _oldId, provenance: _oldProv, ...rest } = input.beforeIr;
+      const body: Omit<CapabilityIR, 'id' | 'provenance'> = {
+        ...rest,
+        source: { ...input.beforeIr.source, entrypoint: updatedEntry },
+        artifacts: updatedArtifacts,
+        tokenFootprint: {
+          ...input.beforeIr.tokenFootprint,
+          skillTokens: entryText !== undefined ? estimateTokens(entryText) : input.beforeIr.tokenFootprint.skillTokens,
+          textReferenceTokens: updatedArtifacts.reduce((s, a) => s + a.estimatedTokens, 0),
+          moduleCount: 1 + updatedArtifacts.length,
+        },
+      };
+      ir = CapabilityIRSchema.parse({
+        ...body,
+        id: computeIrId(body),
+        provenance: { ingestedAt: now.toISOString(), ingestor: input.beforeIr.provenance?.ingestor ?? '@arx-sec/verifier-kernel' },
+      });
+    }
     return { ir, gate: runStaticGate([ir], gateOpts(input, slug, dir)) };
   } finally {
     rmSync(base, { recursive: true, force: true });

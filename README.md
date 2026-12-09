@@ -24,7 +24,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 0.4.0
+arx --version                        # arx 0.7.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -72,8 +72,11 @@ npx arx controls promote --reviewer-id grc@org.example --reviewer-role complianc
 npx arx oscal export path/to/skill --catalog .arx/controls/arx-controls.signed.json --pubkey .arx/controls/catalog.pub.pem --out .arx/assessment-results.oscal.json
 npx arx oscal validate .arx/assessment-results.oscal.json
 
-# 9. Run the Proof-Carrying Remediation Harness (Tier-0 deterministic -> 4-Gate Kernel -> HITL PR)
+# 9. Scan real code & agent workflows (grounded FindingProofs) and run the Proof-Carrying Remediation Harness
+npx arx scan --code examples/non-compliant-mcp-server
 npx arx fix path/to/skill --generate-key --pr --out .arx/fix
+npx arx fix examples/non-compliant-mcp-server --live --model <model-id> \
+  --check-cmd "node --test test/server.test.mjs" --generate-key --pr --out .arx/fix
 ```
 
 Run `npx arx --help` for every flag.
@@ -157,7 +160,7 @@ The composite action lives in [`.github/actions/verify-action`](.github/actions/
 
 ## Architecture
 
-The repository is an npm workspace of 15 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
+The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
 
 | Package | Role |
 | --- | --- |
@@ -173,16 +176,18 @@ The repository is an npm workspace of 15 publishable `@arx-sec/*` packages with 
 | [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
 | [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
 | [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
-| [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, Tier-0/1/2 escalation ladder, and proof-carrying HITL PR generator (`autoMergeAllowed: false`) |
+| [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`) emitting disk-grounded `FindingProof[]` mapped to `@arx-sec/control-registry` |
+| [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, pure-`fetch` live LLM tool-calling repair loop, isolated secret-stripped repo test runner, anti-TOCTOU patch applier, and HITL PR generator (`autoMergeAllowed: false`) |
 | [`packages/enterprise-sinks`](packages/enterprise-sinks) | Zero-cloud-SDK KMS/HSM & RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Vanta/Drata/ServiceNow/Splunk/Datadog connectors |
 | [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
 | [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Enterprise Control Plane (Agent & MCP Registry, SSO/SCIM 2.0/RBAC, Ed25519-signed SOC 2 CC8.1 approvals, fleet drift monitor, zero-CDN web UI) |
 | [`deploy`](deploy/airgap/README.md) | Hardened Kubernetes Helm chart (`values.yaml` + air-gapped `values-airgap.yaml`), AWS/GCP/Azure WORM + KMS Terraform modules, and air-gap mirroring kit |
+| [`examples/non-compliant-mcp-server`](examples/non-compliant-mcp-server) | Runnable non-compliant MCP server & workflow example (zero deps, passing `node --test` suite) for testing `arx scan --code` and `arx fix --live` |
 
 ## Development
 
 ```sh
-npm run build             # tsc -b across all 16 workspaces
+npm run build             # tsc -b across all 17 workspaces
 npm run typecheck         # strict typecheck incl. tests
 npm test                  # vitest suite
 npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants

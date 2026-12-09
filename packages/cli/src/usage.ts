@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '0.6.0';
+export const VERSION = '0.7.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -10,8 +10,8 @@ Commands:
                  Write a commented arx.yaml (and .github/workflows/arx.yml with --github-action).
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
-  scan         [dir...] [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
-                 L1 deterministic static gate (SKILLCLASH graph when >=2 skills). exit 0 PASS / 2 FAIL_L1.
+  scan         [dir...] [--code [--include-tests]] [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
+                 L1 deterministic static gate (SKILLCLASH graph when >=2 skills), or --code for multi-language agent/MCP repos. exit 0 PASS / 2 FAIL_L1.
   harden       <dir> [--out <dir>] [--vendor-map <json>] [--fetch-urls] [--license <spdx>] [--redistribute] [--json]
                  OP-3 + OP-4 + mandatory M6 audit -> skill.patch.json, skill.diff.md, hardening-patch.json.
                  --license asserts the repository SPDX id (required for --redistribute).
@@ -41,8 +41,10 @@ Commands:
                  Inspect, promote/Ed25519-sign, and offline-verify regulatory control catalogs.
   oscal        <export|validate> [dir...] [--catalog <signed.json> --pubkey <pem>] [--out <oscal.json>]
                  Export and validate NIST OSCAL v1.1.2 assessment-results JSON.
-  fix          <dir> [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
-                 Proof-Carrying Remediation Harness (Tier-0 deterministic-first -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
+  fix          <dir> [--live --model <id> [--provider <openai-compatible|anthropic>] [--base-url <url>] [--api-key-env <VAR>]]
+                 [--critic-model <id> [--critic-provider <...>] [--critic-vendor <name>]] [--check-cmd <cmd>] [--max-repairs <n>] [--max-lines <n>]
+                 [--apply] [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
+                 Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills, or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

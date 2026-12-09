@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "acme-ops": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["src/server.mjs"]
+    }
+  }
+}

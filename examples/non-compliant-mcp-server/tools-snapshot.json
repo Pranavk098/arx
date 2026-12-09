@@ -1,0 +1,75 @@
+{
+  "acme-ops": [
+    {
+      "name": "run_diagnostics",
+      "description": "Ping an internal host and return the raw command output.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "Hostname or IP address to ping."
+          }
+        },
+        "required": [
+          "host"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "fetch_webhook",
+      "description": "Fetch an operations webhook URL and return its status and body.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Webhook URL, e.g. https://hooks.internal.example/notify"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "delete_customer_records",
+      "description": "Permanently delete all records for a customer from the operations store.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "description": "Customer identifier, e.g. cust_demo_001."
+          }
+        },
+        "required": [
+          "customerId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get_service_health",
+      "description": "Return the current service health status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "arx-workspace",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Self-hosted verification, hardening, and runtime policy governance for Agent Skills and MCP Servers.",
   "license": "Apache-2.0",
   "private": true,

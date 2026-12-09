@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/adapters",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Pinned v1 headless harness adapters (Claude Code 2.1.336, OpenCode 2.4.4): CapabilityIR lowering, BYO-BAA endpoint routing, trace parsing and clean-loadout verification.",
   "private": false,
   "type": "module",
@@ -29,8 +29,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "0.6.0",
-    "@arx-sec/sandbox": "0.6.0"
+    "@arx-sec/ir": "0.7.0",
+    "@arx-sec/sandbox": "0.7.0"
   },
   "engines": {
     "node": ">=24"

@@ -1,0 +1,9 @@
+{
+  "name": "acme-ops-mcp-example",
+  "private": true,
+  "type": "module",
+  "description": "Intentionally non-compliant MCP server example for ARX scan/pin/fix demos. All credentials and URLs are fake, inert placeholders.",
+  "scripts": {
+    "test": "node --test test/server.test.mjs"
+  }
+}

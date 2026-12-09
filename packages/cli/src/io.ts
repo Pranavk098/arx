@@ -6,6 +6,7 @@
  * zero global state, and `node dist/bin.js` wires the same runner to the real process.
  */
 import type { TurnExecutor } from '@arx-sec/eval-engine';
+import type { FetchLike } from '@arx-sec/remediation-harness';
 import type { FetchImpl, ResolveHost } from './fetch-vendor.js';
 
 /** Frozen CLI exit codes: 0 pass · 1 runtime/usage · 2 L1/I-9 · 3 escape · 4 regression · 5 hardening/attest · 10 insufficient evidence. */
@@ -22,6 +23,8 @@ export interface CliIo {
   fetch?: FetchImpl;
   /** Injectable DNS resolver for the `--fetch-urls` SSRF guard (defaults to `dns.lookup`). */
   resolveHost?: ResolveHost;
+  /** Injectable `fetch` for `fix --live` LLM protocol calls (defaults to `globalThis.fetch`). */
+  llmFetch?: FetchLike;
 }
 
 export function defaultIo(): CliIo {

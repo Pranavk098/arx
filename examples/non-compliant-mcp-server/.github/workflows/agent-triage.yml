@@ -1,0 +1,16 @@
+# INTENTIONALLY NON-COMPLIANT agent workflow — cataloged in README.md. Do not copy.
+name: Agent Triage
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions: write-all # WF-OVERPRIVILEGED-AGENT: every scope granted to the agent job
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main # WF-MUTABLE-SUPPLY-CHAIN: mutable branch ref, not a pinned commit SHA
+      - name: Run triage agent
+        run: npx -y acme-triage-agent --issue "${{ github.event.issue.number }}"

@@ -31,6 +31,7 @@ export {
   type CriticContext,
   type CriticDriver,
   type CriticReview,
+  type IsolatedRepoCheckOptions,
   type OscalAttachment,
   type ProposerContext,
   type ProposerDriver,
@@ -50,3 +51,30 @@ export {
   UnverifiedPatchError,
   type ProofCarryingPrPayload,
 } from './pr-generator.js';
+export {
+  createLiveCriticDriver,
+  createLiveProposerDriver,
+  type FetchLike,
+  type FetchLikeInit,
+  type FetchLikeResponse,
+  type LiveDriverConfig,
+  type LiveProtocol,
+} from './live-agent.js';
+export {
+  runIsolatedRepoCheck,
+  type IsolatedRepoCheckInput,
+  type IsolatedRepoCheckResult,
+} from './repo-runner.js';
+export {
+  runBoundedRepairLoop,
+  type BoundedRepairLoopInput,
+  type BoundedRepairLoopResult,
+  type RepairAttempt,
+} from './repair-loop.js';
+export {
+  applyVerifiedPatch,
+  DriftBeforeApplyError,
+  type AppliedDigest,
+  type ApplyVerifiedPatchOptions,
+  type ApplyVerifiedPatchResult,
+} from './apply-fix.js';
