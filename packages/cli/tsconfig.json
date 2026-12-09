@@ -20,6 +20,7 @@
     { "path": "../oscal-export" },
     { "path": "../verifier-kernel" },
     { "path": "../remediation-harness" },
-    { "path": "../enterprise-sinks" }
+    { "path": "../enterprise-sinks" },
+    { "path": "../workflow-scanner" }
   ]
 }
