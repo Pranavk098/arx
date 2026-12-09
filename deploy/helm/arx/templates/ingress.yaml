@@ -1,0 +1,56 @@
+{{- if .Values.ingress.enabled }}
+{{- if not .Values.ingress.tls }}
+{{- fail "arx: ingress.tls is required. Ingress without TLS is not supported." }}
+{{- end }}
+{{- range .Values.ingress.hosts }}
+{{- $host := .host }}
+{{- $tls := false }}
+{{- range $.Values.ingress.tls }}
+{{- if has $host .hosts }}
+{{- $tls = true }}
+{{- end }}
+{{- end }}
+{{- if not $tls }}
+{{- fail (printf "arx: ingress host %q has no entry in ingress.tls" $host) }}
+{{- end }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "arx.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    {{- range .Values.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ include "arx.fullname" $ }}
+                port:
+                  name: http
+          {{- end }}
+    {{- end }}
+{{- end }}

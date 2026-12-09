@@ -1,0 +1,5 @@
+# Terraform working directories and state. Never commit provider binaries or state.
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log

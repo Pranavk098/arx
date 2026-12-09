@@ -1,6 +1,6 @@
 {
   "name": "arx-workspace",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Self-hosted verification, hardening, and runtime policy governance for Agent Skills and MCP Servers.",
   "license": "Apache-2.0",
   "private": true,
@@ -17,7 +17,8 @@
     "arx": "./packages/cli/dist/bin.js"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "engines": {
     "node": ">=24"
@@ -29,7 +30,8 @@
     "ci:guards": "node scripts/ci-guards.mjs",
     "schemas:export": "npm run schemas:export --workspace @arx-sec/ir",
     "benchmark:offline": "node benchmarks/validate-suites.mjs && node benchmarks/run-benchmark.mjs --mode offline",
-    "watchman:verify": "node benchmarks/watchman/validate-watchman.mjs"
+    "watchman:verify": "node benchmarks/watchman/validate-watchman.mjs",
+    "deploy:verify": "node deploy/validate-deploy.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

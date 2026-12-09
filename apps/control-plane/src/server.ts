@@ -1,0 +1,342 @@
+/**
+ * Pure `node:http` control-plane server. Every `/api/v1/*` and `/scim/v2/*` route requires a
+ * Bearer session token; the user row is re-read on every request, so SCIM deactivation and
+ * deletion revoke access immediately. All data access is scoped to the actor's tenant.
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { randomBytes } from 'node:crypto';
+import { CapabilityIRSchema, verifyIrIntegrity, type CapabilityIR } from '@arx-sec/ir';
+import { createMcpPinLock, type McpPinLock } from '@arx-sec/mcp-ingest';
+import { z } from 'zod';
+import {
+  AuthError,
+  issueSessionToken,
+  peekAssertionIssuer,
+  requirePermission,
+  verifySessionToken,
+  verifySsoAssertion,
+  type Action,
+  type Actor,
+  type SsoAssertion,
+  type TrustedIdpConfig,
+} from './auth.js';
+import { ApprovalError, decideApproval, requestApproval, type TenantKeyring } from './approvals.js';
+import { runFleetDriftScan } from './drift-monitor.js';
+import { EvidenceError, exportTenantOscal } from './evidence.js';
+import { handleScimUsers } from './scim.js';
+import type { ApprovalStatus, CapabilityRecord, ControlPlaneStore } from './store.js';
+import { dashboardCsp, renderDashboardHtml } from './ui.js';
+
+export interface ControlPlaneServerOptions {
+  store: ControlPlaneStore;
+  keyring: TenantKeyring;
+  /** HMAC key for session tokens (≥ 32 chars). */
+  sessionSecret: string;
+  trustedIdps: TrustedIdpConfig[];
+  sessionTtlSeconds?: number;
+  maxBodyBytes?: number;
+  /** Injectable clock for tests. */
+  now?: () => Date;
+}
+
+export interface ControlPlaneServer {
+  readonly server: Server;
+  listen(port?: number, host?: string): Promise<{ port: number; url: string }>;
+  close(): Promise<void>;
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const BASE_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Cache-Control': 'no-store',
+};
+
+function send(res: ServerResponse, status: number, body: unknown, contentType = 'application/json; charset=utf-8', extra: Record<string, string> = {}): void {
+  const payload = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+  res.writeHead(status, { ...BASE_HEADERS, ...(payload ? { 'Content-Type': contentType } : {}), ...extra });
+  res.end(payload);
+}
+
+async function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit) throw new HttpError(413, 'request body too large');
+    chunks.push(chunk as Buffer);
+  }
+  if (size === 0) return undefined;
+  const type = req.headers['content-type'] ?? '';
+  if (!/^application\/(?:scim\+)?json\b/i.test(type)) throw new HttpError(415, 'content-type must be application/json');
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+  } catch {
+    throw new HttpError(400, 'invalid JSON body');
+  }
+}
+
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const Name = z.string().min(1).max(200);
+
+const RegisterBody = z.object({
+  ir: z.unknown(),
+  owner: Name,
+  environment: Name,
+  policyPackId: Name.optional(),
+  verdict: Name.optional(),
+  pinLock: z.unknown().optional(),
+});
+const RequestApprovalBody = z.object({
+  subjectIrId: Sha256,
+  patchDigestSha256: Sha256,
+  capabilitySlug: Name,
+  environment: Name,
+  policyPackId: Name.optional(),
+  rationale: z.string().max(4000).optional(),
+});
+const DecideBody = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), rationale: z.string().min(1).max(4000) });
+const ScanBody = z.object({ snapshots: z.array(z.unknown()), environment: Name.optional() });
+const SsoBody = z.object({
+  assertion: z.union([z.string().min(1), z.object({ format: z.literal('saml'), claims: z.record(z.string(), z.unknown()), signatureBase64: z.string() })]),
+});
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const r = schema.safeParse(body);
+  if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
+  return r.data;
+}
+
+async function parseIr(value: unknown, label: string): Promise<CapabilityIR> {
+  const integrity = await verifyIrIntegrity(value);
+  if (!integrity.ok) throw new HttpError(400, `${label}: ${integrity.errors.join('; ')}`);
+  return CapabilityIRSchema.parse(value);
+}
+
+function capabilitySummary(c: CapabilityRecord): Record<string, unknown> {
+  return {
+    id: c.id,
+    kind: c.kind,
+    slug: c.slug,
+    irId: c.irId,
+    owner: c.owner,
+    environment: c.environment,
+    policyPackId: c.policyPackId,
+    verdict: c.verdict,
+    pinned: c.pinLock !== null,
+    updatedAt: c.updatedAt,
+  };
+}
+
+export function createControlPlaneServer(opts: ControlPlaneServerOptions): ControlPlaneServer {
+  const { store, keyring } = opts;
+  if (opts.sessionSecret.length < 32) throw new Error('sessionSecret must be at least 32 characters');
+  const clock = opts.now ?? (() => new Date());
+  const maxBody = opts.maxBodyBytes ?? 8 * 1024 * 1024;
+
+  function authenticate(req: IncomingMessage): Actor {
+    const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '');
+    if (!m) throw new AuthError(401, 'missing bearer token');
+    const claims = verifySessionToken(m[1]!, { secret: opts.sessionSecret, now: clock() });
+    const user = store.getUser(claims.tenantId, claims.userId);
+    if (!user || !user.active) throw new AuthError(401, 'session revoked');
+    if (user.role !== claims.role) throw new AuthError(401, 'role changed; re-authenticate');
+    return { userId: user.id, tenantId: user.tenantId, role: user.role };
+  }
+
+  /** Authorizes `action` against the requested tenant (query `tenantId`, default: the actor's own). */
+  function authorize(actor: Actor, url: URL, action: Action): string {
+    const target = url.searchParams.get('tenantId') ?? actor.tenantId;
+    requirePermission(actor, action, target);
+    return target;
+  }
+
+  function audit(actor: Actor, action: string, resource: string, detail?: unknown): void {
+    store.appendAudit(actor.tenantId, { actorId: actor.userId, action, resource, detail, now: clock() });
+  }
+
+  async function ssoLogin(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const { assertion } = parse(SsoBody, await readJson(req, maxBody));
+    const issuer = peekAssertionIssuer(assertion as SsoAssertion);
+    const idp = opts.trustedIdps.find((i) => i.issuer === issuer);
+    if (!idp) throw new AuthError(401, 'untrusted issuer');
+    const now = clock();
+    const id = verifySsoAssertion(assertion as SsoAssertion, idp, now);
+    if (!store.getTenant(id.tenantId)) throw new AuthError(401, 'unknown tenant');
+
+    let user = store.findUserByExternalId(id.tenantId, id.subject) ?? store.findUserByEmail(id.tenantId, id.email);
+    if (user && !user.active) throw new AuthError(403, 'user is deactivated');
+    if (!user) {
+      user = store.createUser(id.tenantId, { externalId: id.subject, email: id.email, displayName: id.displayName, role: id.role, groups: id.groups, now });
+    } else if (user.role !== id.role || user.externalId !== id.subject) {
+      user = store.updateUser(id.tenantId, user.id, { role: id.role, externalId: id.subject }, now)!;
+    }
+    store.appendAudit(id.tenantId, { actorId: user.id, action: 'auth.sso.login', resource: `user/${user.id}`, detail: { protocol: id.protocol, issuer: id.issuer, role: user.role }, now });
+    const ttl = opts.sessionTtlSeconds;
+    const token = issueSessionToken(user, { secret: opts.sessionSecret, now, ...(ttl !== undefined ? { ttlSeconds: ttl } : {}) });
+    send(res, 200, { token, tokenType: 'Bearer', user: { id: user.id, tenantId: user.tenantId, email: user.email, role: user.role } });
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://control-plane.local');
+    const method = req.method ?? 'GET';
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+
+    if (path === '/healthz' && method === 'GET') return send(res, 200, { status: 'ok' });
+    if (path === '/' && method === 'GET') {
+      const nonce = randomBytes(16).toString('base64');
+      return send(res, 200, renderDashboardHtml(nonce), 'text/html; charset=utf-8', { 'Content-Security-Policy': dashboardCsp(nonce) });
+    }
+    if (path === '/api/v1/auth/sso' && method === 'POST') return ssoLogin(req, res);
+
+    if (path === '/scim/v2/Users' || path.startsWith('/scim/v2/Users/')) {
+      const actor = authenticate(req);
+      const segments = path.slice('/scim/v2/Users'.length).split('/').filter(Boolean).map(decodeURIComponent);
+      const body = method === 'POST' || method === 'PATCH' ? await readJson(req, maxBody) : undefined;
+      const out = handleScimUsers(store, { actor, method, segments, query: url.searchParams, body, baseUrl: `http://${req.headers.host ?? 'localhost'}`, now: clock() });
+      return send(res, out.status, out.body, 'application/scim+json; charset=utf-8');
+    }
+
+    if (!path.startsWith('/api/v1/')) throw new HttpError(404, 'not found');
+    const actor = authenticate(req);
+
+    if (path === '/api/v1/me' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'list');
+      const user = store.getUser(tenantId, actor.userId)!;
+      const tenant = store.getTenant(tenantId)!;
+      return send(res, 200, { userId: user.id, email: user.email, role: user.role, tenantId, tenantName: tenant.name, signingPublicKeyPem: tenant.signingPublicKeyPem });
+    }
+
+    if (path === '/api/v1/capabilities') {
+      if (method === 'GET') {
+        const tenantId = authorize(actor, url, 'list');
+        return send(res, 200, { capabilities: store.listCapabilities(tenantId).map(capabilitySummary) });
+      }
+      if (method === 'POST') {
+        const tenantId = authorize(actor, url, 'register-capability');
+        const body = parse(RegisterBody, await readJson(req, maxBody));
+        const ir = await parseIr(body.ir, 'ir');
+        let pinLock: McpPinLock | null = null;
+        if (ir.kind === 'mcp-server') {
+          pinLock = (body.pinLock as McpPinLock | undefined) ?? createMcpPinLock([ir]);
+          if (typeof pinLock !== 'object' || pinLock === null || typeof pinLock.servers !== 'object' || !pinLock.servers?.[ir.identity.slug]) {
+            throw new HttpError(400, `pinLock must pin server '${ir.identity.slug}'`);
+          }
+        }
+        const tenant = store.getTenant(tenantId)!;
+        const rec = store.transaction(() => {
+          const r = store.upsertCapability(tenantId, {
+            ir,
+            owner: body.owner,
+            environment: body.environment,
+            policyPackId: body.policyPackId ?? tenant.policyPackId,
+            verdict: body.verdict ?? 'UNASSESSED',
+            pinLock,
+            now: clock(),
+          });
+          audit(actor, 'capability.register', `capability/${r.id}`, { kind: r.kind, slug: r.slug, irId: r.irId, environment: r.environment, pinned: pinLock !== null });
+          return r;
+        });
+        return send(res, 201, { capability: capabilitySummary(rec) });
+      }
+    }
+
+    if (path === '/api/v1/approvals') {
+      if (method === 'GET') {
+        const tenantId = authorize(actor, url, 'list');
+        const status = url.searchParams.get('status');
+        if (status !== null && !['PENDING', 'APPROVED', 'REJECTED'].includes(status)) throw new HttpError(400, 'invalid status filter');
+        const id = url.searchParams.get('id');
+        const list = store.listApprovals(tenantId, (status ?? undefined) as ApprovalStatus | undefined).filter((a) => id === null || a.id === id);
+        return send(res, 200, { approvals: list });
+      }
+      if (method === 'POST') {
+        const tenantId = authorize(actor, url, 'request-approval');
+        const body = parse(RequestApprovalBody, await readJson(req, maxBody));
+        const rec = requestApproval(store, { actor, tenantId, ...body, now: clock() });
+        return send(res, 201, rec);
+      }
+    }
+
+    const decideMatch = /^\/api\/v1\/approvals\/([^/]+)\/decide$/.exec(path);
+    if (decideMatch && method === 'POST') {
+      const tenantId = authorize(actor, url, 'decide-approval');
+      const body = parse(DecideBody, await readJson(req, maxBody));
+      const rec = decideApproval(store, keyring, { actor, tenantId, approvalId: decodeURIComponent(decideMatch[1]!), ...body, now: clock() });
+      return send(res, 200, rec);
+    }
+
+    if (path === '/api/v1/drift/scan' && method === 'POST') {
+      const tenantId = authorize(actor, url, 'drift-scan');
+      const body = parse(ScanBody, await readJson(req, maxBody));
+      const snapshots: CapabilityIR[] = [];
+      for (const [i, s] of body.snapshots.entries()) snapshots.push(await parseIr(s, `snapshots[${i}]`));
+      const result = runFleetDriftScan(store, tenantId, snapshots, { actorId: actor.userId, now: clock(), ...(body.environment ? { environment: body.environment } : {}) });
+      return send(res, 200, result);
+    }
+
+    if (path === '/api/v1/drift/events' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'list');
+      return send(res, 200, { events: store.listDriftEvents(tenantId) });
+    }
+
+    if (path === '/api/v1/evidence/oscal' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'export-oscal');
+      const doc = exportTenantOscal(store, tenantId, clock());
+      audit(actor, 'evidence.oscal.export', `tenant/${tenantId}/oscal`, { uuid: doc['assessment-results'].uuid });
+      return send(res, 200, doc, 'application/json; charset=utf-8', { 'Content-Disposition': 'attachment; filename="arx-oscal-assessment-results.json"' });
+    }
+
+    if (path === '/api/v1/audit/verify' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'verify-audit');
+      return send(res, 200, store.verifyAuditChain(tenantId));
+    }
+
+    if (path === '/api/v1/audit/entries' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'verify-audit');
+      return send(res, 200, { entries: store.listAudit(tenantId) });
+    }
+
+    throw new HttpError(404, 'not found');
+  }
+
+  const server = createServer((req, res) => {
+    route(req, res).catch((err: unknown) => {
+      if (res.headersSent) return res.end();
+      if (err instanceof AuthError || err instanceof HttpError || err instanceof ApprovalError || err instanceof EvidenceError) {
+        return send(res, err.status, { error: err.message });
+      }
+      return send(res, 500, { error: 'internal error' });
+    });
+  });
+
+  return {
+    server,
+    listen(port = 0, host = '127.0.0.1') {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => {
+          server.off('error', reject);
+          const addr = server.address() as AddressInfo;
+          resolve({ port: addr.port, url: `http://${host}:${addr.port}` });
+        });
+      });
+    },
+    close() {
+      return new Promise((resolve, reject) => {
+        server.closeAllConnections();
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    },
+  };
+}

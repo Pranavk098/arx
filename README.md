@@ -176,16 +176,19 @@ The repository is an npm workspace of 15 publishable `@arx-sec/*` packages with 
 | [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, Tier-0/1/2 escalation ladder, and proof-carrying HITL PR generator (`autoMergeAllowed: false`) |
 | [`packages/enterprise-sinks`](packages/enterprise-sinks) | Zero-cloud-SDK KMS/HSM & RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Vanta/Drata/ServiceNow/Splunk/Datadog connectors |
 | [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
+| [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Enterprise Control Plane (Agent & MCP Registry, SSO/SCIM 2.0/RBAC, Ed25519-signed SOC 2 CC8.1 approvals, fleet drift monitor, zero-CDN web UI) |
+| [`deploy`](deploy/airgap/README.md) | Hardened Kubernetes Helm chart (`values.yaml` + air-gapped `values-airgap.yaml`), AWS/GCP/Azure WORM + KMS Terraform modules, and air-gap mirroring kit |
 
 ## Development
 
 ```sh
-npm run build             # tsc -b across all 15 workspace packages
+npm run build             # tsc -b across all 16 workspaces
 npm run typecheck         # strict typecheck incl. tests
 npm test                  # vitest suite
 npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants
 npm run benchmark:offline # validate benchmark suites and run offline CLI proof
 npm run watchman:verify   # run the 10-attack "Watch the Watchman" adversarial gate
+npm run deploy:verify     # validate Helm, Terraform, and air-gap security invariants
 ```
 
 ## License

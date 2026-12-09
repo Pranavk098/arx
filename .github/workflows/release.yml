@@ -3,6 +3,11 @@ name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.6.0)'
+        required: true
 
 permissions:
   contents: write # create the GitHub Release
@@ -14,6 +19,7 @@ jobs:
     timeout-minutes: 20
     env:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,10 +30,10 @@ jobs:
 
       - name: Tag matches package versions
         run: |
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${RELEASE_TAG#v}"
           for f in packages/*/package.json; do
             v="$(node -p "require('./$f').version")"
-            if [ "$v" != "$tag" ]; then echo "::error file=$f::version $v does not match tag $GITHUB_REF_NAME"; exit 1; fi
+            if [ "$v" != "$tag" ]; then echo "::error file=$f::version $v does not match tag $RELEASE_TAG"; exit 1; fi
           done
 
       - run: npm ci
@@ -43,9 +49,13 @@ jobs:
           file="$(npm pack --workspace @arx-sec/cli --pack-destination release | tail -n 1)"
           echo "tarball=release/$file" >> "$GITHUB_OUTPUT"
 
-      - name: Publish @arx-sec/* to npm
+      - name: Publish public @arx-sec/* packages to npm
         if: env.NPM_TOKEN != ''
-        run: npm publish --workspaces --access public --provenance
+        run: |
+          for dir in packages/ir packages/static-gate packages/sandbox packages/attest packages/control-registry packages/cedar-proxy packages/adapters packages/hardener packages/mcp-ingest packages/oscal-export packages/eval-engine packages/verifier-kernel packages/enterprise-sinks packages/remediation-harness packages/cli; do
+            echo "=== Publishing $dir ==="
+            npm publish "./$dir" --access public --provenance
+          done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -53,7 +63,13 @@ jobs:
         if: env.NPM_TOKEN == ''
         run: echo "::notice::NPM_TOKEN is not set; skipping npm publish."
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release (idempotent)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "${{ steps.pack.outputs.tarball }}" --title "ARX $GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading tarball with --clobber"
+            gh release upload "$RELEASE_TAG" "${{ steps.pack.outputs.tarball }}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${{ steps.pack.outputs.tarball }}" --title "ARX $RELEASE_TAG" --generate-notes --verify-tag
+          fi

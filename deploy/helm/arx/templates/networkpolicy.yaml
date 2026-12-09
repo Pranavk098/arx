@@ -1,0 +1,136 @@
+{{- include "arx.validateAirGap" . -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $dns := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Values.networkPolicy.dnsNamespace)) "podSelector" (dict "matchLabels" .Values.networkPolicy.dnsPodLabels) }}
+# Sandbox pods: cluster DNS and the egress proxy, nothing else. The proxy is their only way out.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arx.fullname" . }}-sandbox-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "arx.name" . }}
+      app.kubernetes.io/component: sandbox
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - {{- toYaml $dns | nindent 10 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.egressProxy.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "arx.name" . }}
+              app.kubernetes.io/component: egress-proxy
+      ports:
+        - protocol: TCP
+          port: {{ .Values.egressProxy.port }}
+    {{- end }}
+{{- if .Values.egressProxy.enabled }}
+---
+# Only sandbox pods of this release may connect to the proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arx.fullname" . }}-egress-proxy-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "arx.name" . }}
+      app.kubernetes.io/component: egress-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "arx.name" . }}
+              app.kubernetes.io/component: sandbox
+      ports:
+        - protocol: TCP
+          port: {{ .Values.egressProxy.port }}
+{{- end }}
+---
+# Control plane: cluster DNS and the private ranges in networkPolicy.allowedCidrs. It opens no
+# outbound connection in 0.5.0, so it is given no path to the proxy. In air-gapped mode allowedCidrs
+# holds only RFC 1918 / unique-local ranges, so no packet can leave the VPC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arx.fullname" . }}-control-plane-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "arx.name" . }}
+      app.kubernetes.io/component: control-plane
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - {{- toYaml $dns | nindent 10 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- range .Values.networkPolicy.allowedCidrs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . | quote }}
+    {{- end }}
+{{- if .Values.egressProxy.enabled }}
+---
+# Egress proxy: cluster DNS plus egressProxy.egressCidrs on 80/443. With an empty list (air-gapped
+# mode) DNS is its only egress; the host allowlist it enforces is set on the Deployment.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "arx.fullname" . }}-egress-proxy-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "arx.name" . }}
+      app.kubernetes.io/component: egress-proxy
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - {{- toYaml $dns | nindent 10 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- range .Values.egressProxy.egressCidrs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . | quote }}
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+    {{- end }}
+{{- end }}
+{{- end }}

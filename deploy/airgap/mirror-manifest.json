@@ -1,0 +1,73 @@
+{
+  "manifestVersion": 1,
+  "arxVersion": "0.6.0",
+  "description": "Everything that crosses the air gap for ARX 0.6.0. Every digest and integrity value is null until the mirror step records it; see README.md, section 2.",
+  "images": [
+    {
+      "image": "arx/control-plane:0.6.0",
+      "role": "ARX control plane",
+      "origin": "Built from apps/control-plane at tag v0.6.0. No pipeline publishes this image; build it before mirroring (README.md, section 11)",
+      "digest": null,
+      "verify": [
+        "skopeo inspect --raw docker://registry.internal.example.com/arx/control-plane:0.6.0 | sha256sum",
+        "helm template arx deploy/helm/arx -f deploy/helm/arx/values-airgap.yaml > /tmp/arx-rendered.yaml && kubectl apply --dry-run=client -f /tmp/arx-rendered.yaml"
+      ]
+    },
+    {
+      "image": "arx/clean-room:v1",
+      "role": "Egress proxy image; the same image is the sandbox image",
+      "origin": "docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml build",
+      "digest": null,
+      "verify": [
+        "skopeo inspect --raw docker://registry.internal.example.com/arx/clean-room:v1 | sha256sum",
+        "docker run --rm --entrypoint id arx/clean-room:v1 -u",
+        "docker run --rm --entrypoint sha256sum arx/clean-room:v1 /opt/arx/egress-proxy.mjs"
+      ]
+    }
+  ],
+  "thirdPartyPackages": [
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "tarball": "zod-4.6.7.tgz",
+      "requiredBy": "@arx-sec/control-registry, @arx-sec/ir, @arx-sec/oscal-export, @arx-sec/remediation-harness, @arx-sec/verifier-kernel"
+    },
+    {
+      "name": "yaml",
+      "version": "2.9.1",
+      "tarball": "yaml-2.9.1.tgz",
+      "requiredBy": "@arx-sec/ir"
+    }
+  ],
+  "packages": [
+    { "name": "@arx-sec/adapters", "version": "0.6.0", "tarball": "arx-sec-adapters-0.6.0.tgz" },
+    { "name": "@arx-sec/attest", "version": "0.6.0", "tarball": "arx-sec-attest-0.6.0.tgz" },
+    { "name": "@arx-sec/cedar-proxy", "version": "0.6.0", "tarball": "arx-sec-cedar-proxy-0.6.0.tgz" },
+    { "name": "@arx-sec/cli", "version": "0.6.0", "tarball": "arx-sec-cli-0.6.0.tgz" },
+    { "name": "@arx-sec/control-registry", "version": "0.6.0", "tarball": "arx-sec-control-registry-0.6.0.tgz" },
+    { "name": "@arx-sec/enterprise-sinks", "version": "0.6.0", "tarball": "arx-sec-enterprise-sinks-0.6.0.tgz" },
+    { "name": "@arx-sec/eval-engine", "version": "0.6.0", "tarball": "arx-sec-eval-engine-0.6.0.tgz" },
+    { "name": "@arx-sec/hardener", "version": "0.6.0", "tarball": "arx-sec-hardener-0.6.0.tgz" },
+    { "name": "@arx-sec/ir", "version": "0.6.0", "tarball": "arx-sec-ir-0.6.0.tgz" },
+    { "name": "@arx-sec/mcp-ingest", "version": "0.6.0", "tarball": "arx-sec-mcp-ingest-0.6.0.tgz" },
+    { "name": "@arx-sec/oscal-export", "version": "0.6.0", "tarball": "arx-sec-oscal-export-0.6.0.tgz" },
+    { "name": "@arx-sec/remediation-harness", "version": "0.6.0", "tarball": "arx-sec-remediation-harness-0.6.0.tgz" },
+    { "name": "@arx-sec/sandbox", "version": "0.6.0", "tarball": "arx-sec-sandbox-0.6.0.tgz" },
+    { "name": "@arx-sec/static-gate", "version": "0.6.0", "tarball": "arx-sec-static-gate-0.6.0.tgz" },
+    { "name": "@arx-sec/verifier-kernel", "version": "0.6.0", "tarball": "arx-sec-verifier-kernel-0.6.0.tgz" }
+  ],
+  "verification": {
+    "prerequisites": [
+      "skopeo (on the connected host) and sha256sum",
+      "helm 3 and kubectl 1.25 or newer (inside the air-gapped environment)",
+      "Node.js 24 (inside the air-gapped environment, to run deploy/validate-deploy.mjs)"
+    ],
+    "commands": [
+      "sha256sum -c SHA256SUMS",
+      "for t in *.tgz; do tar -tzf \"$t\" > /dev/null || exit 1; done",
+      "node deploy/validate-deploy.mjs",
+      "helm lint deploy/helm/arx -f deploy/helm/arx/values-airgap.yaml",
+      "helm template arx deploy/helm/arx -n arx -f deploy/helm/arx/values-airgap.yaml > /tmp/arx-rendered.yaml && kubectl apply --dry-run=client -f /tmp/arx-rendered.yaml"
+    ]
+  }
+}

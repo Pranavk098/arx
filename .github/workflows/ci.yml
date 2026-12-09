@@ -33,6 +33,8 @@ jobs:
         run: node benchmarks/run-benchmark.mjs --mode offline
       - name: Run Watchman 10/10 adversarial release gate
         run: node benchmarks/watchman/validate-watchman.mjs
+      - name: Validate Helm, Terraform, and air-gap manifests
+        run: node deploy/validate-deploy.mjs
       - name: Frozen JSON Schemas are up to date
         if: matrix.os == 'ubuntu-latest'
         run: npm run schemas:export && git diff --exit-code -- packages/ir/schemas

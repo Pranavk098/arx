@@ -1,0 +1,33 @@
+# STRICTLY AIR-GAPPED OVERRIDE: zero internet egress.
+#
+# Apply on top of values.yaml with:  helm ... -f values.yaml -f values-airgap.yaml
+# What changes:
+#   1. Images come from a registry inside the VPC, pulled with a dockerconfigjson Secret.
+#   2. The egress-proxy keeps running but allows no host, so it only records refused attempts.
+#   3. NetworkPolicy permits only cluster DNS and the private ranges under networkPolicy.allowedCidrs.
+#   4. No outbound inference endpoint. A model server inside the VPC is the only option.
+# Fill in the three registry/secret placeholders before use; deploy/validate-deploy.mjs refuses public values.
+
+image:
+  registry: registry.internal.example.com
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: arx-registry-pull
+
+egressProxy:
+  image:
+    registry: registry.internal.example.com
+  allowHosts: []
+  egressCidrs: []
+
+baa:
+  endpoint: ""
+
+networkPolicy:
+  airGapped: true
+  # Pod, service and VPC CIDRs of the cluster. Every entry must be RFC 1918 or a unique local address.
+  allowedCidrs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16

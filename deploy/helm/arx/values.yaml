@@ -1,0 +1,171 @@
+# ARX chart defaults: PRIVATE VPC with BYO-BAA OUTBOUND INFERENCE.
+#
+# This is not the air-gapped configuration. Sandbox traffic can still leave the cluster through
+# exactly one choke point (the egress-proxy pod) and only for the hosts listed under
+# egressProxy.allowHosts. For a cluster with zero internet egress add  -f values-airgap.yaml
+# to every helm command. deploy/airgap/README.md explains the difference.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Control-plane image. Public registries (docker.io, ghcr.io, quay.io, ...) are refused by
+# deploy/validate-deploy.mjs when values-airgap.yaml is in effect.
+image:
+  registry: docker.io
+  repository: arx/control-plane
+  # Empty selects .Chart.AppVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# dockerconfigjson Secrets for private registries, created outside the chart. Required in air-gap mode.
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  # Empty selects a name derived from the release. The token is never mounted (see serviceaccount.yaml).
+  name: ""
+  annotations: {}
+
+controlPlane:
+  # SQLite on a ReadWriteOnce volume has exactly one writer. Raise this only after the state moves
+  # to a database designed for more than one writer; the Deployment uses strategy Recreate for the same reason.
+  replicas: 1
+  # Container port. The Service, probes and HPA all use it.
+  port: 8080
+  # Directory holding the SQLite database. It is the mount point of the data PVC.
+  dataDir: /data
+  # Existing Secret whose keys become environment variables. It must provide ARX_CP_SESSION_SECRET
+  # (32 characters or more): the control plane exits without it. Created outside the chart.
+  envFromSecret: arx-control-plane
+  # Existing ConfigMap holding config.json (trusted identity providers, tenant signing keys). It is
+  # mounted read-only and its path is passed as ARX_CP_CONFIG. Empty starts without one.
+  configMap: ""
+  # Extra environment variables: [{ name: ..., value: ... }] or any env entry Helm can render.
+  env: []
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+egressProxy:
+  enabled: true
+  image:
+    registry: docker.io
+    repository: arx/clean-room
+    tag: v1
+    pullPolicy: IfNotPresent
+  port: 3128
+  replicas: 2
+  # Hosts the proxy connects to: exact names, or *.example.com for subdomains only. Anything else
+  # is refused with 403 and logged. Must cover the host of baa.endpoint when one is set.
+  allowHosts:
+    - bedrock-runtime.us-east-1.amazonaws.com
+    - bedrock.us-east-1.amazonaws.com
+  # CIDRs the proxy pod may send packets to. The host list above decides per request; this list
+  # only exists so IPv6 clusters can add ::/0.
+  egressCidrs:
+    - 0.0.0.0/0
+
+# Inference endpoint with a signed BAA and zero-retention terms (ADR-006, I-9): https on port 443.
+# The chart requires egressProxy.allowHosts to cover its host. Sandbox sessions use it; the control
+# plane itself opens no outbound connection in 0.6.0.
+# Examples: https://bedrock-runtime.<region>.amazonaws.com, https://<region>-aiplatform.googleapis.com,
+# https://<resource>.openai.azure.com, or a gateway inside your VPC. Empty disables outbound inference.
+baa:
+  endpoint: https://bedrock-runtime.us-east-1.amazonaws.com
+
+# Evidence bucket with immutable retention, created by the deploy/terraform modules. The control
+# plane at 0.6.0 does not write to it yet, so these values configure nothing that runs today; the
+# chart only refuses a mode other than COMPLIANCE, which can be removed by a privileged user.
+worm:
+  enabled: false
+  # s3-object-lock | gcs-retention | local-worm
+  backend: s3-object-lock
+  bucket: ""
+  region: us-east-1
+  mode: COMPLIANCE
+  retentionDays: 2190
+
+networkPolicy:
+  enabled: true
+  # true = strictly air-gapped (set by values-airgap.yaml). The chart then refuses to render while any
+  # public destination remains configured.
+  airGapped: false
+  # Cluster DNS. Pods are allowed UDP and TCP 53 to these pods only.
+  dnsNamespace: kube-system
+  dnsPodLabels:
+    k8s-app: kube-dns
+  # Internal destinations the control plane may reach directly: private endpoints for storage,
+  # key management, the identity provider and any in-VPC service. Use RFC 1918 / ULA ranges.
+  # In air-gap mode every entry must be a private range.
+  allowedCidrs: []
+
+persistence:
+  enabled: true
+  size: 10Gi
+  # Empty selects the cluster default StorageClass.
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  # Name of a PersistentVolumeClaim created outside the chart, for example one restored from a
+  # snapshot. When set, the chart mounts it and creates no claim of its own.
+  existingClaim: ""
+
+# Applies to every container of every pod in this chart. The same values are set at container level in
+# the templates so that a later override of this block cannot weaken the pod.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 2Gi
+
+service:
+  type: ClusterIP
+  port: 80
+  # For a private load balancer, for example:
+  #   service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+  #   networking.gke.io/load-balancer-type: Internal
+  #   service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: arx.internal.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  # Required when ingress is enabled: the chart fails to render without a TLS block.
+  tls:
+    - secretName: arx-tls
+      hosts:
+        - arx.internal.example.com
+
+podDisruptionBudget:
+  enabled: true
+  # A single SQLite replica cannot stay available during a node drain. Allowing one unavailable pod
+  # lets drains finish; set minAvailable instead once replicas is greater than one.
+  maxUnavailable: 1
+  minAvailable: ""
+
+autoscaling:
+  # Keep disabled while state is on the local SQLite volume (single writer). Enable together with
+  # an external database and controlPlane.replicas above one.
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80

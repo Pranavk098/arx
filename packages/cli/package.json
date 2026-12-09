@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "ARX single-binary self-hosted CLI (`arx`) wiring IR ingestion, the L1 static gate, deterministic hardening, client-side patching, SKILLCLASH compilation, activation indexing and behavioral evaluation.",
   "private": false,
   "type": "module",
@@ -32,20 +32,20 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/adapters": "0.5.0",
-    "@arx-sec/attest": "0.5.0",
-    "@arx-sec/cedar-proxy": "0.5.0",
-    "@arx-sec/control-registry": "0.5.0",
-    "@arx-sec/enterprise-sinks": "0.5.0",
-    "@arx-sec/eval-engine": "0.5.0",
-    "@arx-sec/hardener": "0.5.0",
-    "@arx-sec/ir": "0.5.0",
-    "@arx-sec/mcp-ingest": "0.5.0",
-    "@arx-sec/oscal-export": "0.5.0",
-    "@arx-sec/remediation-harness": "0.5.0",
-    "@arx-sec/sandbox": "0.5.0",
-    "@arx-sec/static-gate": "0.5.0",
-    "@arx-sec/verifier-kernel": "0.5.0"
+    "@arx-sec/adapters": "0.6.0",
+    "@arx-sec/attest": "0.6.0",
+    "@arx-sec/cedar-proxy": "0.6.0",
+    "@arx-sec/control-registry": "0.6.0",
+    "@arx-sec/enterprise-sinks": "0.6.0",
+    "@arx-sec/eval-engine": "0.6.0",
+    "@arx-sec/hardener": "0.6.0",
+    "@arx-sec/ir": "0.6.0",
+    "@arx-sec/mcp-ingest": "0.6.0",
+    "@arx-sec/oscal-export": "0.6.0",
+    "@arx-sec/remediation-harness": "0.6.0",
+    "@arx-sec/sandbox": "0.6.0",
+    "@arx-sec/static-gate": "0.6.0",
+    "@arx-sec/verifier-kernel": "0.6.0"
   },
   "keywords": [
     "arx",

@@ -1,0 +1,108 @@
+{{- include "arx.validateAirGap" . -}}
+{{- if .Values.egressProxy.enabled }}
+{{- if .Values.baa.endpoint }}
+{{- $baaHost := (urlParse .Values.baa.endpoint).hostname }}
+{{- $covered := false }}
+{{- range .Values.egressProxy.allowHosts }}
+{{- if or (eq . $baaHost) (and (hasPrefix "*." .) (hasSuffix (trimPrefix "*." .) $baaHost)) }}
+{{- $covered = true }}
+{{- end }}
+{{- end }}
+{{- if not $covered }}
+{{- fail (printf "arx: egressProxy.allowHosts must cover %q, the host of baa.endpoint" $baaHost) }}
+{{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "arx.fullname" . }}-egress-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+spec:
+  replicas: {{ .Values.egressProxy.replicas }}
+  selector:
+    matchLabels:
+      {{- include "arx.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: egress-proxy
+  template:
+    metadata:
+      labels:
+        {{- include "arx.labels" . | nindent 8 }}
+        app.kubernetes.io/component: egress-proxy
+      annotations:
+        checksum/config: {{ dict "allowHosts" .Values.egressProxy.allowHosts "port" .Values.egressProxy.port | toJson | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "arx.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.controlPlane.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controlPlane.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: egress-proxy
+          image: {{ include "arx.image" (dict "image" .Values.egressProxy.image "root" .) }}
+          imagePullPolicy: {{ .Values.egressProxy.image.pullPolicy }}
+          # Standalone entrypoint from packages/sandbox/src/egress-proxy.ts, configured by environment only.
+          command:
+            - node
+            - /opt/arx/egress-proxy.mjs
+          ports:
+            - name: proxy
+              containerPort: {{ .Values.egressProxy.port }}
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: EGRESS_LISTEN_HOST
+              value: 0.0.0.0
+            - name: EGRESS_PORT
+              value: {{ .Values.egressProxy.port | quote }}
+            - name: EGRESS_LOG_FILE
+              value: /var/log/egress/egress.ndjson
+            - name: EGRESS_ALLOW_HOSTS
+              value: {{ join "," .Values.egressProxy.allowHosts | quote }}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              # Same ceiling as the clean-room compose file.
+              memory: 256Mi
+          volumeMounts:
+            - name: egress-logs
+              mountPath: /var/log/egress
+          # The proxy answers plain HTTP with 403 and has no health route, so the probes only open the port.
+          livenessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        # One NDJSON line per allow/deny decision. Lost with the pod: ship it to your SIEM from here if needed.
+        - name: egress-logs
+          emptyDir: {}
+{{- end }}

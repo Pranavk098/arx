@@ -1,0 +1,32 @@
+{
+  "name": "@arx-sec/control-plane",
+  "version": "0.6.0",
+  "description": "ARX self-hosted enterprise control plane: multi-tenant Agent & MCP registry, SSO/SCIM 2.0/RBAC, signed SOC 2 CC8.1 change approvals, fleet drift monitor and zero-CDN dashboard.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "start": "node dist/main.js",
+    "test": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@arx-sec/control-registry": "0.6.0",
+    "@arx-sec/ir": "0.6.0",
+    "@arx-sec/mcp-ingest": "0.6.0",
+    "@arx-sec/oscal-export": "0.6.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

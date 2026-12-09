@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arx.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "arx.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: control-plane
+{{- if .Values.egressProxy.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "arx.fullname" . }}-egress-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "arx.labels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+spec:
+  type: ClusterIP
+  ports:
+    - name: proxy
+      port: {{ .Values.egressProxy.port }}
+      targetPort: proxy
+      protocol: TCP
+  selector:
+    {{- include "arx.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: egress-proxy
+{{- end }}

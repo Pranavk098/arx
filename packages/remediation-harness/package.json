@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/remediation-harness",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Confined read/propose-only agentic remediation harness: typed 4-tool Proposer surface, deterministic-first Tier 0 -> Tier 1 -> Tier 2 cross-family escalation, mandatory 4-gate Verifier Kernel proofs, OSCAL attachment and human-approval-locked proof-carrying PR payloads.",
   "private": false,
   "type": "module",
@@ -29,13 +29,13 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/attest": "0.5.0",
-    "@arx-sec/control-registry": "0.5.0",
-    "@arx-sec/hardener": "0.5.0",
-    "@arx-sec/ir": "0.5.0",
-    "@arx-sec/oscal-export": "0.5.0",
-    "@arx-sec/static-gate": "0.5.0",
-    "@arx-sec/verifier-kernel": "0.5.0",
+    "@arx-sec/attest": "0.6.0",
+    "@arx-sec/control-registry": "0.6.0",
+    "@arx-sec/hardener": "0.6.0",
+    "@arx-sec/ir": "0.6.0",
+    "@arx-sec/oscal-export": "0.6.0",
+    "@arx-sec/static-gate": "0.6.0",
+    "@arx-sec/verifier-kernel": "0.6.0",
     "zod": "^4.6.7"
   },
   "engines": {

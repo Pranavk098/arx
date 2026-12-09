@@ -1,0 +1,43 @@
+/**
+ * Self-hosted entrypoint (`npm start`). Configuration comes from the environment:
+ *
+ *   ARX_CP_DB              SQLite file path (default ./control-plane.sqlite)
+ *   ARX_CP_PORT / ARX_CP_HOST   listen address (default 8080 / 127.0.0.1)
+ *   ARX_CP_SESSION_SECRET  HMAC key for session tokens (≥ 32 chars, required)
+ *   ARX_CP_CONFIG          JSON file: { "trustedIdps": TrustedIdpConfig[],
+ *                                       "tenantSigningKeys": { "<tenantId>": "<ed25519 pkcs8 PEM path>" } }
+ */
+import { readFileSync } from 'node:fs';
+import { TenantKeyring } from './approvals.js';
+import type { TrustedIdpConfig } from './auth.js';
+import { createControlPlaneServer } from './server.js';
+import { ControlPlaneStore } from './store.js';
+
+interface FileConfig {
+  trustedIdps?: TrustedIdpConfig[];
+  tenantSigningKeys?: Record<string, string>;
+}
+
+const env = process.env;
+const secret = env.ARX_CP_SESSION_SECRET;
+if (!secret || secret.length < 32) {
+  console.error('ARX_CP_SESSION_SECRET must be set to at least 32 characters');
+  process.exit(1);
+}
+const config: FileConfig = env.ARX_CP_CONFIG ? (JSON.parse(readFileSync(env.ARX_CP_CONFIG, 'utf8')) as FileConfig) : {};
+const keyring = new TenantKeyring();
+for (const [tenantId, keyPath] of Object.entries(config.tenantSigningKeys ?? {})) keyring.set(tenantId, readFileSync(keyPath, 'utf8'));
+
+const store = new ControlPlaneStore(env.ARX_CP_DB ?? 'control-plane.sqlite');
+const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [] });
+const { url } = await cp.listen(Number(env.ARX_CP_PORT ?? 8080), env.ARX_CP_HOST ?? '127.0.0.1');
+console.log(`ARX control plane listening on ${url}`);
+
+const shutdown = (): void => {
+  void cp.close().finally(() => {
+    store.close();
+    process.exit(0);
+  });
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
