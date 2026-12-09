@@ -31,6 +31,8 @@ jobs:
         run: node benchmarks/validate-suites.mjs
       - name: Run offline CLI benchmark
         run: node benchmarks/run-benchmark.mjs --mode offline
+      - name: Run Watchman 10/10 adversarial release gate
+        run: node benchmarks/watchman/validate-watchman.mjs
       - name: Frozen JSON Schemas are up to date
         if: matrix.os == 'ubuntu-latest'
         run: npm run schemas:export && git diff --exit-code -- packages/ir/schemas

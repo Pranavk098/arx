@@ -18,6 +18,8 @@
     { "path": "../cedar-proxy" },
     { "path": "../control-registry" },
     { "path": "../oscal-export" },
-    { "path": "../verifier-kernel" }
+    { "path": "../verifier-kernel" },
+    { "path": "../remediation-harness" },
+    { "path": "../enterprise-sinks" }
   ]
 }

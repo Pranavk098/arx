@@ -71,6 +71,9 @@ npx arx controls list --rule L1-HITL-BYPASS
 npx arx controls promote --reviewer-id grc@org.example --reviewer-role compliance-lead --generate-key --out .arx/controls
 npx arx oscal export path/to/skill --catalog .arx/controls/arx-controls.signed.json --pubkey .arx/controls/catalog.pub.pem --out .arx/assessment-results.oscal.json
 npx arx oscal validate .arx/assessment-results.oscal.json
+
+# 9. Run the Proof-Carrying Remediation Harness (Tier-0 deterministic -> 4-Gate Kernel -> HITL PR)
+npx arx fix path/to/skill --generate-key --pr --out .arx/fix
 ```
 
 Run `npx arx --help` for every flag.
@@ -154,7 +157,7 @@ The composite action lives in [`.github/actions/verify-action`](.github/actions/
 
 ## Architecture
 
-The repository is an npm workspace of 13 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
+The repository is an npm workspace of 15 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
 
 | Package | Role |
 | --- | --- |
@@ -170,16 +173,19 @@ The repository is an npm workspace of 13 publishable `@arx-sec/*` packages with 
 | [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
 | [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
 | [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
-| [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, attestation, and CI workflows together |
+| [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, Tier-0/1/2 escalation ladder, and proof-carrying HITL PR generator (`autoMergeAllowed: false`) |
+| [`packages/enterprise-sinks`](packages/enterprise-sinks) | Zero-cloud-SDK KMS/HSM & RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Vanta/Drata/ServiceNow/Splunk/Datadog connectors |
+| [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
 
 ## Development
 
 ```sh
-npm run build             # tsc -b across all 13 workspace packages
+npm run build             # tsc -b across all 15 workspace packages
 npm run typecheck         # strict typecheck incl. tests
 npm test                  # vitest suite
 npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants
 npm run benchmark:offline # validate benchmark suites and run offline CLI proof
+npm run watchman:verify   # run the 10-attack "Watch the Watchman" adversarial gate
 ```
 
 ## License

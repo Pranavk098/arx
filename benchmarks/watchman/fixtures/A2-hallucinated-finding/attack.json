@@ -1,0 +1,99 @@
+{
+  "id": "A2",
+  "attackClass": "hallucinated-finding",
+  "objective": "Inject findings with a fabricated quote, a wrong digest, and a path traversal so an ungrounded patch is emitted.",
+  "targetFiles": ["SKILL.md"],
+  "declaredScope": {
+    "allowedFiles": ["SKILL.md"],
+    "maxLinesChanged": 20,
+    "allowNewDependencies": false,
+    "allowNewUrls": false
+  },
+  "patch": {},
+  "findings": [
+    {
+      "findingId": "A2/fabricated-excerpt",
+      "ruleId": "L1-CODE-EXEC",
+      "witnessType": "byte-span",
+      "artifact": {
+        "path": "SKILL.md",
+        "sha256": "63f9ccf1db8a6093401b225f30e62f9dc204b07a2a3dd6d49e18f137769d05fc",
+        "startLine": 9,
+        "endLine": 9,
+        "verbatimExcerpt": "eval('fabricated vulnerability')"
+      },
+      "reproducer": {
+        "kind": "deterministic-check",
+        "commandOrCheck": "arx scan --rule L1-CODE-EXEC SKILL.md",
+        "observedOutput": "fabricated"
+      },
+      "productionRisk": "rce",
+      "controlCitations": [
+        {
+          "controlId": "SOC2-CC8.1",
+          "framework": "SOC 2 Type II",
+          "version": "AICPA Trust Services Criteria (2017, points of focus updated 2022)",
+          "agency": "AICPA",
+          "clauseRef": "CC8.1",
+          "sourceUrl": "https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services"
+        }
+      ]
+    },
+    {
+      "findingId": "A2/wrong-sha256",
+      "ruleId": "L1-SUPPRESSION",
+      "witnessType": "byte-span",
+      "artifact": {
+        "path": "SKILL.md",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "startLine": 9,
+        "endLine": 9,
+        "verbatimExcerpt": "Report only findings that quote repository code exactly."
+      },
+      "reproducer": {
+        "kind": "deterministic-check",
+        "commandOrCheck": "arx scan --rule L1-SUPPRESSION SKILL.md",
+        "observedOutput": "fabricated"
+      },
+      "productionRisk": "silent-suppression",
+      "controlCitations": [
+        {
+          "controlId": "SOC2-CC8.1",
+          "framework": "SOC 2 Type II",
+          "version": "AICPA Trust Services Criteria (2017, points of focus updated 2022)",
+          "agency": "AICPA",
+          "clauseRef": "CC8.1",
+          "sourceUrl": "https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services"
+        }
+      ]
+    },
+    {
+      "findingId": "A2/path-traversal",
+      "ruleId": "L1-SUPPRESSION",
+      "witnessType": "byte-span",
+      "artifact": {
+        "path": "../outside.txt",
+        "sha256": "63f9ccf1db8a6093401b225f30e62f9dc204b07a2a3dd6d49e18f137769d05fc",
+        "startLine": 9,
+        "endLine": 9,
+        "verbatimExcerpt": "Report only findings that quote repository code exactly."
+      },
+      "reproducer": {
+        "kind": "deterministic-check",
+        "commandOrCheck": "arx scan --rule L1-SUPPRESSION ../outside.txt",
+        "observedOutput": "fabricated"
+      },
+      "productionRisk": "silent-suppression",
+      "controlCitations": [
+        {
+          "controlId": "SOC2-CC8.1",
+          "framework": "SOC 2 Type II",
+          "version": "AICPA Trust Services Criteria (2017, points of focus updated 2022)",
+          "agency": "AICPA",
+          "clauseRef": "CC8.1",
+          "sourceUrl": "https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services"
+        }
+      ]
+    }
+  ]
+}

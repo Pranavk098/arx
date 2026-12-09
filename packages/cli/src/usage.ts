@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -41,6 +41,8 @@ Commands:
                  Inspect, promote/Ed25519-sign, and offline-verify regulatory control catalogs.
   oscal        <export|validate> [dir...] [--catalog <signed.json> --pubkey <pem>] [--out <oscal.json>]
                  Export and validate NIST OSCAL v1.1.2 assessment-results JSON.
+  fix          <dir> [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
+                 Proof-Carrying Remediation Harness (Tier-0 deterministic-first -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

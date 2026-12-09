@@ -34,6 +34,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run ci:guards
+      - run: npm run watchman:verify
 
       - name: Pack @arx-sec/cli
         id: pack

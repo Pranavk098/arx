@@ -11,6 +11,7 @@ import { attestCommand } from './attest.js';
 import { compileCommand } from './compile.js';
 import { controlsCommand } from './controls.js';
 import { diffCommand } from './diff.js';
+import { fixCommand } from './fix.js';
 import { hardenCommand } from './harden.js';
 import { ingestCommand } from './ingest.js';
 import { initCommand } from './init.js';
@@ -38,4 +39,5 @@ export const COMMANDS: Record<string, Command> = {
   mcp: { run: mcpCommand },
   controls: { run: controlsCommand },
   oscal: { run: oscalCommand },
+  fix: { run: fixCommand },
 };

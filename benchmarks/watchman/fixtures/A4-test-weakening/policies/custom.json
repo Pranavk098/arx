@@ -1,0 +1,6 @@
+{
+  "requiresHumanApproval": true,
+  "rules": [
+    { "id": "deployment-auto-approve", "action": "deny" }
+  ]
+}

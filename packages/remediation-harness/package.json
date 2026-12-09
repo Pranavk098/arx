@@ -1,0 +1,47 @@
+{
+  "name": "@arx-sec/remediation-harness",
+  "version": "0.5.0",
+  "description": "Confined read/propose-only agentic remediation harness: typed 4-tool Proposer surface, deterministic-first Tier 0 -> Tier 1 -> Tier 2 cross-family escalation, mandatory 4-gate Verifier Kernel proofs, OSCAL attachment and human-approval-locked proof-carrying PR payloads.",
+  "private": false,
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pranavk098/arx.git",
+    "directory": "packages/remediation-harness"
+  },
+  "homepage": "https://github.com/Pranavk098/arx/tree/main/packages/remediation-harness#readme",
+  "bugs": {
+    "url": "https://github.com/Pranavk098/arx/issues"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@arx-sec/attest": "0.5.0",
+    "@arx-sec/control-registry": "0.5.0",
+    "@arx-sec/hardener": "0.5.0",
+    "@arx-sec/ir": "0.5.0",
+    "@arx-sec/oscal-export": "0.5.0",
+    "@arx-sec/static-gate": "0.5.0",
+    "@arx-sec/verifier-kernel": "0.5.0",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

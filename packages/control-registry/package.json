@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/control-registry",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Signed, versioned control catalog and verified citation lookup for ARX evidence.",
   "private": false,
   "type": "module",
@@ -30,7 +30,7 @@
     "catalog:sign": "tsx src/build-default-catalog.ts"
   },
   "dependencies": {
-    "@arx-sec/ir": "0.4.0",
+    "@arx-sec/ir": "0.5.0",
     "zod": "^4.6.7"
   },
   "engines": {
