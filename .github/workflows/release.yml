@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.6.0)'
+        description: 'Release tag to publish (e.g. v1.0.0)'
         required: true
 
 permissions:
@@ -47,13 +47,16 @@ jobs:
       - run: npm run benchmark:remediation
       - run: npm run watchman:verify
       - run: npm run deploy:verify
+      - run: npm run release:smoke
 
-      - name: Pack @arx-sec/cli
+      - name: Pack @arx-sec/cli and generate CycloneDX 1.6 SBOM
         id: pack
         run: |
           mkdir -p release
           file="$(npm pack --workspace @arx-sec/cli --pack-destination release | tail -n 1)"
+          node scripts/generate-sbom.mjs --out release/arx-sbom.cdx.json
           echo "tarball=release/$file" >> "$GITHUB_OUTPUT"
+          echo "sbom=release/arx-sbom.cdx.json" >> "$GITHUB_OUTPUT"
 
       - name: Publish public @arx-sec/* packages to npm (OIDC Trusted Publishing)
         run: |
@@ -68,13 +71,23 @@ jobs:
             npm publish "./$dir" --access public --provenance
           done
 
-      - name: Create GitHub Release (idempotent)
+      - name: Create GitHub Release (idempotent, retried on transient API errors)
         env:
           GH_TOKEN: ${{ github.token }}
+          TARBALL_PATH: ${{ steps.pack.outputs.tarball }}
+          SBOM_PATH: ${{ steps.pack.outputs.sbom }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists; uploading tarball with --clobber"
-            gh release upload "$RELEASE_TAG" "${{ steps.pack.outputs.tarball }}" --clobber
-          else
-            gh release create "$RELEASE_TAG" "${{ steps.pack.outputs.tarball }}" --title "ARX $RELEASE_TAG" --generate-notes --verify-tag
-          fi
+          for attempt in 1 2 3; do
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              echo "Release $RELEASE_TAG already exists; uploading assets with --clobber (attempt $attempt)"
+              if gh release upload "$RELEASE_TAG" "$TARBALL_PATH" "$SBOM_PATH" --clobber; then exit 0; fi
+            else
+              echo "Creating release $RELEASE_TAG with tarball + CycloneDX SBOM (attempt $attempt)"
+              if gh release create "$RELEASE_TAG" "$TARBALL_PATH" "$SBOM_PATH" --title "ARX $RELEASE_TAG" --generate-notes --verify-tag; then exit 0; fi
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::GitHub Release API call failed on attempt $attempt; retrying in 10s..."
+              sleep 10
+            fi
+          done
+          exit 1

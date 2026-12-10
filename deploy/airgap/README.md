@@ -1,6 +1,6 @@
 # ARX deployment: private VPC and air-gapped operation
 
-This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 0.9.0.
+This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 1.0.0.
 It covers two different operating modes. Read the next section before choosing a values file.
 
 ## 1. Two modes, one chart
@@ -19,7 +19,7 @@ deployment is not air-gapped, even when the VPC has no internet gateway. The rea
 (`docs/enterprise/02-ARX-ENTERPRISE-READINESS-GAP-AND-BUILD-PLAN.md`) treats the two as separate
 deliverables for this reason.
 
-The control plane itself opens no outbound connection in 0.9.0. Its NetworkPolicy allows cluster
+The control plane opens outbound connections only when cloud WORM sinks (`ARX_CP_WORM_MODE=s3|gcs`) are configured; in `local` WORM mode (or disabled), it makes no outbound requests. Its NetworkPolicy allows cluster
 DNS and the ranges in `networkPolicy.allowedCidrs`, which in air-gapped mode are private ranges only.
 Only sandbox pods may use the proxy.
 
@@ -52,18 +52,14 @@ Checked, on the commit that added this directory:
   Kubernetes 1.29.0 schemas.
 - `terraform validate` and `terraform fmt -check` pass for all three modules, with `hashicorp/aws`
   5.100.0, `hashicorp/google` 6.50.0 and `hashicorp/azurerm` 4.81.0.
-- The control plane at 0.9.0, started from source with the variables the chart sets and a fresh data
-  directory, writes its database there and answers `GET /healthz` with `200`. It was not run from a
-  container image.
+- The control plane container image (`apps/control-plane/Dockerfile`, multi-stage `uid 10001` non-root) is built and verified on every push to `main` in `.github/workflows/k8s-smoke.yml` (installing the Helm chart into a real ephemeral `kind` cluster, asserting `uid 10001`, read-only rootfs write refusal, `/data/worm` local WORM write probe, and `GET /healthz` returning `200`).
 - `node deploy/validate-deploy.mjs` and `npm run ci:guards` exit 0.
 
 Not checked:
 
-- No module has been applied to an AWS, Google Cloud or Azure account. `terraform validate` proves
+- No Terraform module has been applied to an AWS, Google Cloud or Azure account. `terraform validate` proves
   that the configuration matches the provider schemas. It does not prove that the cloud accepts it.
-- No release has been installed into a cluster, and no container image of the control plane has
-  been built.
-- The acceptance procedure in section 10 has not been run in an air-gapped environment.
+- The acceptance procedure in section 10 has not been run in a physically air-gapped customer environment.
 
 Run section 10 in your own environment before you rely on the result.
 
@@ -73,26 +69,26 @@ You need `git`, Node.js 24, npm, Docker with the Compose plugin and `skopeo`.
 
 ```sh
 git clone https://github.com/Pranavk098/arx.git && cd arx
-git checkout v0.9.0
+git checkout v1.0.0
 
-# 1. Images as OCI archives.
-#    The repository has no Dockerfile for the control plane and the release workflow publishes
-#    npm packages only. Build arx/control-plane:0.9.0 from apps/control-plane first; see section 11.
-skopeo copy docker-daemon:arx/control-plane:0.9.0 oci-archive:arx-control-plane-0.9.0.oci
-npm run typecheck            # the sandbox Dockerfile copies dist/egress-proxy.js
+# 1. Images as OCI archives (build locally from apps/control-plane/Dockerfile, or pull ghcr.io/pranavk098/arx-control-plane:1.0.0).
+docker build -f apps/control-plane/Dockerfile -t arx/control-plane:1.0.0 .
+skopeo copy docker-daemon:arx/control-plane:1.0.0 oci-archive:arx-control-plane-1.0.0.oci
+npm run build                # builds workspace dist/ including packages/sandbox/dist/egress-proxy.js
 docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml build
 skopeo copy docker-daemon:arx/clean-room:v1 oci-archive:arx-clean-room-v1.oci
 
-# 2. npm tarballs: the fifteen @arx-sec packages and their two runtime dependencies.
+# 2. npm tarballs: all sixteen @arx-sec packages and their two runtime dependencies.
 mkdir bundle && cd bundle
-npm pack @arx-sec/adapters@0.9.0 @arx-sec/attest@0.9.0 @arx-sec/cedar-proxy@0.9.0 \
-  @arx-sec/cli@0.9.0 @arx-sec/control-registry@0.9.0 @arx-sec/enterprise-sinks@0.9.0 \
-  @arx-sec/eval-engine@0.9.0 @arx-sec/hardener@0.9.0 @arx-sec/ir@0.9.0 @arx-sec/mcp-ingest@0.9.0 \
-  @arx-sec/oscal-export@0.9.0 @arx-sec/remediation-harness@0.9.0 @arx-sec/sandbox@0.9.0 \
-  @arx-sec/static-gate@0.9.0 @arx-sec/verifier-kernel@0.9.0 zod@4.6.7 yaml@2.9.1
+npm pack @arx-sec/adapters@1.0.0 @arx-sec/attest@1.0.0 @arx-sec/cedar-proxy@1.0.0 \
+  @arx-sec/cli@1.0.0 @arx-sec/control-registry@1.0.0 @arx-sec/enterprise-sinks@1.0.0 \
+  @arx-sec/eval-engine@1.0.0 @arx-sec/hardener@1.0.0 @arx-sec/ir@1.0.0 @arx-sec/mcp-ingest@1.0.0 \
+  @arx-sec/oscal-export@1.0.0 @arx-sec/remediation-harness@1.0.0 @arx-sec/sandbox@1.0.0 \
+  @arx-sec/static-gate@1.0.0 @arx-sec/verifier-kernel@1.0.0 @arx-sec/workflow-scanner@1.0.0 \
+  zod@4.6.7 yaml@2.9.1
 
 # 3. Record the image digests in mirror-manifest.json (the "digest" fields are null until you do).
-skopeo inspect --raw oci-archive:../arx-control-plane-0.9.0.oci | sha256sum
+skopeo inspect --raw oci-archive:../arx-control-plane-1.0.0.oci | sha256sum
 skopeo inspect --raw oci-archive:arx-clean-room-v1.oci | sha256sum
 
 # 4. Checksums for everything that crosses the air gap.
@@ -128,12 +124,11 @@ terraform plan  -var region=us-east-1 \
 terraform apply
 ```
 
-The modules create the evidence bucket, its key and write-only access for the control plane. The
-control plane at 0.9.0 does not write to that bucket yet: no code in the release reads the `worm.*`
-values. The chart checks them (`worm.mode` must be `COMPLIANCE`, because a `GOVERNANCE` retention can
-be removed by a privileged user) and passes them to nothing. Writing evidence to the bucket from
-the control plane is work that has not been done; `@arx-sec/enterprise-sinks` has the S3 Object Lock
-and GCS retention writers for it.
+The modules create the evidence bucket, its key and write-only access for the control plane. When
+`worm.enabled` is `true`, the chart wires `ARX_CP_WORM_MODE`, `ARX_CP_WORM_BUCKET`, `ARX_CP_WORM_REGION`,
+`ARX_CP_WORM_RETENTION_DAYS`, and `ARX_CP_WORM_LOCAL_DIR` into `apps/control-plane` (`src/worm-sink.ts`),
+which persists signed approvals and explicit evidence flushes through `@arx-sec/enterprise-sinks`
+(`COMPLIANCE` mode only).
 
 Three properties of these modules deserve attention before the first `apply`:
 
@@ -168,7 +163,7 @@ cd bundle && sha256sum -c SHA256SUMS && for t in *.tgz; do tar -tzf "$t" > /dev/
 node deploy/validate-deploy.mjs
 
 # 1. Import the images.
-skopeo copy oci-archive:arx-control-plane-0.9.0.oci docker://registry.internal.example.com/arx/control-plane:0.9.0
+skopeo copy oci-archive:arx-control-plane-1.0.0.oci docker://registry.internal.example.com/arx/control-plane:1.0.0
 skopeo copy oci-archive:arx-clean-room-v1.oci        docker://registry.internal.example.com/arx/clean-room:v1
 
 # 2. Namespace, the pull secret and the session secret. The chart creates neither Secret.
@@ -191,8 +186,8 @@ helm upgrade --install arx deploy/helm/arx --namespace arx -f deploy/helm/arx/va
 For the private VPC mode leave out `-f deploy/helm/arx/values-airgap.yaml` and set `baa.endpoint`
 and `egressProxy.allowHosts` to your inference provider.
 
-The CLI on a host inside the VPC: publish the seventeen tarballs to your internal npm registry, then
-`npm install -g @arx-sec/cli@0.9.0 --registry <internal registry URL>`. The fifteen `@arx-sec`
+The CLI on a host inside the VPC: publish the eighteen tarballs to your internal npm registry, then
+`npm install -g @arx-sec/cli@1.0.0 --registry <internal registry URL>`. The sixteen `@arx-sec`
 tarballs alone are not enough for `npm install`: the packages import `zod` and `yaml`.
 
 ### Secrets
@@ -211,7 +206,7 @@ Do not put secret values in a values file. To generate the session secret:
 ### What the chart passes to the control plane
 
 The chart sets these environment variables. They are the ones `apps/control-plane/src/main.ts`
-reads at 0.9.0:
+reads at 1.0.0:
 
 | Variable | Set from | Purpose |
 |---|---|---|
@@ -220,6 +215,7 @@ reads at 0.9.0:
 | `ARX_CP_HOST` | fixed to `0.0.0.0` | The program's default is loopback, which the Service and the kubelet probes cannot reach |
 | `ARX_CP_CONFIG` | `controlPlane.configMap` | Path of the mounted `config.json`. Set only when a ConfigMap is named |
 | `ARX_CP_SESSION_SECRET` | `controlPlane.envFromSecret` | Key for session tokens. The program exits without it |
+| `ARX_CP_WORM_*` | `worm.*` (when `worm.enabled: true`) | Live WORM persistence (`ARX_CP_WORM_MODE`, `ARX_CP_WORM_BUCKET`, `ARX_CP_WORM_REGION`, `ARX_CP_WORM_RETENTION_DAYS`, `ARX_CP_WORM_LOCAL_DIR`) |
 
 The image must run `node dist/main.js` of `@arx-sec/control-plane`, answer `GET /healthz` on
 `ARX_CP_PORT` with a success status, run as user 10001, and write only below `controlPlane.dataDir`
@@ -300,7 +296,7 @@ Delete the claim yourself when the data is no longer needed.
 
    ```sh
    helm upgrade arx deploy/helm/arx --namespace arx -f deploy/helm/arx/values-airgap.yaml \
-     --set image.tag=0.9.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
+     --set image.tag=1.0.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
    ```
 
 3. To return to an earlier revision:
@@ -365,7 +361,7 @@ tunnel for that host and refuses any other.
 **CLI offline**
 
 ```sh
-arx --version                                                  # arx 0.9.0
+arx --version                                                  # arx 1.0.0
 arx scan <skill directory> --json                              # exit 0 PASS, exit 2 FAIL_L1
 arx attest <skill directory> --scorecard <scorecard.json> --generate-key --out bundle --json
 arx verify bundle --pubkey <publicKeyPath from the previous output>   # exit 0
@@ -394,10 +390,10 @@ air-gap acceptance; this document is only the procedure.
   default-deny rules, but no such pods run today.
 - **The egress log lives with the proxy pod.** It is written to an `emptyDir` volume and is lost
   when the pod is replaced. Ship it to your log system if you need it longer.
-- **No pipeline builds the control-plane image.** The repository has no Dockerfile for
-  `apps/control-plane` and the release workflow publishes npm packages only. `mirror-manifest.json`
-  records the name the chart expects, `arx/control-plane:0.9.0`, as a requirement for whoever builds it.
-- **The control plane does not write to the evidence bucket.** See section 5.
+- **Cloud WORM bucket writes require live cloud credentials in customer clusters.** Local WORM mode
+  (`/data/worm`) is exercised in `.github/workflows/k8s-smoke.yml`, and S3/GCS adapters are unit-tested
+  with mock transports, while live AWS/GCP/Azure bucket provisioning and IAM role binding remain
+  customer-side acceptance steps.
 - **`terraform validate` is not an acceptance test.** See section 3.
 - On Azure the retention applies to blobs in the `evidence` container, and the control plane's role
   is scoped to that container, so it cannot write outside the policy.

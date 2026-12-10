@@ -24,7 +24,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 0.9.0
+arx --version                        # arx 1.0.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -200,9 +200,11 @@ npm run benchmark:offline     # validate benchmark suites and run offline CLI pr
 npm run benchmark:remediation # run 5-repo remediation replay benchmark (5/5 VERIFIED)
 npm run watchman:verify       # run the 15-attack "Watch the Watchman" adversarial gate
 npm run deploy:verify         # validate Helm, Terraform, and air-gap security invariants
+npm run release:smoke         # verify built CLI binary, frozen exit codes, 0 stderr, and SBOM
+npm run sbom                  # emit CycloneDX 1.6 SBOM (sbom.cdx.json)
 ```
 
-Research reports: [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md) · [`docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md`](docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md) · [`docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md).
+Enterprise & research docs: [`docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md`](docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md) · [`docs/guides/GITHUB-ACTIONS.md`](docs/guides/GITHUB-ACTIONS.md) · [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md) · [`docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md`](docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md) · [`docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md).
 
 ## License
 

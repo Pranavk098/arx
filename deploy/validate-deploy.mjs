@@ -339,8 +339,8 @@ if (missing.length) {
 }
 
 const chart = parseYaml(read('helm/arx/Chart.yaml'))[0];
-check(chart?.name === 'arx' && chart?.version === '0.9.0' && String(chart?.appVersion) === '0.9.0' && chart?.apiVersion === 'v2', 'files',
-  'Chart.yaml: arx 0.9.0, appVersion 0.9.0 (apiVersion v2)', JSON.stringify(chart));
+check(chart?.name === 'arx' && chart?.version === '1.0.0' && String(chart?.appVersion) === '1.0.0' && chart?.apiVersion === 'v2', 'files',
+  'Chart.yaml: arx 1.0.0, appVersion 1.0.0 (apiVersion v2)', JSON.stringify(chart));
 
 let values;
 let airgap;
@@ -493,9 +493,9 @@ if (values && airgap) {
 // ---------------------------------------------------------------------------------------------
 
 if (manifest) {
-  check(manifest.arxVersion === '0.9.0', 'airgap', 'mirror-manifest.json: arxVersion 0.9.0');
+  check(manifest.arxVersion === '1.0.0', 'airgap', 'mirror-manifest.json: arxVersion 1.0.0');
   const images = (manifest.images ?? []).map((i) => i.image);
-  checkEqual(images, ['arx/control-plane:0.9.0', 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
+  checkEqual(images, ['arx/control-plane:1.0.0', 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
   check((manifest.images ?? []).every((i) => Array.isArray(i.verify) && i.verify.length > 0), 'airgap', 'mirror-manifest.json: every image has verification commands');
   const packages = manifest.packages ?? [];
   const bad = packages.filter((p) => p.tarball !== `${p.name.replace('@', '').replace('/', '-')}-${p.version}.tgz`);

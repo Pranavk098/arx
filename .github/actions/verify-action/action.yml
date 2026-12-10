@@ -58,7 +58,7 @@ inputs:
   cli-version:
     description: 'npm version range of @arx-sec/cli to install'
     required: false
-    default: '0.9.x'
+    default: '1.x'
   fail-on-warning:
     description: 'Fail the run on a non-zero gate result even in pr-screen mode'
     required: false

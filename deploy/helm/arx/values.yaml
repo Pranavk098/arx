@@ -68,7 +68,7 @@ egressProxy:
 
 # Inference endpoint with a signed BAA and zero-retention terms (ADR-006, I-9): https on port 443.
 # The chart requires egressProxy.allowHosts to cover its host. Sandbox sessions use it; the control
-# plane itself opens no outbound connection in 0.9.0.
+# plane itself opens outbound connections only when WORM evidence sinks (ARX_CP_WORM_MODE=s3|gcs) are enabled.
 # Examples: https://bedrock-runtime.<region>.amazonaws.com, https://<region>-aiplatform.googleapis.com,
 # https://<resource>.openai.azure.com, or a gateway inside your VPC. Empty disables outbound inference.
 baa:

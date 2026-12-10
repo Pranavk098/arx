@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/mcp-ingest",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "MCP server ingestion into CapabilityIR with line-jumping sanitization, TOFU tools/list rug-pull pinning, sampling-hijack and cross-server shadowing detection.",
   "private": false,
   "type": "module",
@@ -29,8 +29,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "0.9.0",
-    "@arx-sec/static-gate": "0.9.0"
+    "@arx-sec/ir": "1.0.0",
+    "@arx-sec/static-gate": "1.0.0"
   },
   "engines": {
     "node": ">=24"

@@ -37,6 +37,8 @@ jobs:
         run: node benchmarks/watchman/validate-watchman.mjs
       - name: Validate Helm, Terraform, and air-gap manifests
         run: node deploy/validate-deploy.mjs
+      - name: Run clean-room CLI & CycloneDX SBOM release smoke
+        run: npm run release:smoke
       - name: Frozen JSON Schemas are up to date
         if: matrix.os == 'ubuntu-latest'
         run: npm run schemas:export && git diff --exit-code -- packages/ir/schemas
