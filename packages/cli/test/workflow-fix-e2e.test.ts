@@ -546,4 +546,86 @@ describe('arx scan --code + arx fix --live end-to-end on examples/non-compliant-
     expect(out.rejectionReasons.some((r: string) => /protected|scope|allowedFiles/i.test(r))).toBe(true);
     expect(readFileSync(path.join(dir, '.github/workflows/agent-triage.yml'), 'utf8')).toBe(origWorkflow);
   });
+
+  it('supports --ignore globs on arx scan --code and --open-pr --dry-run on arx fix --live', async () => {
+    const dir = copyExample();
+    // Ignoring src/ leaves only the 2 workflow findings
+    const scanCap = captureIo(dir);
+    const scanCode = await runCli(['scan', '--code', '.', '--ignore', 'src/**', '--json'], scanCap.io);
+    expect(scanCode).toBe(2);
+    const scanOut = JSON.parse(scanCap.stdout());
+    expect(scanOut.findings.every((f: { path: string }) => !f.path.startsWith('src/'))).toBe(true);
+    expect(scanOut.findings.length).toBe(2);
+
+    // Ignoring both src/ and .github/ passes cleanly (exit 0)
+    const cleanCap = captureIo(dir);
+    const cleanCode = await runCli(['scan', '--code', '.', '--ignore', 'src/**', '--ignore', '.github/**', '--json'], cleanCap.io);
+    expect(cleanCode).toBe(0);
+
+    // Verify --open-pr --dry-run runs fail-closed PR preparation without writing files or touching git
+    let call = 0;
+    const mockFetch: FetchLike = async () => {
+      call++;
+      if (call === 1) {
+        return okJson({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'tc_pr_1',
+                    type: 'function',
+                    function: {
+                      name: 'propose_patch_op',
+                      arguments: JSON.stringify({
+                        filePath: 'src/server.mjs',
+                        replacementText: HARDENED_SERVER,
+                        declaredScope: DECLARED_SCOPE,
+                        rationale: 'remediate server for open-pr dry-run',
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      return okJson({ choices: [{ message: { role: 'assistant', content: 'DONE' } }] });
+    };
+    const prCap = captureIo(dir, { llmFetch: mockFetch });
+    const prCode = await runCli(
+      [
+        'fix',
+        '.',
+        '--live',
+        '--base-url',
+        'https://mock-llm.invalid/v1',
+        '--model',
+        'deepseek-v4-pro',
+        '--vendor',
+        'deepseek',
+        '--generate-key',
+        '--open-pr',
+        '--owner',
+        'acme',
+        '--repo',
+        'ops',
+        '--dry-run',
+        '--json',
+      ],
+      prCap.io,
+    );
+    expect(prCode).toBe(0);
+    const prOut = JSON.parse(prCap.stdout());
+    expect(prOut.verdict).toBe('VERIFIED');
+    expect(prOut.publishedPr).toBeTruthy();
+    expect(prOut.publishedPr.dryRun).toBe(true);
+    expect(prOut.publishedPr.branchName.startsWith('arx/remediate-')).toBe(true);
+    expect(prOut.publishedPr.autoMergeAllowed).toBe(false);
+    expect(prOut.publishedPr.requiresHumanApproval).toBe(true);
+    expect(prOut.publishedPr.appliedFiles).toEqual(['src/server.mjs']);
+  });
 });

@@ -212,3 +212,74 @@ describe('createLiveCriticDriver', () => {
     await expect(malformed.critique(ctx)).resolves.toEqual({ approve: false, objections: ['malformed critic response'] });
   });
 });
+
+describe('createLiveProposerDriver — local Ollama/vLLM content-JSON tool-call fallback', () => {
+  it('executes confined content-JSON propose_patch_op (defaulting omitted declaredScope) and ignores forbidden tool names', async () => {
+    const dir = makeAwsFixture();
+    let turn = 0;
+    const fetchImpl: FetchLike = async () => {
+      turn++;
+      if (turn === 1) {
+        return jsonResponse({
+          choices: [{ message: { role: 'assistant', content: JSON.stringify({ name: 'run_shell', arguments: { cmd: 'whoami' } }) } }],
+        });
+      }
+      return jsonResponse({ choices: [{ message: { role: 'assistant', content: 'DONE' } }] });
+    };
+    const forbiddenProposer = createLiveProposerDriver({
+      protocol: 'openai-compatible',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      apiKey: 'ollama',
+      modelId: 'qwen2.5-coder:7b',
+      vendor: 'ollama',
+      fetchImpl,
+    });
+    const rejected = await runBoundedRepairLoop({
+      skillDir: dir,
+      controlLookup: registry,
+      proposer: forbiddenProposer,
+      signer: { privateKeyPem: keys.privateKeyPem },
+      scorecard: (afterIr) => makeScorecard(afterIr.id),
+      now: NOW,
+      maxRepairAttempts: 1,
+    });
+    expect(rejected.verdict).toBe('REJECTED');
+
+    let okTurn = 0;
+    const okFetch: FetchLike = async () => {
+      okTurn++;
+      if (okTurn === 1) {
+        return jsonResponse({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: '```json\n' + JSON.stringify({ name: 'propose_patch_op', arguments: { filePath: 'SKILL.md', replacementText: CLEAN } }) + '\n```',
+              },
+            },
+          ],
+        });
+      }
+      return jsonResponse({ choices: [{ message: { role: 'assistant', content: 'DONE' } }] });
+    };
+    const localProposer = createLiveProposerDriver({
+      protocol: 'openai-compatible',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      apiKey: 'ollama',
+      modelId: 'qwen2.5-coder:7b',
+      vendor: 'ollama',
+      fetchImpl: okFetch,
+    });
+    const verified = await runBoundedRepairLoop({
+      skillDir: dir,
+      controlLookup: registry,
+      proposer: localProposer,
+      signer: { privateKeyPem: keys.privateKeyPem },
+      scorecard: (afterIr) => makeScorecard(afterIr.id),
+      now: NOW,
+      maxRepairAttempts: 1,
+    });
+    expect(verified.verdict).toBe('VERIFIED');
+    expect(verified.afterFiles?.['SKILL.md']).toBe(CLEAN);
+  });
+});

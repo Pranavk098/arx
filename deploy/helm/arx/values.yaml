@@ -68,15 +68,14 @@ egressProxy:
 
 # Inference endpoint with a signed BAA and zero-retention terms (ADR-006, I-9): https on port 443.
 # The chart requires egressProxy.allowHosts to cover its host. Sandbox sessions use it; the control
-# plane itself opens no outbound connection in 0.7.0.
+# plane itself opens no outbound connection in 0.8.0.
 # Examples: https://bedrock-runtime.<region>.amazonaws.com, https://<region>-aiplatform.googleapis.com,
 # https://<resource>.openai.azure.com, or a gateway inside your VPC. Empty disables outbound inference.
 baa:
   endpoint: https://bedrock-runtime.us-east-1.amazonaws.com
 
-# Evidence bucket with immutable retention, created by the deploy/terraform modules. The control
-# plane at 0.7.0 does not write to it yet, so these values configure nothing that runs today; the
-# chart only refuses a mode other than COMPLIANCE, which can be removed by a privileged user.
+# Evidence bucket with immutable retention, created by the deploy/terraform modules and wired into
+# apps/control-plane via ARX_CP_WORM_* (COMPLIANCE mode only; local-worm writes under <dataDir>/worm).
 worm:
   enabled: false
   # s3-object-lock | gcs-retention | local-worm

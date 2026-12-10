@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/cedar-proxy",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Sub-millisecond deterministic Cedar-semantics runtime tool & MCP policy proxy: HITL approval tokens, SSRF/BAA domain gating, hash-chained audit log, and a JSON-RPC 2.0 stdio interceptor.",
   "private": false,
   "type": "module",
@@ -29,7 +29,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "0.7.0"
+    "@arx-sec/ir": "0.8.0"
   },
   "engines": {
     "node": ">=24"

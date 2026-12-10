@@ -1,0 +1,17 @@
+# Applied by BuildKit to `docker build -f apps/control-plane/Dockerfile .` (repo-root context).
+# Allow-list: only what the control-plane image build needs.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages/
+!policies/
+!apps/control-plane/
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite-*

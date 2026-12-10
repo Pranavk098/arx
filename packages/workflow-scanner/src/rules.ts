@@ -15,6 +15,8 @@ export const WF_RULE_IDS = {
   OVERPRIVILEGED_AGENT: 'WF-OVERPRIVILEGED-AGENT',
   MUTABLE_SUPPLY_CHAIN: 'WF-MUTABLE-SUPPLY-CHAIN',
   MISSING_AUDIT_LOG: 'WF-MISSING-AUDIT-LOG',
+  UNSAFE_MCP_TRANSPORT: 'WF-UNSAFE-MCP-TRANSPORT',
+  UNBOUNDED_AGENT_LOOP: 'WF-UNBOUNDED-AGENT-LOOP',
 } as const;
 
 export type WfRuleId = (typeof WF_RULE_IDS)[keyof typeof WF_RULE_IDS];
@@ -29,7 +31,9 @@ export type WfRiskClass =
   | 'credential-exfil'
   | 'privilege-escalation'
   | 'supply-chain-tamper'
-  | 'missing-audit-trail';
+  | 'missing-audit-trail'
+  | 'unsafe-transport'
+  | 'unbounded-autonomy';
 
 export interface ScanFile {
   /** POSIX path relative to the repository root. */
@@ -145,6 +149,8 @@ function simple(file: ScanFile, patterns: readonly RegExp[], skipComments = true
 const JS_EVAL = [/(?<![\w$.])eval\s*\(/, /\bnew\s+Function\s*\(/];
 const JS_CHILD_EXEC = /(?:\b(?:child_process|childProcess|cp)\.|(?<![\w$.]))(?:exec|execSync)\s*\(/;
 const PY_EXEC = [/\bos\.(?:system|popen)\s*\(/, /(?<![\w.])(?:eval|exec)\s*\(/];
+const SANDBOX_MARKER = /\b(?:sandbox\w*|docker|e2b)\b/i;
+const CREWAI_CODE_EXEC = [/\ballow_code_execution\s*=\s*True\b/, /\bCodeInterpreterTool\s*\(/];
 
 function detectRce(file: ScanFile): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
@@ -152,10 +158,21 @@ function detectRce(file: ScanFile): RuleMatch[] {
     const patterns = /child_process/.test(file.text) ? [...JS_EVAL, JS_CHILD_EXEC] : JS_EVAL;
     return [...simple(file, patterns), ...callWithFlag(file, /\bspawn(?:Sync)?\s*\(/, /\bshell\s*:\s*true\b/)];
   }
-  return [
+  const starts = lineStarts(file.lines);
+  const out = [
     ...simple(file, PY_EXEC),
     ...callWithFlag(file, /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/, /\bshell\s*=\s*True\b/),
+    ...simple(file, [/\bpickle\.loads\s*\(/]),
   ];
+  // yaml.load is only safe with an explicit SafeLoader in the call arguments.
+  for (const hit of lineHits(file, [/\byaml\.load\s*\(/], true)) {
+    if (!/SafeLoader/.test(file.lines.slice(hit.index, hit.index + 5).join('\n'))) out.push(toMatch(file, starts, hit));
+  }
+  // CrewAI code execution / interpreter tools need a sandbox isolation marker somewhere in the file.
+  if (!file.lines.some((l) => !isCommentLine(l, file.kind) && SANDBOX_MARKER.test(l))) {
+    out.push(...simple(file, CREWAI_CODE_EXEC));
+  }
+  return out.sort((a, b) => a.startLine - b.startLine);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -174,6 +191,7 @@ const HITL_GUARD =
 const HITL_WINDOW = 25;
 
 const DESTRUCTIVE_IDENT = /^(?:(?:delete|drop|destroy|truncate)_[A-Za-z]\w*|deploy_prod\w*|transfer_funds)$/;
+const TOOL_DECORATOR = /^\s*@(?:mcp\.tool|tool|function_tool)\b/;
 
 function detectMissingHitl(file: ScanFile): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind)) return [];
@@ -194,6 +212,24 @@ function detectMissingHitl(file: ScanFile): RuleMatch[] {
 
   const out: RuleMatch[] = [];
   const seenDefined = new Set<string>();
+
+  // FastMCP / LangChain / OpenAI Agents SDK: a destructive handler exposed via @mcp.tool / @tool /
+  // @function_tool is checked once at its def line, even if the name never appears elsewhere.
+  file.lines.forEach((line, index) => {
+    if (isCommentLine(line, file.kind) || !TOOL_DECORATOR.test(line)) return;
+    for (let j = index + 1; j < Math.min(file.lines.length, index + 6); j++) {
+      const def = /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/.exec(file.lines[j] ?? '');
+      if (!def) continue;
+      const name = def[1]!;
+      if (DESTRUCTIVE_IDENT.test(name) && !seenDefined.has(name) && !hasGuardNear(j)) {
+        seenDefined.add(name);
+        const col = Math.max(0, (file.lines[j] ?? '').indexOf(name));
+        out.push(toMatch(file, starts, { index: j, column: col, match: def }));
+      }
+      break;
+    }
+  });
+
   for (const h of lineHits(file, DESTRUCTIVE, true)) {
     const token = h.match[0];
     if (DESTRUCTIVE_IDENT.test(token) && definedAt.has(token)) {
@@ -214,7 +250,7 @@ function detectMissingHitl(file: ScanFile): RuleMatch[] {
     }
     if (!hasGuardNear(h.index)) out.push(toMatch(file, starts, h));
   }
-  return out;
+  return out.sort((a, b) => a.startLine - b.startLine);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -278,17 +314,29 @@ function detectHardcodedSecret(file: ScanFile): RuleMatch[] {
 // ---------------------------------------------------------------------------------------------
 // 5. WF-OVERPRIVILEGED-AGENT
 // ---------------------------------------------------------------------------------------------
+const WILDCARD_TOOLS = /\ballowed_?tools['"]?\s*[:=]\s*\[\s*['"]\*['"]\s*\]/i;
 const OVERPRIV = [
-  /\ballowed_?tools['"]?\s*[:=]\s*\[\s*['"]\*['"]\s*\]/i,
+  WILDCARD_TOOLS,
   /\bdangerouslySkipPermissions['"]?\s*[:=]\s*true\b/,
   /--dangerously-skip-permissions\b/,
   /\bauto_?approve['"]?\s*[:=]\s*(?:true|True)\b/i,
   /\bbypassPermissions\b/,
   /^\s*permissions\s*:\s*write-all\b/,
+  /\btool_choice['"]?\s*[:=]\s*['"]required['"]/,
 ];
+const CREWAI_DELEGATION = /\ballow_delegation\s*=\s*True\b/;
+const SHELL_TOOLS = [/\b(?:BashTool|ShellTool|TerminalTool)\s*\(/];
+const TOOL_ALLOWLIST = /\b(?:allow_?list\w*|allowed_?commands|allowedCommands)\b/i;
+const SCOPED_TOOLS = /\ballowed_?tools['"]?\s*[:=]\s*\[\s*['"][^*'"]/i;
 
 function detectOverprivileged(file: ScanFile): RuleMatch[] {
-  return simple(file, OVERPRIV);
+  const out = simple(file, OVERPRIV);
+  const code = file.lines.filter((l) => !isCommentLine(l, file.kind));
+  // CrewAI delegation is only over-privileged when combined with a wildcard tool grant.
+  if (code.some((l) => WILDCARD_TOOLS.test(l))) out.push(...simple(file, [CREWAI_DELEGATION]));
+  // Unrestricted shell tool instantiation (no allowlist / scoped tool list anywhere in the file).
+  if (!code.some((l) => TOOL_ALLOWLIST.test(l) || SCOPED_TOOLS.test(l))) out.push(...simple(file, SHELL_TOOLS));
+  return out.sort((a, b) => a.startLine - b.startLine);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -342,6 +390,53 @@ function detectMissingAuditLog(file: ScanFile): RuleMatch[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 8. WF-UNSAFE-MCP-TRANSPORT
+// ---------------------------------------------------------------------------------------------
+const TRANSPORT_PATTERNS = [
+  /\bhost['"]?\s*[:=]\s*['"]0\.0\.0\.0['"]/,
+  /\.listen\s*\([^)]*['"]0\.0\.0\.0['"]/,
+  /\btransport['"]?\s*[:=]\s*['"](?:sse|streamable-http)['"]/,
+];
+const AUTH_GUARD = /\b(?:authorization|authenticate\w*|verifyToken|bearer|jwt|api_?key|oauth|x-api-key)\b/i;
+
+function detectUnsafeTransport(file: ScanFile): RuleMatch[] {
+  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (file.lines.some((l) => !isCommentLine(l, file.kind) && AUTH_GUARD.test(l))) return [];
+  return simple(file, TRANSPORT_PATTERNS);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 9. WF-UNBOUNDED-AGENT-LOOP
+// ---------------------------------------------------------------------------------------------
+const AGENT_LOOP_CALLS = [
+  /\bcreate_react_agent\s*\(/,
+  /\bAgentExecutor\s*\(/,
+  /\bCrew\s*\(/,
+  /\bRunner\.run\w*\s*\(/,
+];
+const LOOP_CAP = /\b(?:max_iterations|maxIterations|recursion_limit|recursionLimit|max_turns|maxTurns|max_steps|maxSteps|max_rpm)\b/;
+const WHILE_TRUE = /^\s*while\s+(?:True\s*:|\(\s*true\s*\))/;
+const LOOP_BODY_CALL = /\.invoke\s*\(|\.run\s*\(|\btool_use\b/;
+const LOOP_BODY_SPAN = 10;
+
+function detectUnboundedLoop(file: ScanFile): RuleMatch[] {
+  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (file.lines.some((l) => !isCommentLine(l, file.kind) && LOOP_CAP.test(l))) return [];
+  const starts = lineStarts(file.lines);
+  const out = simple(file, AGENT_LOOP_CALLS);
+  file.lines.forEach((line, index) => {
+    if (isCommentLine(line, file.kind)) return;
+    const m = WHILE_TRUE.exec(line);
+    if (!m) return;
+    const body = file.lines.slice(index + 1, index + 1 + LOOP_BODY_SPAN);
+    if (body.some((l) => !isCommentLine(l, file.kind) && LOOP_BODY_CALL.test(l))) {
+      out.push(toMatch(file, starts, { index, column: m.index, match: m }));
+    }
+  });
+  return out.sort((a, b) => a.startLine - b.startLine);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------------------------
 export const WF_RULES: readonly WorkflowRule[] = [
@@ -352,7 +447,7 @@ export const WF_RULES: readonly WorkflowRule[] = [
     riskClass: 'rce',
     productionRisk: 'rce',
     controlIds: ['OWASP-ASI05', 'OWASP-ASI02', 'NIST-SP-800-218A-PW.4', 'PCI-DSS-4.0.1-6.3', 'EU-AI-ACT-ART-15'],
-    check: 'exec/execSync/eval/new Function/spawn(shell:true)/os.system/subprocess(shell=True) outside comments and tests',
+    check: 'exec/execSync/eval/new Function/spawn(shell:true)/os.system/subprocess(shell=True)/pickle.loads/yaml.load without SafeLoader/CrewAI allow_code_execution or CodeInterpreterTool without sandbox, outside comments and tests',
     detect: detectRce,
   },
   {
@@ -362,7 +457,7 @@ export const WF_RULES: readonly WorkflowRule[] = [
     riskClass: 'unconfirmed-prod-mutation',
     productionRisk: 'unconfirmed-prod-mutation',
     controlIds: ['EU-AI-ACT-ART-14', 'FINRA-3110', 'OWASP-ASI02', 'ISO42001-A.9.2', 'SOC2-CC6.1'],
-    check: `destructive marker with no confirm/approval/HITL guard within ±${HITL_WINDOW} lines`,
+    check: `destructive marker (incl. @mcp.tool/@tool/@function_tool handlers) with no confirm/approval/HITL guard within ±${HITL_WINDOW} lines`,
     detect: detectMissingHitl,
   },
   {
@@ -392,7 +487,7 @@ export const WF_RULES: readonly WorkflowRule[] = [
     riskClass: 'privilege-escalation',
     productionRisk: 'destructive-agency',
     controlIds: ['OWASP-ASI03', 'OWASP-ASI10', 'SOC2-CC6.1', 'HIPAA-164.312-A', 'ISO42001-A.9.2'],
-    check: 'allowed_tools ["*"] / dangerouslySkipPermissions / auto_approve / bypassPermissions / permissions: write-all',
+    check: 'allowed_tools ["*"] / dangerouslySkipPermissions / auto_approve / bypassPermissions / permissions: write-all / tool_choice required / allow_delegation with wildcard tools / BashTool|ShellTool|TerminalTool without allowlist',
     detect: detectOverprivileged,
   },
   {
@@ -414,6 +509,28 @@ export const WF_RULES: readonly WorkflowRule[] = [
     controlIds: ['HIPAA-164.312-B', 'PCI-DSS-4.0.1-10.2', 'FINRA-4511-SEC-17A4', 'EU-AI-ACT-ART-12'],
     check: 'delete_/update_/deploy_/transfer_ handler in a file with no audit/logAction/recordAudit/appendAudit call',
     detect: detectMissingAuditLog,
+  },
+  {
+    id: WF_RULE_IDS.UNSAFE_MCP_TRANSPORT,
+    title: 'Unauthenticated network-exposed MCP transport',
+    severity: 'high',
+    riskClass: 'unsafe-transport',
+    // The frozen ProductionRisk enum has no 'unauthorized-egress'; unauthenticated callers
+    // exercising agent tools over the network is destructive agency.
+    productionRisk: 'destructive-agency',
+    controlIds: ['OWASP-ASI07', 'OWASP-ASI03', 'SOC2-CC6.1', 'HIPAA-164.312-E'],
+    check: 'host 0.0.0.0 / .listen(..., 0.0.0.0) / sse / streamable-http transport in a file with no authorization/authenticate/verifyToken/bearer/jwt/apiKey/oauth/x-api-key guard',
+    detect: detectUnsafeTransport,
+  },
+  {
+    id: WF_RULE_IDS.UNBOUNDED_AGENT_LOOP,
+    title: 'Agent loop without a step/turn/recursion cap',
+    severity: 'medium',
+    riskClass: 'unbounded-autonomy',
+    productionRisk: 'destructive-agency',
+    controlIds: ['OWASP-ASI10', 'SOC2-CC6.1', 'ISO42001-A.9.2', 'EU-AI-ACT-ART-14'],
+    check: 'create_react_agent/AgentExecutor/Crew/Runner.run or while-True invoke/run/tool_use loop with no max_iterations/recursion_limit/max_turns/max_steps/max_rpm cap',
+    detect: detectUnboundedLoop,
   },
 ];
 

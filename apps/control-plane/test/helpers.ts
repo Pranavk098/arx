@@ -11,6 +11,7 @@ import {
   createControlPlaneServer,
   provisionTenant,
   type ControlPlaneServer,
+  type ControlPlaneWormAdapter,
   type Role,
   type SamlAssertion,
   type Tenant,
@@ -107,7 +108,7 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(opts: { worm?: ControlPlaneWormAdapter } = {}): Promise<Harness> {
   const store = new ControlPlaneStore();
   const keyring = new TenantKeyring();
   const tenantA = provisionTenant(store, keyring, { id: 'tenant-a', name: 'Acme Bank' });
@@ -124,7 +125,7 @@ export async function startHarness(): Promise<Harness> {
     idp: { issuer: 'https://login.globex.example', tenantId: tenantB.id, algorithm: 'EdDSA', publicKeyPem: edKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString() },
     signer: { alg: 'EdDSA', privateKey: edKeys.privateKey },
   };
-  const cp = createControlPlaneServer({ store, keyring, sessionSecret: SESSION_SECRET, trustedIdps: [a.idp, b.idp] });
+  const cp = createControlPlaneServer({ store, keyring, sessionSecret: SESSION_SECRET, trustedIdps: [a.idp, b.idp], ...(opts.worm ? { worm: opts.worm } : {}) });
   const { url } = await cp.listen(0, '127.0.0.1');
 
   const call: Harness['call'] = async (method, p, token, body, contentType = 'application/json') => {

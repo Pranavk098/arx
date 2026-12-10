@@ -139,7 +139,9 @@ function toAnthropicTools(): unknown[] {
 
 type Dispatch = (name: string, args: unknown) => ToolResult<unknown>;
 
-function dispatchProposerTool(tools: ConfinedToolSurface, name: string, args: unknown): ToolResult<unknown> {
+const ALLOWED_TOOL_SET = new Set<string>(ALLOWED_PROPOSER_TOOLS);
+
+function dispatchProposerTool(tools: ConfinedToolSurface, changeScope: DeclaredScope, name: string, args: unknown): ToolResult<unknown> {
   switch (name) {
     case 'read_file_span':
       return tools.read_file_span(args as { path: string; startLine: number; endLine: number });
@@ -147,11 +149,57 @@ function dispatchProposerTool(tools: ConfinedToolSurface, name: string, args: un
       return tools.list_files((args as { subDir?: string } | undefined) ?? {});
     case 'query_control_registry':
       return tools.query_control_registry(args as { controlId: string });
-    case 'propose_patch_op':
-      return tools.propose_patch_op(args as { filePath: string; replacementText: string; declaredScope: DeclaredScope; rationale: string });
+    case 'propose_patch_op': {
+      const a = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+      return tools.propose_patch_op({
+        filePath: String(a.filePath ?? a.path ?? ''),
+        replacementText: String(a.replacementText ?? a.content ?? ''),
+        declaredScope: (a.declaredScope as DeclaredScope | undefined) ?? changeScope,
+        rationale: typeof a.rationale === 'string' && a.rationale.length > 0 ? a.rationale : 'remediate grounded findings',
+      });
+    }
     default:
       return { ok: false, error: `unknown tool "${name}" — not on the read/propose-only allowlist` };
   }
+}
+
+/**
+ * Fallback parser for open-weights / Ollama / vLLM models that emit JSON tool calls inside
+ * `message.content` instead of structured `message.tool_calls`. Only recognizes calls targeting
+ * the 4 confined tools; every call still executes through `ConfinedToolSurface`.
+ */
+function extractContentToolCalls(content: unknown, turn: number): { id: string; name: string; args: unknown }[] {
+  if (typeof content !== 'string') return [];
+  const trimmed = content.trim();
+  if (!trimmed) return [];
+  const stripped = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const candidates: string[] = [stripped];
+  const firstBrace = stripped.indexOf('{');
+  const lastBrace = stripped.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace && (firstBrace > 0 || lastBrace < stripped.length - 1)) {
+    candidates.push(stripped.slice(firstBrace, lastBrace + 1));
+  }
+  for (const raw of candidates) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    const out: { id: string; name: string; args: unknown }[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i] as Record<string, unknown> | null;
+      if (!it || typeof it !== 'object') continue;
+      const fn = (it.function && typeof it.function === 'object' ? it.function : it) as Record<string, unknown>;
+      const name = typeof fn.name === 'string' ? fn.name : '';
+      if (!name || !ALLOWED_TOOL_SET.has(name)) continue;
+      const args = safeJson(fn.arguments ?? fn.parameters ?? fn.input ?? {});
+      out.push({ id: `content_tc_${turn}_${i}`, name, args });
+    }
+    if (out.length > 0) return out;
+  }
+  return [];
 }
 
 function safeJson(raw: unknown): unknown {
@@ -171,12 +219,30 @@ function proposerSystemPrompt(ctx: ProposerContext): string {
   const lines: string[] = [];
   lines.push('You are a remediation agent. You propose patches to a repository using ONLY the tools provided.');
   lines.push('You have NO shell, NO network, NO direct file writes and NO verdict. The only way to change a file is `propose_patch_op`, which stages a full-file replacement in an in-memory scratchpad. A deterministic Verifier Kernel judges the patch; you cannot set the verdict.');
+  lines.push('CRITICAL: `propose_patch_op` replaces the ENTIRE file. Always preserve ALL existing exports, function signatures, imports needed by callers, and unrelated lines in full.');
   lines.push('');
   lines.push('## Grounded findings (all must be remediated)');
   for (const f of ctx.findings) lines.push(`- ${describeFinding(f)}`);
   lines.push('');
   lines.push('## Change-scope ceiling (stay within it)');
   lines.push(JSON.stringify(ctx.changeScope));
+
+  // Include concise read-only snapshots of allowed target files (<= 16 KiB total) so even compact
+  // local models have full file context without truncating exports during full-file replacement.
+  let budget = 16_384;
+  const snapshots: string[] = [];
+  for (const rel of ctx.changeScope.allowedFiles) {
+    const text = ctx.tools.readOriginal(rel);
+    if (text === undefined || text.length > budget) continue;
+    budget -= text.length;
+    snapshots.push(`### ${rel}\n\`\`\`\n${text}\n\`\`\``);
+  }
+  if (snapshots.length > 0) {
+    lines.push('');
+    lines.push('## Current target file contents (preserve all exports and unrelated code)');
+    lines.push(...snapshots);
+  }
+
   if (ctx.repairFeedback && ctx.repairFeedback.length > 0) {
     lines.push('');
     lines.push('## Kernel rejection feedback');
@@ -227,12 +293,23 @@ async function runOpenAiToolLoop(p: LoopOpts): Promise<void> {
     const message = body?.choices?.[0]?.message;
     if (!message) break;
     const toolCalls: any[] = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-    if (toolCalls.length === 0) break;
-    messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: toolCalls });
-    for (const tc of toolCalls) {
-      const result = p.dispatch(String(tc?.function?.name ?? ''), safeJson(tc?.function?.arguments));
-      messages.push({ role: 'tool', tool_call_id: String(tc?.id ?? ''), content: JSON.stringify(result) });
+    if (toolCalls.length > 0) {
+      messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: toolCalls });
+      for (const tc of toolCalls) {
+        const result = p.dispatch(String(tc?.function?.name ?? ''), safeJson(tc?.function?.arguments));
+        messages.push({ role: 'tool', tool_call_id: String(tc?.id ?? ''), content: JSON.stringify(result) });
+      }
+      continue;
     }
+    const fallbackCalls = extractContentToolCalls(message.content, turn);
+    if (fallbackCalls.length === 0) break;
+    messages.push({ role: 'assistant', content: String(message.content ?? '') });
+    const toolFeedback: string[] = [];
+    for (const fc of fallbackCalls) {
+      const result = p.dispatch(fc.name, fc.args);
+      toolFeedback.push(`Tool ${fc.name} result:\n${JSON.stringify(result)}`);
+    }
+    messages.push({ role: 'user', content: `${toolFeedback.join('\n\n')}\n\nContinue: call the next tool (e.g. propose_patch_op with the complete fixed file), or reply with plain text "DONE" once every file has been staged.` });
   }
 }
 
@@ -273,7 +350,7 @@ export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriv
   assertNoExecutionPrimitives([...ALLOWED_PROPOSER_TOOLS]);
   const maxToolTurns = config.maxToolTurns ?? 8;
   const temperature = config.temperature ?? 0;
-  const timeoutMs = config.timeoutMs ?? 60_000;
+  const timeoutMs = config.timeoutMs ?? 180_000;
   const fetchImpl = config.fetchImpl ?? defaultFetch;
 
   return {
@@ -281,7 +358,7 @@ export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriv
     async propose(ctx: ProposerContext): Promise<CandidateProposal> {
       const system = proposerSystemPrompt(ctx);
       const user = 'Propose the smallest patch that remediates every grounded finding while staying inside the change-scope ceiling. Inspect files with read_file_span / list_files, then call propose_patch_op once per changed file with the complete replacement text. Stop calling tools when the proposal is complete.';
-      const loop: LoopOpts = { fetchImpl, baseUrl: config.baseUrl, apiKey: config.apiKey, modelId: config.modelId, temperature, timeoutMs, maxToolTurns, system, user, dispatch: (n, a) => dispatchProposerTool(ctx.tools, n, a) };
+      const loop: LoopOpts = { fetchImpl, baseUrl: config.baseUrl, apiKey: config.apiKey, modelId: config.modelId, temperature, timeoutMs, maxToolTurns, system, user, dispatch: (n, a) => dispatchProposerTool(ctx.tools, ctx.changeScope, n, a) };
       if (config.protocol === 'anthropic') await runAnthropicToolLoop(loop);
       else await runOpenAiToolLoop(loop);
       return extractProposal(ctx);

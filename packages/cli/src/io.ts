@@ -25,6 +25,8 @@ export interface CliIo {
   resolveHost?: ResolveHost;
   /** Injectable `fetch` for `fix --live` LLM protocol calls (defaults to `globalThis.fetch`). */
   llmFetch?: FetchLike;
+  /** Injectable `fetch` for `fix --open-pr` GitHub REST calls (defaults to `globalThis.fetch`). */
+  githubFetch?: FetchLike;
 }
 
 export function defaultIo(): CliIo {

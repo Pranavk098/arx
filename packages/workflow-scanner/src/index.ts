@@ -1,4 +1,10 @@
 export {
+  compileIgnoreMatcher,
+  loadArxIgnore,
+  parseIgnoreText,
+  type IgnoreRule,
+} from './ignore.js';
+export {
   isCommentLine,
   isTestPath,
   redactSecret,

@@ -15,6 +15,7 @@ import {
   buildPrPayload,
   createLiveCriticDriver,
   createLiveProposerDriver,
+  publishVerifiedPr,
   runBoundedRepairLoop,
   runRemediationHarness,
   type ApplyVerifiedPatchResult,
@@ -22,6 +23,7 @@ import {
   type CriticDriver,
   type LiveProtocol,
   type ProposerDriver,
+  type PublishVerifiedPrResult,
   type RemediationHarnessResult,
   type RuleControlLookup,
 } from '@arx-sec/remediation-harness';
@@ -163,7 +165,16 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       'max-repairs': { type: 'string' },
       'max-lines': { type: 'string' },
       'include-tests': { type: 'boolean' },
+      ignore: { type: 'string', multiple: true },
+      'no-arxignore': { type: 'boolean' },
       apply: { type: 'boolean' },
+      'open-pr': { type: 'boolean' },
+      'base-branch': { type: 'string' },
+      remote: { type: 'string' },
+      owner: { type: 'string' },
+      repo: { type: 'string' },
+      ready: { type: 'boolean' },
+      'github-token-env': { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -181,6 +192,8 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
 
   const isSkillRepo = existsSync(path.join(targetDir, 'SKILL.md'));
   const includeTests = Boolean(values['include-tests']);
+  const ignorePatterns = values.ignore && values.ignore.length > 0 ? values.ignore : undefined;
+  const respectArxignore = values['no-arxignore'] ? false : true;
   const isProtectedPath = (p: string) => DEFAULT_PROTECTED_PATTERNS.some((re) => re.test(normalizeRelPath(p)));
   let ir: CapabilityIR;
   let preFindings: FindingProof[] | undefined;
@@ -191,8 +204,13 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   if (isSkillRepo) {
     ir = await ingestSkillDir(targetDir, { repoSpdx: null });
   } else {
-    ir = buildWorkflowRepoIr(targetDir, { includeTests });
-    const scan = scanWorkflowRepo(targetDir, { controlLookup, includeTests });
+    ir = buildWorkflowRepoIr(targetDir, { includeTests, ...(ignorePatterns ? { ignorePatterns } : {}), respectArxignore });
+    const scan = scanWorkflowRepo(targetDir, {
+      controlLookup,
+      includeTests,
+      ...(ignorePatterns ? { ignorePatterns } : {}),
+      respectArxignore,
+    });
     const remediable: FindingProof[] = [];
     for (const f of scan.findingProofs) {
       if (isProtectedPath(f.artifact.path)) {
@@ -347,7 +365,23 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   }
 
   let applied: ApplyVerifiedPatchResult | null = null;
-  if (values.apply && res.verdict === 'VERIFIED') {
+  let publishedPr: PublishVerifiedPrResult | null = null;
+  if (values['open-pr'] && res.verdict === 'VERIFIED') {
+    const tokenVar = values['github-token-env']?.trim();
+    const githubToken = tokenVar ? env[tokenVar]?.trim() : env['GITHUB_TOKEN']?.trim() || env['GH_TOKEN']?.trim();
+    publishedPr = await publishVerifiedPr({
+      result: res,
+      repoRoot: targetDir,
+      ...(values['base-branch'] ? { baseBranch: values['base-branch'] } : {}),
+      ...(values.remote ? { remote: values.remote } : {}),
+      ...(values.owner ? { owner: values.owner } : {}),
+      ...(values.repo ? { repo: values.repo } : {}),
+      ...(githubToken ? { githubToken } : {}),
+      draft: !values.ready,
+      dryRun: Boolean(values['dry-run']),
+      ...(io.githubFetch ? { fetchImpl: io.githubFetch } : {}),
+    });
+  } else if (values.apply && res.verdict === 'VERIFIED') {
     applied = applyVerifiedPatch(res, targetDir, { dryRun: Boolean(values['dry-run']) });
   }
 
@@ -380,6 +414,19 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
           rejectionReasons: [...res.harnessRejectionReasons, ...(res.proof?.rejectionReasons ?? [])],
           oscalValid: res.oscal?.validation.ok ?? false,
           applied: applied ? { files: applied.appliedFiles, digests: applied.digests, dryRun: Boolean(values['dry-run']) } : null,
+          publishedPr: publishedPr
+            ? {
+                dryRun: publishedPr.dryRun,
+                branchName: publishedPr.branchName,
+                baseBranch: publishedPr.baseBranch,
+                commitSha: publishedPr.commitSha,
+                appliedFiles: publishedPr.appliedFiles,
+                prUrl: publishedPr.prUrl,
+                prNumber: publishedPr.prNumber,
+                autoMergeAllowed: publishedPr.autoMergeAllowed,
+                requiresHumanApproval: publishedPr.requiresHumanApproval,
+              }
+            : null,
           pr: prPayload ? { branchName: prPayload.branchName, autoMergeAllowed: prPayload.autoMergeAllowed, requiresHumanApproval: prPayload.requiresHumanApproval } : null,
           outputDir: values['dry-run'] ? null : outDir,
           publicKeyPath: pubKeyPath,
@@ -397,6 +444,11 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     if (loopMeta) io.stdout.write(`  repair attempts: ${loopMeta.attempts}/${loopMeta.maxRepairAttempts}\n`);
     if (applied) {
       io.stdout.write(`  applied (${values['dry-run'] ? 'dry-run' : 'written'}): ${applied.appliedFiles.join(', ') || '(none)'}\n`);
+    }
+    if (publishedPr) {
+      io.stdout.write(
+        `  published PR (${publishedPr.dryRun ? 'dry-run' : publishedPr.prUrl ?? publishedPr.branchName}): branch=${publishedPr.branchName} base=${publishedPr.baseBranch} autoMergeAllowed=${publishedPr.autoMergeAllowed}\n`,
+      );
     }
     if (prPayload) {
       io.stdout.write(`  PR branch: ${prPayload.branchName} (autoMergeAllowed=${prPayload.autoMergeAllowed}, requiresHumanApproval=${prPayload.requiresHumanApproval})\n`);

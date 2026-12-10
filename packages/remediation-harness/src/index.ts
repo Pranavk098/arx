@@ -78,3 +78,11 @@ export {
   type ApplyVerifiedPatchOptions,
   type ApplyVerifiedPatchResult,
 } from './apply-fix.js';
+export {
+  parseGitHubRemote,
+  PrPublishError,
+  publishVerifiedPr,
+  type PrPublishErrorCode,
+  type PublishVerifiedPrOptions,
+  type PublishVerifiedPrResult,
+} from './git-pr.js';

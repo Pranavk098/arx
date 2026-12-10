@@ -6,12 +6,14 @@
  *   ARX_CP_SESSION_SECRET  HMAC key for session tokens (≥ 32 chars, required)
  *   ARX_CP_CONFIG          JSON file: { "trustedIdps": TrustedIdpConfig[],
  *                                       "tenantSigningKeys": { "<tenantId>": "<ed25519 pkcs8 PEM path>" } }
+ *   ARX_CP_WORM_*          immutable evidence store (see worm-sink.ts; default ARX_CP_WORM_MODE=off)
  */
 import { readFileSync } from 'node:fs';
 import { TenantKeyring } from './approvals.js';
 import type { TrustedIdpConfig } from './auth.js';
 import { createControlPlaneServer } from './server.js';
 import { ControlPlaneStore } from './store.js';
+import { createControlPlaneWormAdapter, parseWormConfigFromEnv, type ControlPlaneWormAdapter } from './worm-sink.js';
 
 interface FileConfig {
   trustedIdps?: TrustedIdpConfig[];
@@ -28,10 +30,18 @@ const config: FileConfig = env.ARX_CP_CONFIG ? (JSON.parse(readFileSync(env.ARX_
 const keyring = new TenantKeyring();
 for (const [tenantId, keyPath] of Object.entries(config.tenantSigningKeys ?? {})) keyring.set(tenantId, readFileSync(keyPath, 'utf8'));
 
+let worm: ControlPlaneWormAdapter;
+try {
+  worm = createControlPlaneWormAdapter(parseWormConfigFromEnv(env));
+} catch (err) {
+  console.error(`WORM configuration error: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
+
 const store = new ControlPlaneStore(env.ARX_CP_DB ?? 'control-plane.sqlite');
-const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [] });
+const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [], worm });
 const { url } = await cp.listen(Number(env.ARX_CP_PORT ?? 8080), env.ARX_CP_HOST ?? '127.0.0.1');
-console.log(`ARX control plane listening on ${url}`);
+console.log(`ARX control plane listening on ${url} (WORM evidence: ${worm.mode})`);
 
 const shutdown = (): void => {
   void cp.close().finally(() => {

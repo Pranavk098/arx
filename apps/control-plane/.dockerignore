@@ -1,0 +1,13 @@
+# The image is built with the repository root as context:
+#   docker build -f apps/control-plane/Dockerfile .
+# BuildKit reads apps/control-plane/Dockerfile.dockerignore (same rules) for that build;
+# this file applies when apps/control-plane itself is the build context.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/.env
+**/.env.*
+**/*.sqlite
+**/*.sqlite-*
+.git

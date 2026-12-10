@@ -1,0 +1,4 @@
+# Paths excluded from `arx scan --code` by default
+spike/results/
+benchmarks/results/
+.arx/

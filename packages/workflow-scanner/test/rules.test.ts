@@ -18,7 +18,7 @@ const lines = (...l: string[]) => l.join('\n');
 const startLines = (ms: { startLine: number }[]) => ms.map((m) => m.startLine);
 
 describe('WF_RULES registry', () => {
-  it('declares the 7 canonical rules with valid risks and resolvable catalog controls', () => {
+  it('declares the 9 canonical rules with valid risks and resolvable catalog controls', () => {
     expect(WF_RULES.map((r) => r.id)).toEqual(Object.values(R));
     const lookup = draftCatalogLookup();
     for (const rule of WF_RULES) {
@@ -34,6 +34,8 @@ describe('WF_RULES registry', () => {
       [R.OVERPRIVILEGED_AGENT]: 'high',
       [R.MUTABLE_SUPPLY_CHAIN]: 'medium',
       [R.MISSING_AUDIT_LOG]: 'medium',
+      [R.UNSAFE_MCP_TRANSPORT]: 'high',
+      [R.UNBOUNDED_AGENT_LOOP]: 'medium',
     });
   });
 });

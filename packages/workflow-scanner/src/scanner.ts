@@ -25,6 +25,7 @@ import {
   type FindingProof,
   type ProductionRisk,
 } from '@arx-sec/verifier-kernel';
+import { compileIgnoreMatcher, loadArxIgnore } from './ignore.js';
 import { isTestPath, WF_RULES, type FileKind, type ScanFile, type WfRiskClass, type WfSeverity, type WorkflowRule } from './rules.js';
 
 export interface WorkflowScanOptions {
@@ -36,6 +37,10 @@ export interface WorkflowScanOptions {
   maxFileBytes?: number;
   /** Rule subset (default: all `WF_RULES`). */
   rules?: readonly WorkflowRule[];
+  /** Extra gitignore-style patterns (CLI `--ignore`); applied after `.arxignore`, last match wins. */
+  ignorePatterns?: readonly string[];
+  /** Honor `<repoRoot>/.arxignore` (default true). */
+  respectArxignore?: boolean;
 }
 
 export interface WorkflowFinding {
@@ -106,8 +111,16 @@ function toCitation(c: ControlCitation): ControlCitation {
   return { controlId: c.controlId, framework: c.framework, version: c.version, agency: c.agency, clauseRef: c.clauseRef, sourceUrl: c.sourceUrl };
 }
 
+function ignoreMatcherFor(repoRoot: string, opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore'>): (relPath: string) => boolean {
+  return compileIgnoreMatcher(opts.ignorePatterns ?? [], opts.respectArxignore === false ? [] : loadArxIgnore(repoRoot));
+}
+
 /** Lists scannable files (POSIX, relative to repoRoot), sorted, never following symlinks. */
-export function listWorkflowFiles(repoRoot: string, opts: Pick<WorkflowScanOptions, 'includeTests'> = {}): string[] {
+export function listWorkflowFiles(
+  repoRoot: string,
+  opts: Pick<WorkflowScanOptions, 'includeTests' | 'ignorePatterns' | 'respectArxignore'> = {},
+): string[] {
+  const isIgnored = ignoreMatcherFor(repoRoot, opts);
   const out: string[] = [];
   const walk = (dir: string, rel: string) => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -116,6 +129,8 @@ export function listWorkflowFiles(repoRoot: string, opts: Pick<WorkflowScanOptio
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), relPath);
       } else if (e.isFile() && fileKindOf(e.name) && !SKIP_FILES.has(e.name)) {
+        // File-level filter (not directory pruning) so `!` negation can re-include nested files.
+        if (isIgnored(relPath)) continue;
         if (opts.includeTests || !isTestPath(relPath)) out.push(relPath);
       }
     }
@@ -132,6 +147,7 @@ export function scanWorkflowRepo(repoRoot: string, opts: WorkflowScanOptions = {
 export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[], opts: WorkflowScanOptions = {}): WorkflowScanResult {
   const started = performance.now();
   const root = path.resolve(repoRoot);
+  const isIgnored = ignoreMatcherFor(root, opts);
   const lookup = opts.controlLookup ?? draftCatalogLookup();
   const rules = opts.rules ?? WF_RULES;
   const maxBytes = opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
@@ -144,6 +160,7 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
 
   for (const raw of relPaths) {
     const relPath = raw.split(path.sep).join('/');
+    if (isIgnored(relPath)) continue;
     const kind = fileKindOf(relPath);
     const abs = path.join(root, relPath);
     if (!kind || statSync(abs).size > maxBytes) continue;
@@ -232,11 +249,13 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
  */
 export function scanWorkflowContent(
   files: Readonly<Record<string, string>>,
-  opts: Pick<WorkflowScanOptions, 'includeTests' | 'controlLookup' | 'rules'> = {},
+  opts: Pick<WorkflowScanOptions, 'includeTests' | 'controlLookup' | 'rules' | 'ignorePatterns'> = {},
 ): Omit<WorkflowScanResult, 'repoRoot' | 'findingProofs' | 'droppedProofs'> {
   const started = performance.now();
   const lookup = opts.controlLookup ?? draftCatalogLookup();
   const rules = opts.rules ?? WF_RULES;
+  // In-memory scan has no repo root, so only explicit `ignorePatterns` apply (no `.arxignore`).
+  const isIgnored = compileIgnoreMatcher(opts.ignorePatterns ?? []);
   const findings: WorkflowFinding[] = [];
   const seen = new Set<string>();
   let filesScanned = 0;
@@ -244,7 +263,7 @@ export function scanWorkflowContent(
   for (const relRaw of Object.keys(files).sort()) {
     const relPath = relRaw.split(path.sep).join('/');
     const kind = fileKindOf(relPath);
-    if (!kind) continue;
+    if (!kind || isIgnored(relPath)) continue;
     if (!opts.includeTests && isTestPath(relPath)) continue;
     const text = normalizeLf(files[relRaw]!);
     const file: ScanFile = { path: relPath, text, lines: text.split('\n'), kind };
@@ -291,11 +310,21 @@ export function scanWorkflowContent(
  */
 export function buildWorkflowRepoIr(
   repoRoot: string,
-  opts: { includeTests?: boolean; licenseSpdx?: string | null; now?: Date } = {},
+  opts: {
+    includeTests?: boolean;
+    licenseSpdx?: string | null;
+    now?: Date;
+    ignorePatterns?: readonly string[];
+    respectArxignore?: boolean;
+  } = {},
 ): CapabilityIR {
   const root = path.resolve(repoRoot);
   const now = opts.now ?? new Date();
-  const relFiles = listWorkflowFiles(root, { includeTests: opts.includeTests ?? false });
+  const relFiles = listWorkflowFiles(root, {
+    includeTests: opts.includeTests ?? false,
+    ignorePatterns: opts.ignorePatterns,
+    respectArxignore: opts.respectArxignore,
+  });
   if (relFiles.length === 0) {
     throw new Error(`no scannable code/workflow files found in ${root}`);
   }

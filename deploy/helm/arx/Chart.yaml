@@ -2,8 +2,8 @@ apiVersion: v2
 name: arx
 description: ARX self-hosted control plane and dual-homed egress-allowlist proxy, hardened for private-VPC and air-gapped Kubernetes clusters.
 type: application
-version: 0.7.0
-appVersion: "0.7.0"
+version: 0.8.0
+appVersion: "0.8.0"
 kubeVersion: ">=1.25.0-0"
 keywords:
   - agent-security

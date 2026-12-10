@@ -83,6 +83,26 @@ spec:
             # The default bind address is loopback, which the Service and the kubelet probes cannot reach.
             - name: ARX_CP_HOST
               value: 0.0.0.0
+            {{- if .Values.worm.enabled }}
+            - name: ARX_CP_WORM_MODE
+              value: {{ if eq .Values.worm.backend "s3-object-lock" }}"s3"{{ else if eq .Values.worm.backend "gcs-retention" }}"gcs"{{ else }}"local"{{ end }}
+            - name: ARX_CP_WORM_RETENTION_DAYS
+              value: {{ .Values.worm.retentionDays | quote }}
+            {{- if eq .Values.worm.backend "local-worm" }}
+            - name: ARX_CP_WORM_DIR
+              value: {{ printf "%s/worm" .Values.controlPlane.dataDir | quote }}
+            {{- else }}
+            - name: ARX_CP_WORM_BUCKET
+              value: {{ .Values.worm.bucket | quote }}
+            {{- if .Values.worm.region }}
+            - name: ARX_CP_WORM_REGION
+              value: {{ .Values.worm.region | quote }}
+            {{- end }}
+            {{- end }}
+            {{- else }}
+            - name: ARX_CP_WORM_MODE
+              value: "off"
+            {{- end }}
             {{- if .Values.controlPlane.configMap }}
             - name: ARX_CP_CONFIG
               value: /etc/arx/config/config.json

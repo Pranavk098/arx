@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/ir",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Format-agnostic, content-addressed CapabilityIR, SKILL.md ingestor, and the six frozen v0.1 ARX contracts.",
   "private": false,
   "type": "module",

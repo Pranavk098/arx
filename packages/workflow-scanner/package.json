@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/workflow-scanner",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Deterministic code, MCP server and agent workflow scanner: byte-span grounded FindingProofs for TS/JS/Python/GitHub Actions repositories, mapped to control-registry citations.",
   "private": false,
   "type": "module",
@@ -29,9 +29,9 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/control-registry": "0.7.0",
-    "@arx-sec/ir": "0.7.0",
-    "@arx-sec/verifier-kernel": "0.7.0"
+    "@arx-sec/control-registry": "0.8.0",
+    "@arx-sec/ir": "0.8.0",
+    "@arx-sec/verifier-kernel": "0.8.0"
   },
   "engines": {
     "node": ">=24"

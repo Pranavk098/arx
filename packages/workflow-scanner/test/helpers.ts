@@ -83,6 +83,9 @@ export const VULN_PY_AGENT = [
   'def drop_table(name):',
   '    cursor.execute(f"DROP TABLE {name}")',
   '',
+  'agent = create_react_agent(model, tools)',
+  'mcp.run(transport="sse", host="0.0.0.0")',
+  '',
 ].join('\n');
 
 export const VULN_WORKFLOW_YML = [

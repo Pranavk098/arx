@@ -10,6 +10,7 @@
     { "path": "../../packages/ir" },
     { "path": "../../packages/mcp-ingest" },
     { "path": "../../packages/oscal-export" },
-    { "path": "../../packages/control-registry" }
+    { "path": "../../packages/control-registry" },
+    { "path": "../../packages/enterprise-sinks" }
   ]
 }

@@ -25,8 +25,9 @@ import { ApprovalError, decideApproval, requestApproval, type TenantKeyring } fr
 import { runFleetDriftScan } from './drift-monitor.js';
 import { EvidenceError, exportTenantOscal } from './evidence.js';
 import { handleScimUsers } from './scim.js';
-import type { ApprovalStatus, CapabilityRecord, ControlPlaneStore } from './store.js';
+import type { ApprovalRecord, ApprovalStatus, CapabilityRecord, ControlPlaneStore, Role } from './store.js';
 import { dashboardCsp, renderDashboardHtml } from './ui.js';
+import type { ControlPlaneWormAdapter, WormEvidenceInput, WormEvidenceReceipt } from './worm-sink.js';
 
 export interface ControlPlaneServerOptions {
   store: ControlPlaneStore;
@@ -38,6 +39,8 @@ export interface ControlPlaneServerOptions {
   maxBodyBytes?: number;
   /** Injectable clock for tests. */
   now?: () => Date;
+  /** Immutable WORM evidence store; omitted or mode 'off' disables WORM persistence. */
+  worm?: ControlPlaneWormAdapter;
 }
 
 export interface ControlPlaneServer {
@@ -123,6 +126,10 @@ async function parseIr(value: unknown, label: string): Promise<CapabilityIR> {
   return CapabilityIRSchema.parse(value);
 }
 
+/** Roles allowed to flush tenant evidence to WORM storage (auditor / compliance / admin duties). */
+const WORM_FLUSH_ROLES: readonly Role[] = ['security-reviewer', 'compliance-officer', 'org-admin'];
+const WORM_RECENT_KEYS = 20;
+
 function capabilitySummary(c: CapabilityRecord): Record<string, unknown> {
   return {
     id: c.id,
@@ -143,6 +150,7 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
   if (opts.sessionSecret.length < 32) throw new Error('sessionSecret must be at least 32 characters');
   const clock = opts.now ?? (() => new Date());
   const maxBody = opts.maxBodyBytes ?? 8 * 1024 * 1024;
+  const worm = opts.worm && opts.worm.mode !== 'off' ? opts.worm : undefined;
 
   function authenticate(req: IncomingMessage): Actor {
     const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '');
@@ -163,6 +171,26 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
 
   function audit(actor: Actor, action: string, resource: string, detail?: unknown): void {
     store.appendAudit(actor.tenantId, { actorId: actor.userId, action, resource, detail, now: clock() });
+  }
+
+  /** Writes evidence to WORM and appends a hash-chained `worm.persisted` audit event. */
+  async function persistToWorm(actor: Actor, w: ControlPlaneWormAdapter, input: WormEvidenceInput): Promise<WormEvidenceReceipt> {
+    let receipt: WormEvidenceReceipt;
+    try {
+      receipt = await w.putEvidence(input);
+    } catch (err) {
+      audit(actor, 'worm.failed', `worm/tenants/${input.tenantId}/${input.kind}/${input.artifactId}`, { kind: input.kind, artifactId: input.artifactId, mode: w.mode, error: err instanceof Error ? err.message : String(err) });
+      throw new HttpError(502, 'WORM evidence persistence failed');
+    }
+    audit(actor, 'worm.persisted', `worm/${receipt.key}`, { kind: input.kind, artifactId: input.artifactId, wormKey: receipt.key, sha256: receipt.sha256, retainUntil: receipt.retainUntil, mode: receipt.mode });
+    return receipt;
+  }
+
+  function wormPersistedKeys(tenantId: string): string[] {
+    return store
+      .listAudit(tenantId)
+      .filter((e) => e.action === 'worm.persisted')
+      .map((e) => (e.detail as { wormKey: string }).wormKey);
   }
 
   async function ssoLogin(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -272,7 +300,9 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
     if (decideMatch && method === 'POST') {
       const tenantId = authorize(actor, url, 'decide-approval');
       const body = parse(DecideBody, await readJson(req, maxBody));
-      const rec = decideApproval(store, keyring, { actor, tenantId, approvalId: decodeURIComponent(decideMatch[1]!), ...body, now: clock() });
+      const now = clock();
+      const rec: ApprovalRecord = decideApproval(store, keyring, { actor, tenantId, approvalId: decodeURIComponent(decideMatch[1]!), ...body, now });
+      if (worm) await persistToWorm(actor, worm, { tenantId, kind: 'approval', artifactId: rec.id, payload: rec, now });
       return send(res, 200, rec);
     }
 
@@ -305,6 +335,34 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
     if (path === '/api/v1/audit/entries' && method === 'GET') {
       const tenantId = authorize(actor, url, 'verify-audit');
       return send(res, 200, { entries: store.listAudit(tenantId) });
+    }
+
+    const tenantRoute = /^\/api\/v1\/tenants\/([^/]+)\/(evidence\/flush|worm\/status)$/.exec(path);
+    if (tenantRoute) {
+      const tenantId = decodeURIComponent(tenantRoute[1]!);
+      if (tenantRoute[2] === 'evidence/flush' && method === 'POST') {
+        requirePermission(actor, 'export-oscal', tenantId);
+        if (!WORM_FLUSH_ROLES.includes(actor.role)) throw new AuthError(403, `role ${actor.role} may not flush evidence`);
+        if (!worm) return send(res, 503, { error: 'worm_disabled' });
+        const now = clock();
+        const oscal = exportTenantOscal(store, tenantId, now);
+        const auditChain = store.verifyAuditChain(tenantId);
+        const payload = { schema: 'arx.control-plane.evidence-bundle/v1', tenantId, generatedAt: now.toISOString(), oscal, auditChain };
+        const artifactId = `${now.toISOString().replace(/[-:.]/g, '')}-${auditChain.headHash.slice(0, 16)}`;
+        const r = await persistToWorm(actor, worm, { tenantId, kind: 'evidence-bundle', artifactId, payload, now });
+        return send(res, 200, { ok: true, mode: r.mode, key: r.key, sha256: r.sha256, retainUntil: r.retainUntil });
+      }
+      if (tenantRoute[2] === 'worm/status' && method === 'GET') {
+        requirePermission(actor, 'list', tenantId);
+        const keys = wormPersistedKeys(tenantId);
+        return send(res, 200, {
+          enabled: worm !== undefined,
+          mode: opts.worm?.mode ?? 'off',
+          retentionDays: opts.worm?.retentionDays ?? null,
+          persistedCount: keys.length,
+          recentKeys: keys.slice(-WORM_RECENT_KEYS).reverse(),
+        });
+      }
     }
 
     throw new HttpError(404, 'not found');

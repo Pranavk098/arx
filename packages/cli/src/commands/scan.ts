@@ -69,6 +69,8 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
     options: {
       code: { type: 'boolean' },
       'include-tests': { type: 'boolean' },
+      ignore: { type: 'string', multiple: true },
+      'no-arxignore': { type: 'boolean' },
       policy: { type: 'string' },
       'allow-host': { type: 'string', multiple: true },
       json: { type: 'boolean' },
@@ -83,7 +85,11 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
   if (values.code) {
     if (positionals.length > 1) return fail(io, 'scan --code accepts at most one <dir>');
     const targetDir = resolvePath(io.cwd, positionals[0] ?? '.');
-    const codeRes = scanWorkflowRepo(targetDir, { includeTests: Boolean(values['include-tests']) });
+    const codeRes = scanWorkflowRepo(targetDir, {
+      includeTests: Boolean(values['include-tests']),
+      ...(values.ignore && values.ignore.length > 0 ? { ignorePatterns: values.ignore } : {}),
+      ...(values['no-arxignore'] ? { respectArxignore: false } : {}),
+    });
     if (values.sarif) {
       writeFileSync(resolvePath(io.cwd, values.sarif), `${JSON.stringify(buildWorkflowSarif(codeRes), null, 2)}\n`);
     }
