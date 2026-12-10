@@ -35,6 +35,8 @@ jobs:
         run: node benchmarks/remediation/run-remediation-bench.mjs --mode replay
       - name: Run Watchman 25/25 adversarial release gate
         run: node benchmarks/watchman/validate-watchman.mjs
+      - name: Run frozen held-out precision/recall & paraphrase benchmark
+        run: npm run benchmark:precision-recall
       - name: Validate Helm, Terraform, and air-gap manifests
         run: node deploy/validate-deploy.mjs
       - name: Run clean-room CLI & CycloneDX SBOM release smoke

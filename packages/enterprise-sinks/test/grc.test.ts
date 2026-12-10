@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { EVIDENCE_DISCLAIMER } from '@arx-sec/ir';
+import { EVIDENCE_DISCLAIMER, sha256Hex } from '@arx-sec/ir';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   DatadogLogsConnector,
-  DrataConnector,
+  exportAuditorEvidenceJson,
   REDACTED,
   redactSecrets,
-  ServiceNowGrcConnector,
   SplunkHecConnector,
-  VantaConnector,
+  WebhookEvidenceSink,
   type DeliveryReceipt,
   type EvidencePayload,
   type FetchLike,
@@ -46,21 +45,6 @@ interface ConnectorCase {
 
 const cases: ConnectorCase[] = [
   {
-    name: 'vanta',
-    make: (f, dl) => new VantaConnector({ accessToken: 'vanta-token', fetchImpl: f, deadLetterDir: dl }),
-    marker: 'arx_control_evidence',
-  },
-  {
-    name: 'drata',
-    make: (f, dl) => new DrataConnector({ accessToken: 'drata-token', fetchImpl: f, deadLetterDir: dl }),
-    marker: 'arx_custom_evidence',
-  },
-  {
-    name: 'servicenow-grc',
-    make: (f, dl) => new ServiceNowGrcConnector({ instance: 'dev123', username: 'u', password: 'p', fetchImpl: f, deadLetterDir: dl }),
-    marker: 'arx_indicator_result',
-  },
-  {
     name: 'splunk-hec',
     make: (f, dl) => new SplunkHecConnector({ host: 'splunk.example.com:8088', token: 'hec-token', fetchImpl: f, deadLetterDir: dl }),
     marker: 'arx:control-evidence',
@@ -69,6 +53,11 @@ const cases: ConnectorCase[] = [
     name: 'datadog-logs',
     make: (f, dl) => new DatadogLogsConnector({ apiKey: 'dd-key', fetchImpl: f, deadLetterDir: dl }),
     marker: '"ddsource":"arx"',
+  },
+  {
+    name: 'webhook',
+    make: (f, dl) => new WebhookEvidenceSink({ url: 'https://auditor.example/webhook', fetchImpl: f, deadLetterDir: dl }),
+    marker: 'arx.auditor-evidence/v1',
   },
 ];
 
@@ -117,7 +106,6 @@ describe.each(cases)('$name connector', ({ make, marker }) => {
 
     const receipt = await connector.deliver(p);
     expect(receipt.status).toBe('delivered');
-    expect(receipt.connector).toBe(marker ? (receipt.connector as string) : '');
 
     expect(captured.headers!['Idempotency-Key']).toBe(p.idempotencyKey);
     const text = bodyText(captured.body);
@@ -127,6 +115,30 @@ describe.each(cases)('$name connector', ({ make, marker }) => {
     expect(text).not.toContain('BEGIN PRIVATE KEY');
     expect(text).not.toContain('hunter2');
     expect(text).toContain(REDACTED);
+  });
+});
+
+describe('exportAuditorEvidenceJson', () => {
+  it('writes a redacted canonical JSON file whose digest matches the bytes on disk', () => {
+    const out = mkdtempSync(path.join(os.tmpdir(), 'arx-evidence-'));
+    const p = payload({ auditSummary: { password: 'hunter2', note: 'token sk-abcdef1234567890' } });
+    const receipt = exportAuditorEvidenceJson(p, out);
+    expect(receipt.redacted).toBe(true);
+    expect(receipt.path).toContain(`${p.subjectIrId}-${p.idempotencyKey}.evidence.json`);
+
+    const onDisk = readFileSync(receipt.path, 'utf8');
+    expect(onDisk).not.toContain('hunter2');
+    expect(onDisk).not.toContain('sk-abcdef');
+    expect(onDisk).toContain(REDACTED);
+    expect(onDisk).toContain(EVIDENCE_DISCLAIMER);
+    expect(receipt.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(receipt.sha256).toBe(sha256Hex(onDisk));
+  });
+});
+
+describe('WebhookEvidenceSink', () => {
+  it('rejects a non-HTTPS endpoint', () => {
+    expect(() => new WebhookEvidenceSink({ url: 'http://auditor.example/webhook' })).toThrow(/HTTPS/);
   });
 });
 

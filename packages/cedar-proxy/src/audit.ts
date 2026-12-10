@@ -4,7 +4,7 @@
  * so any edited or deleted line breaks the chain and `verifyAuditChain` fails loudly.
  * Only `argsSha256` is stored — raw argument values never reach the log.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 
 export const AUDIT_GENESIS_HASH = '0'.repeat(64);
@@ -71,6 +71,28 @@ export class HashChainedAuditLog {
   toNdjson(): string {
     return this.entries.map((e) => canonicalJson(e)).join('\n');
   }
+}
+
+/**
+ * Appends one record to an NDJSON audit file, continuing the hash chain from the file's
+ * last entry (or genesis), so short-lived processes such as harness hooks share one chain.
+ */
+export function appendAuditRecordToFile(path: string, record: AuditRecord): AuditEntry {
+  let seq = 1;
+  let prevHash = AUDIT_GENESIS_HASH;
+  if (existsSync(path)) {
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/).filter((l) => l.trim() !== '');
+    const last = lines[lines.length - 1];
+    if (last !== undefined) {
+      const entry = JSON.parse(last) as AuditEntry;
+      seq = entry.seq + 1;
+      prevHash = entry.entryHash;
+    }
+  }
+  const hashable: HashableEntry = { seq, ts: Date.now(), prevHash, ...record };
+  const entry: AuditEntry = { ...hashable, entryHash: computeEntryHash(hashable) };
+  appendFileSync(path, `${canonicalJson(entry)}\n`, 'utf8');
+  return entry;
 }
 
 export function verifyAuditChain(input: readonly AuditEntry[] | string): AuditVerification {

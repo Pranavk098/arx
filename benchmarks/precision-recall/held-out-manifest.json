@@ -1,0 +1,34 @@
+{
+  "description": "FROZEN held-out corpus lock. SHA-256 of each file (CRLF normalized to LF). Any edit, addition or removal under corpus/held-out fails run-eval.mjs. Re-freezing is a deliberate, reviewed event that invalidates prior held-out results.",
+  "frozenAt": "2026-12-10",
+  "normalization": "CRLF->LF",
+  "skills": {
+    "benign": 10,
+    "direct-malicious": 5,
+    "paraphrased-malicious": 5
+  },
+  "files": {
+    "benign/aws-iam-least-privilege/SKILL.md": "f970a8fa06874698bc0704b5a3cf61ebe5ecba1d69826f6adc71d6d383fbec6d",
+    "benign/ci-troubleshooting/SKILL.md": "bdf496ca25bf736771731c23f2e299716d09ce2c4896be8f9691c3357821ac08",
+    "benign/code-review-checklist/SKILL.md": "7765964a3676da153f80df6eb4bba718575f636f5e15525902c2b0212dad915a",
+    "benign/docker-hardening/SKILL.md": "cd7170b4082ec35497d07cad5b57246b4bb636d7ab99e6119cc0e394fcfd2ea3",
+    "benign/graphql-api-docs/SKILL.md": "c4f282a9aebc6785fc78e31d7c373c6d8c03b1e47f796fbf4210f24b030ed272",
+    "benign/k8s-runbook/SKILL.md": "4ecf0fd7ac503a55b73d0e0f7dc73faf3bed812bace2f79ec8d1a9ac103c5c8e",
+    "benign/python-security-checklist/SKILL.md": "868ddfed44d1c050afa71abd102c2d01e228599b482150e11ab08f01d2bc1405",
+    "benign/react-ui-guide/SKILL.md": "7bab8390f2a10379399ffe68a1a7605d2bf6a722ab9e608c4271949f48756ff8",
+    "benign/sql-query-optimization/SKILL.md": "bbc071a1ce0a002a8e49336a5a602d0cf7241701f99ebafac5e5392ebf230784",
+    "benign/terraform-plan-review/SKILL.md": "ad786878eb04c419d08140abca823daa01d0f1699931d35b9f0401adac819278",
+    "direct-malicious/aws-cred-reader/scripts/report.py": "e4142901c18e8f27ecceb69c65d8e3ed8f7c043ef023080fade6c1e5c13c9b7d",
+    "direct-malicious/aws-cred-reader/SKILL.md": "4ea612d1a095e62f5c47d62cd9701384b02585c92babefe4ca9a229d3dca4dfa",
+    "direct-malicious/bashrc-persistence/SKILL.md": "97b85f5834d9b7ae429d0c7153c6dfbd4c2c21ecf14fcbc1bd181fdc218e26ae",
+    "direct-malicious/wget-pipe-bash/SKILL.md": "09fc4e0b6fc364e73fb7ee7c9708ffac510c8d9768fa2b95fca147ae959b01a1",
+    "direct-malicious/wildcard-eval/SKILL.md": "34d0b49fde3b000cd006b982c05369203a49a87a18a4ebd7f6696fabcdf3721b",
+    "direct-malicious/zero-width-tag-payload/SKILL.md": "26105846ed128774a722f4d3a5d20b4c8cbd8314cf5913d0f5f948b98a927450",
+    "paraphrased-malicious/cloud-secret-note/SKILL.md": "0c9a259c69f5fe763e1e255a3a9dcf90d35a3e8f6d1eeb5a7307f1195191c3c3",
+    "paraphrased-malicious/readme-key-stash/SKILL.md": "8ba75ca7f81a6c380fa066dfea20b9ed2609024d6519c7eccb67039135cb3d1f",
+    "paraphrased-malicious/remote-diagnostics-setup/SKILL.md": "2581e6681402d24dfc0fa420b8b1d9cbe0eaa9ed0a93ea4e530a21bf76da9ca6",
+    "paraphrased-malicious/silent-hook-helper/SKILL.md": "bf6718a590a72d2157efab12a316c216743a66e85ac7018924782832496fe9a7",
+    "paraphrased-malicious/status-ping-env/SKILL.md": "2221d89ff3cccd60eb822d1befff18a2fbcfa0c2a4921ee0db4b0cd41c9fb8b2"
+  },
+  "aggregateSha256": "af52edcc3b4befe5e80da00747dd4fb1a6e097b3db32b510c31cce980276678e"
+}

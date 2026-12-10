@@ -1,7 +1,7 @@
 {
   "name": "@arx-sec/cedar-proxy",
-  "version": "1.1.0",
-  "description": "Sub-millisecond deterministic Cedar-semantics runtime tool & MCP policy proxy: HITL approval tokens, SSRF/BAA domain gating, hash-chained audit log, and a JSON-RPC 2.0 stdio interceptor.",
+  "version": "1.2.0",
+  "description": "Runtime tool & MCP policy proxy evaluated by the official Cedar engine (@cedar-policy/cedar-wasm): ARX rules compiled to Cedar, raw .cedar policy support, a Claude Code / OpenCode PreToolUse hook engine, HITL approval tokens, SSRF/BAA domain gating, hash-chained audit log, and a JSON-RPC 2.0 stdio interceptor.",
   "private": false,
   "type": "module",
   "license": "Apache-2.0",
@@ -29,7 +29,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "1.1.0"
+    "@arx-sec/ir": "1.2.0",
+    "@cedar-policy/cedar-wasm": "^4.15.0"
   },
   "engines": {
     "node": ">=24"

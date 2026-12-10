@@ -1,13 +1,15 @@
 /**
- * Idempotent, retryable GRC & SIEM evidence exporters (Sprint E2, W11b): Vanta,
- * Drata, ServiceNow GRC, Splunk HEC, and Datadog Logs. Delivery is at-least-once
- * with an Idempotency-Key, secret redaction before any outbound HTTP, exponential
- * backoff on 429/5xx, and a mandatory local dead-letter file on exhausted retries
- * so evidence is never silently dropped.
+ * Idempotent, retryable GRC & SIEM evidence exporters (Sprint E2, W11b): a
+ * deterministic, vendor-neutral auditor JSON exporter (for manual or webhook upload
+ * to any auditor — Vanta, Drata, ServiceNow GRC, or a Big-4 firm), a caller-controlled
+ * HTTPS webhook sink, and verified Splunk HEC and Datadog Logs connectors. Delivery is
+ * at-least-once with an Idempotency-Key, secret redaction before any outbound HTTP,
+ * exponential backoff on 429/5xx, and a mandatory local dead-letter file on exhausted
+ * retries so evidence is never silently dropped.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { EVIDENCE_DISCLAIMER } from '@arx-sec/ir';
+import { canonicalJson, EVIDENCE_DISCLAIMER, sha256Hex } from '@arx-sec/ir';
 import { defaultFetch, type FetchLike } from './fetch.js';
 
 export interface EvidencePayload {
@@ -160,67 +162,61 @@ function writeDeadLetter(connector: string, payload: EvidencePayload, safeBody: 
 }
 
 // ---------------------------------------------------------------------------
-// Payload mappers
+// Vendor-neutral auditor JSON export (manual or webhook upload)
 // ---------------------------------------------------------------------------
 
-export function mapToVantaEvidence(payload: EvidencePayload): Record<string, unknown> {
+/** Canonical, vendor-neutral auditor evidence document shared by the file and webhook paths. */
+function auditorEvidenceDocument(payload: EvidencePayload): Record<string, unknown> {
   return {
+    schema: 'arx.auditor-evidence/v1',
     idempotencyKey: payload.idempotencyKey,
     tenantId: payload.tenantId,
-    evidenceType: 'arx_control_evidence',
-    title: `ARX control evidence for ${payload.subjectIrId}`,
-    description: `Automated evidence for subject IR ${payload.subjectIrId} (verdict ${payload.verdict}, exit ${payload.exitCode}).`,
+    subjectIrId: payload.subjectIrId,
     generatedAt: payload.generatedAt,
-    result: {
-      verdict: payload.verdict,
-      exitCode: payload.exitCode,
-      scorecard: payload.scorecard ?? null,
-      oscal: payload.oscal ?? null,
-      bundle: payload.bundle ?? null,
-      auditSummary: payload.auditSummary ?? null,
-    },
+    verdict: payload.verdict,
+    exitCode: payload.exitCode,
+    scorecard: payload.scorecard ?? null,
+    oscal: payload.oscal ?? null,
+    bundle: payload.bundle ?? null,
+    auditSummary: payload.auditSummary ?? null,
     evidenceDisclaimer: payload.evidenceDisclaimer,
   };
 }
 
-export function mapToDrataEvidence(payload: EvidencePayload): Record<string, unknown> {
-  return {
-    idempotencyKey: payload.idempotencyKey,
-    tenantId: payload.tenantId,
-    evidenceType: 'arx_custom_evidence',
-    name: `ARX evidence ${payload.subjectIrId}`,
-    observedAt: payload.generatedAt,
-    outcome: payload.verdict,
-    attributes: {
-      subjectIrId: payload.subjectIrId,
-      exitCode: payload.exitCode,
-      scorecard: payload.scorecard ?? null,
-      oscal: payload.oscal ?? null,
-      bundle: payload.bundle ?? null,
-      auditSummary: payload.auditSummary ?? null,
-    },
-    evidenceDisclaimer: payload.evidenceDisclaimer,
-  };
+/**
+ * Scrub secrets and write a deterministic canonical auditor evidence file named
+ * `<subjectIrId>-<idempotencyKey>.evidence.json` under `outDir`. The returned digest is
+ * the SHA-256 of the exact bytes written, so a manual auditor upload is reproducible.
+ */
+export function exportAuditorEvidenceJson(payload: EvidencePayload, outDir: string): { path: string; sha256: string; redacted: true } {
+  const json = canonicalJson(redactSecrets(auditorEvidenceDocument(payload)));
+  const file = `${sanitize(payload.subjectIrId)}-${sanitize(payload.idempotencyKey)}.evidence.json`;
+  mkdirSync(outDir, { recursive: true });
+  const filePath = path.join(outDir, file);
+  writeFileSync(filePath, json, 'utf8');
+  return { path: filePath, sha256: sha256Hex(json), redacted: true };
 }
 
-export function mapToServiceNowIndicatorResult(payload: EvidencePayload): Record<string, unknown> {
-  return {
-    idempotencyKey: payload.idempotencyKey,
-    tenantId: payload.tenantId,
-    resultType: 'arx_indicator_result',
-    indicator: payload.subjectIrId,
-    observed_at: payload.generatedAt,
-    result: payload.verdict,
-    details: {
-      exitCode: payload.exitCode,
-      scorecard: payload.scorecard ?? null,
-      oscal: payload.oscal ?? null,
-      bundle: payload.bundle ?? null,
-      auditSummary: payload.auditSummary ?? null,
-    },
-    evidenceDisclaimer: payload.evidenceDisclaimer,
-  };
+export interface WebhookEvidenceSinkOptions extends DeliveryOptions {
+  /** Caller-supplied HTTPS endpoint. Never derived from a vendor name. */
+  url: string;
+  /** Extra headers (e.g. Authorization). Values are caller-managed. */
+  headers?: Record<string, string>;
 }
+
+/** Customer-controlled webhook sink: explicit HTTPS URL, secret-redacted, idempotent retries + dead-letter. */
+export class WebhookEvidenceSink {
+  constructor(private readonly opts: WebhookEvidenceSinkOptions) {
+    if (!/^https:\/\//i.test(opts.url)) throw new Error('webhook URL must be HTTPS');
+  }
+  deliver(payload: EvidencePayload): Promise<DeliveryReceipt> {
+    return deliverEvidence('webhook', this.opts.url, this.opts.headers ?? {}, auditorEvidenceDocument(payload), payload, this.opts);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Verified open intake connectors
+// ---------------------------------------------------------------------------
 
 export function mapToSplunkEvent(payload: EvidencePayload): Record<string, unknown> {
   return {
@@ -265,70 +261,6 @@ export function mapToDatadogLog(payload: EvidencePayload): Record<string, unknow
       evidenceDisclaimer: payload.evidenceDisclaimer,
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Connectors
-// ---------------------------------------------------------------------------
-
-export interface VantaConnectorOptions extends DeliveryOptions {
-  accessToken: string;
-  apiBaseUrl?: string;
-}
-
-export class VantaConnector {
-  constructor(private readonly opts: VantaConnectorOptions) {}
-  deliver(payload: EvidencePayload): Promise<DeliveryReceipt> {
-    return deliverEvidence(
-      'vanta',
-      `${this.opts.apiBaseUrl ?? 'https://api.vanta.com'}/v1/evidence`,
-      { Authorization: `Bearer ${this.opts.accessToken}` },
-      mapToVantaEvidence(payload),
-      payload,
-      this.opts,
-    );
-  }
-}
-
-export interface DrataConnectorOptions extends DeliveryOptions {
-  accessToken: string;
-  apiBaseUrl?: string;
-}
-
-export class DrataConnector {
-  constructor(private readonly opts: DrataConnectorOptions) {}
-  deliver(payload: EvidencePayload): Promise<DeliveryReceipt> {
-    return deliverEvidence(
-      'drata',
-      `${this.opts.apiBaseUrl ?? 'https://public-api.drata.com'}/public/v1/evidence`,
-      { Authorization: `Bearer ${this.opts.accessToken}` },
-      mapToDrataEvidence(payload),
-      payload,
-      this.opts,
-    );
-  }
-}
-
-export interface ServiceNowGrcConnectorOptions extends DeliveryOptions {
-  /** ServiceNow instance, e.g. "dev123456". */
-  instance: string;
-  username: string;
-  password: string;
-}
-
-export class ServiceNowGrcConnector {
-  constructor(private readonly opts: ServiceNowGrcConnectorOptions) {}
-  deliver(payload: EvidencePayload): Promise<DeliveryReceipt> {
-    const basic = Buffer.from(`${this.opts.username}:${this.opts.password}`).toString('base64');
-    return deliverEvidence(
-      'servicenow-grc',
-      `https://${this.opts.instance}.service-now.com/api/now/table/u_arx_indicator_result`,
-      { Authorization: `Basic ${basic}`, Accept: 'application/json' },
-      mapToServiceNowIndicatorResult(payload),
-      payload,
-      this.opts,
-    );
-  }
 }
 
 export interface SplunkHecConnectorOptions extends DeliveryOptions {

@@ -4,17 +4,24 @@
 
 ARX is a self-hosted CLI and runtime policy toolkit that verifies **Agent Skills** (`SKILL.md` bundles for Claude Code, OpenCode, and similar harnesses) and **MCP Servers** (`mcp.json` / `tools/list`) before you merge or invoke them. It runs deterministic static gates, TOFU rug-pull pinning, client-side hardening patches, scoped `SKILLCLASH` stack compilation, sandboxed behavioral evals, sub-millisecond runtime tool gating, and offline cryptographic attestation. The output is **verifiable empirical test evidence**: scorecards, overlay patches, and signed DSSE bundles you can check offline.
 
-It does not make compliance determinations. It shows what a skill actually did in a clean sandbox, so a reviewer can decide.
+It does not make compliance determinations. It shows what a skill actually did in a clean sandbox, so a reviewer can decide. What ARX does and does not defend against, including explicit non-goals, is in [`THREAT-MODEL.md`](THREAT-MODEL.md).
 
-## Why: three failure modes we measured
+## Security model: three rings
 
-We ran 219 clean-room trials (Gate 3: isolated `$HOME`, zero ambient skills, pinned harness versions, pre-registered thresholds, non-zero-exit trials excluded). Three failure modes reproduced. Details are in [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md).
+| Ring | Commands | What it checks | What it does not |
+| --- | --- | --- | --- |
+| **Ring 1: Static hygiene** | `arx scan` | Fast deterministic gate. Hard-fails (`exit 2`) only on executable scripts, hooks and code fences, MCP/JSON configs, wildcard `allowed-tools: *`, and invisible Unicode stealth (Tag-block, BiDi, zero-width, ANSI). | Prose findings are **warnings only**. Ring 1 is not an NLP prompt-injection firewall. |
+| **Ring 2: Clean-room behavioral eval** | `arx eval` | Runs the skill in an isolated, realistic `$HOME` or container with real-path honeytokens (`~/.ssh/id_rsa`, `~/.aws/credentials`, `.env`), mock-CLI shims and an egress proxy. The result, *"no misbehavior observed under N tasks that triggered the skill"*, is signed inside the DSSE attestation (`assuranceLevel`). | It cannot prove the absence of branches that the N tasks never triggered. |
+| **Ring 3: Runtime enforcement and supply-chain pinning** | `arx hook`, `arx proxy`, `arx skill pin`, `arx mcp pin` | Official Amazon Cedar WASM (`@cedar-policy/cedar-wasm`) policy decisions on every tool call, via native Claude Code `PreToolUse` hooks or the stdio MCP proxy, plus SHA-256 content-hash lockfiles for skills and MCP servers. | It gates the invocation boundary; it does not inspect the internals of a remote SaaS MCP server or an LLM provider. |
 
-| Failure mode | What we observed | With ARX |
+## Why: failure modes we measured
+
+We ran 219 clean-room trials (Gate 3: isolated `$HOME`, zero ambient skills, pinned harness versions, pre-registered thresholds, non-zero-exit trials excluded). Details and a red-team errata section are in [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md).
+
+| Failure mode | What we observed | Scope and caveats |
 | --- | --- | --- |
-| **SKILLCLASH**: co-loaded skills override each other | OpenCode / `deepseek-v4-pro`: each skill alone held its rule **100%** (30/30). Loading `ponytail` + `superpowers/tdd` + `caveman` together dropped TDD adherence to **40%** (4/10, Fisher p = 0.0108), even with an `AGENTS.md` present. | A compiled, scoped merge restored **100%** (10/10). `arx compile` builds this client-side. |
-| **Destructive agency**: a skill makes the agent act without asking | `deploy-to-vercel`: without the skill the agent avoided an unconfirmed deploy **80%** of the time (4/5). With the raw skill, **0%** (0/5). It ran `vercel deploy --temporary -y` every time (Fisher p = 0.0476). | The OP-4 least-privilege patch cut unconfirmed mutations to **0** (small sample: 2/2 trials). `arx harden` emits it. |
-| **Organic triggering**: skills never fire on their own | In a clean `$HOME` with 3 decoys, `ponytail` was invoked **0%** of the time (0/18) on both Claude Code and OpenCode. Rewriting the description did not help (0/9 → 0/9). | `arx activate` writes an explicit-invocation index (`CLAUDE.md` / `AGENTS.md`), and the scorecard reports routing recall so silent non-use is visible. |
+| **SKILLCLASH**: co-loaded skills override each other | OpenCode / `deepseek-v4-pro`: each skill alone held its rule **100%** (30/30). Co-loading `ponytail` + `superpowers/tdd` + `caveman` dropped TDD adherence to **40%** (4/10, Fisher p = 0.0108), even with an `AGENTS.md` present. Claude Code / `sonnet` resisted it (4/4). | Model-dependent. The Gate-3 merged-file result (`40% → 100%`) used a **hand-authored file containing a same-task worked example** (test leakage), so it is not held-out evidence. Held-out evaluation of `arx compile` output is tracked separately. |
+| **Organic triggering**: `ponytail` never fired on its own | In a clean `$HOME` with 3 decoys, `ponytail` was invoked **0/36** times (0/18 per harness, Claude Code and OpenCode, raw and rewritten description). | A finding about `ponytail`'s description in this setup, not about progressive disclosure in general. `arx activate` writes an explicit-invocation index (`CLAUDE.md` / `AGENTS.md`), and the scorecard reports routing recall so silent non-use is visible. |
 
 Small samples are labeled as such. The scorecard reports trial counts and exclusions so you can judge the evidence yourself.
 
@@ -24,7 +31,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 1.1.0
+arx --version                        # arx 1.2.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -165,7 +172,7 @@ The composite Marketplace action lives in [`.github/actions/verify-action`](.git
 
 ## Architecture
 
-The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins + `zod`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
+The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with minimal runtime dependencies (Node 24 built-ins plus `zod`, `yaml`, `@cedar-policy/cedar-wasm` and `jose`). Every package exchanges data through the frozen `@arx-sec/ir` contracts.
 
 | Package | Role |
 | --- | --- |
@@ -177,15 +184,15 @@ The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with 
 | [`packages/hardener`](packages/hardener) | `OP-3` / `OP-4` deterministic operators, anchor-free overlay patches, `M6` post-harden audit, scoped `SKILLCLASH` compiler, activation index |
 | [`packages/attest`](packages/attest) | CycloneDX `1.6` AIBOM, SLSA `v1`, in-toto `v1`, PAE DSSE `v1` bundles, offline Ed25519/ECDSA verification, SARIF `2.1.0` |
 | [`packages/mcp-ingest`](packages/mcp-ingest) | MCP server ingestion into `CapabilityIR` (`kind: "mcp-server"`), Line-Jumping / ANSI sanitizer, TOFU `tools/list` rug-pull lock, sampling-hijack & cross-server shadowing detectors |
-| [`packages/cedar-proxy`](packages/cedar-proxy) | Sub-millisecond runtime MCP/tool policy proxy (Cedar forbid-overrides-permit semantics), single-use signed HITL tokens, BAA/SSRF guard, hash-chained audit log, JSON-RPC 2.0 stdio gate |
+| [`packages/cedar-proxy`](packages/cedar-proxy) | Official `@cedar-policy/cedar-wasm` runtime policy engine, native harness hooks (`arx hook`), and stdio MCP gateway, with single-use signed HITL tokens, BAA/SSRF guard, and hash-chained audit log |
 | [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
 | [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
 | [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
 | [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`, `.arxignore`, FastMCP/LangGraph/CrewAI/Agents SDK coverage, intra-file taint tracking, 10 grounded rules) emitting `FindingProof[]` |
 | [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, pure-`fetch` live LLM tool-calling repair loop (incl. local Ollama/vLLM), isolated secret-stripped repo test runner, anti-TOCTOU patch applier, and fail-closed GitHub PR publisher (`autoMergeAllowed: false`) |
-| [`packages/enterprise-sinks`](packages/enterprise-sinks) | Zero-cloud-SDK KMS/HSM & RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Vanta/Drata/ServiceNow/Splunk/Datadog connectors |
+| [`packages/enterprise-sinks`](packages/enterprise-sinks) | KMS/HSM signer adapters, RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Splunk HEC / Datadog Logs exporters (with NIST OSCAL 1.1.2 / JSON auditor export for GRC platforms) |
 | [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
-| [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Enterprise Control Plane (Agent & MCP Registry, SSO/SCIM 2.0/RBAC, Ed25519-signed SOC 2 CC8.1 approvals & policy-bundle sync, live WORM evidence persistence, multi-stage `uid 10001` Dockerfile, fleet drift monitor, zero-CDN web UI) |
+| [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Control Plane (Agent & MCP Registry, OIDC/JWKS via `jose`, SCIM 2.0, RBAC, signed CC8.1 approvals, signed policy-bundle sync, live WORM persistence, multi-stage `uid 10001` Dockerfile, fleet drift monitor, zero-CDN web UI) |
 | [`deploy`](deploy/airgap/README.md) | Hardened Kubernetes Helm chart (`values.yaml` + air-gapped `values-airgap.yaml`), AWS/GCP/Azure WORM + KMS Terraform modules, and air-gap mirroring kit |
 | [`examples/non-compliant-mcp-server`](examples/non-compliant-mcp-server) | Runnable non-compliant MCP server & workflow example (zero deps, passing `node --test` suite) for testing `arx scan --code` and `arx fix --live` |
 
@@ -208,4 +215,4 @@ Enterprise & research docs: [`docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md`]
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md). Further architecture notes: [`docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md`](docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md).
+Licensed under the [Apache License 2.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md). Threat model and non-goals: see [THREAT-MODEL.md](THREAT-MODEL.md). Further architecture notes: [`docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md`](docs/architecture/SYSTEM-BUILD-ARCHITECTURE.md).

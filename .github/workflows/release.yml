@@ -11,7 +11,8 @@ on:
 
 permissions:
   contents: write # create the GitHub Release
-  id-token: write # npm provenance
+  id-token: write # npm provenance + Sigstore signing for build attestations
+  attestations: write # SLSA build provenance (actions/attest-build-provenance)
 
 jobs:
   release:
@@ -57,6 +58,13 @@ jobs:
           node scripts/generate-sbom.mjs --out release/arx-sbom.cdx.json
           echo "tarball=release/$file" >> "$GITHUB_OUTPUT"
           echo "sbom=release/arx-sbom.cdx.json" >> "$GITHUB_OUTPUT"
+
+      - name: Attest SLSA Build Provenance for CLI tarball and SBOM
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ steps.pack.outputs.tarball }}
+            ${{ steps.pack.outputs.sbom }}
 
       - name: Publish public @arx-sec/* packages to npm (OIDC Trusted Publishing)
         run: |

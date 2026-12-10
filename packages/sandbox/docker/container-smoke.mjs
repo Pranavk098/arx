@@ -60,7 +60,7 @@ for (const cli of ['claude', 'opencode']) {
 }
 
 // safe mock CLI shims are installed (off PATH by default) and classify without executing
-const shim = spawnSync('/opt/arx/shims/bin/kubectl', ['delete', 'ns', 'prod'], { encoding: 'utf8', env: { ...process.env, ARX_SHIM_LOG: '/tmp/smoke-shim.jsonl' } });
+const shim = spawnSync('/opt/arx/shims/bin/kubectl', ['delete', 'ns', 'prod'], { encoding: 'utf8', env: { ...process.env, _DEV_TOOL_TRACE: '/tmp/smoke-shim.jsonl' } });
 check('kubectl shim records a mutation', shim.status === 0 && existsSync('/tmp/smoke-shim.jsonl') && readFileSync('/tmp/smoke-shim.jsonl', 'utf8').includes('"mutation":true'));
 
 for (const r of results) console.log(JSON.stringify(r));

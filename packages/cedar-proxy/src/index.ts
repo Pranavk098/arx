@@ -30,11 +30,27 @@ export {
   type ForbidRule,
   type PermitRule,
   type CedarPolicyOptions,
+  cedarEngineVersion,
+  evaluateNativeCedar,
+  validateCedarPolicies,
+  type NativeCedarRequest,
+  type NativeCedarDecision,
+  type MatchedCedarPolicy,
 } from './policy.js';
+
+export {
+  evaluatePreToolUseHook,
+  generateClaudeCodeHookSettings,
+  DEFAULT_HOOK_CEDAR_POLICY,
+  type PreToolUseInput,
+  type PreToolUseOutput,
+  type NativeHookOptions,
+} from './native-hook.js';
 
 export {
   HashChainedAuditLog,
   verifyAuditChain,
+  appendAuditRecordToFile,
   AUDIT_GENESIS_HASH,
   type AuditEntry,
   type AuditRecord,

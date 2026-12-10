@@ -42,8 +42,12 @@ export {
   type SlsaProvenanceStatement,
 } from './slsa.js';
 export {
+  deriveAssuranceEvidence,
   generateInTotoScorecard,
   SCORECARD_PREDICATE_TYPE,
+  validateAssuranceEvidence,
+  type AssuranceEvidence,
+  type AssuranceLevel,
   type BundleMeta,
   type EvidenceRef,
   type GenerateInTotoScorecardInput,

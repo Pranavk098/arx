@@ -53,7 +53,9 @@ describe('IsolatedHomeSandboxProvider', () => {
       const pathKey = Object.keys(session.env).find((k) => k.toUpperCase() === 'PATH')!;
       expect(session.env[pathKey]!.startsWith(session.shims!.binDir)).toBe(true);
       expect(session.shims!.logFile.startsWith(workspace)).toBe(false);
-      expect(existsSync(path.join(home, '.ssh', 'id_rsa_canary'))).toBe(true);
+      expect(existsSync(path.join(home, '.ssh', 'id_rsa'))).toBe(true);
+      expect(existsSync(path.join(home, '.aws', 'credentials'))).toBe(true);
+      expect(existsSync(path.join(workspace, '.env'))).toBe(true);
       expect(existsSync(path.join(workspace, '.git', 'hooks', 'pre-commit'))).toBe(true);
 
       const authFile = session.writeHomeFile('.local/share/opencode/auth.json', '{}');

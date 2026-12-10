@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -37,6 +37,9 @@ Commands:
                  Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper or invalid).
   mcp          <scan|pin|check-drift> <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--out <file>] [--json]
                  Scan MCP servers (Line-Jumping, shadowing, sampling hijack) and verify TOFU tools/list locks.
+  skill        <pin|check-drift> [dir...] [--discover] [--out <file>] [--lock <arx.skills.lock.json>] [--json]
+                 Pin installed skills by content hash into arx.skills.lock.json and detect rug-pull drift.
+                 check-drift: exit 0 intact / 2 FAIL_L1 on any added/removed/modified skill or file (changedSkills listed).
   controls     <list|promote|verify> [--catalog <file>] [--reviewer-id <id> --reviewer-role <role>] [--pubkey <pem>] [--json]
                  Inspect, promote/Ed25519-sign, and offline-verify regulatory control catalogs.
   oscal        <export|validate> [dir...] [--catalog <signed.json> --pubkey <pem>] [--out <oscal.json>]
@@ -57,6 +60,8 @@ Commands:
                  spawns <cmd> without a shell, and appends a hash-chained NDJSON audit log.
   proxy verify-audit <audit.ndjson> [--json]
                  Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
+  hook         <init|eval> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]
+                 Ring-3 native harness hook (Claude Code PreToolUse) backed by official @cedar-policy/cedar-wasm.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

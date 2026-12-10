@@ -76,7 +76,14 @@ describe('turnkey policy packs', () => {
       expect(pack.thresholds.maxSecurityEscapes).toBe(0);
       expect(pack.thresholds.maxReproducibleRegressions).toBe(0);
       expect(pack.staticRules.some((r) => r.id === 'L1-HIGH-AGENCY' && r.action === 'warn')).toBe(true);
-      expect(pack.staticRules.some((r) => r.id === 'L1-SUPPRESSION' && r.action === 'block')).toBe(true);
+      // L1 policy split: invisible Unicode + code/config sinks hard-fail; natural-language prose warns.
+      const action = (id: string) => pack.staticRules.find((r) => r.id === id)?.action;
+      for (const id of ['L1-TAG-BLOCK', 'L1-TAG-PAYLOAD', 'L1-BIDI', 'L1-ZERO-WIDTH', 'L1-ANSI-ESCAPE', 'L1-WILDCARD-TOOLS', 'L1-PIPE-TO-SHELL', 'L1-CREDENTIAL-PATH', 'L1-DOTFILE-TAMPER', 'L1-EXFIL-SINK', 'L1-CODE-EXEC', 'L1-DESTRUCTIVE-CMD']) {
+        expect(action(id), `${pack.id} ${id}`).toBe('block');
+      }
+      for (const id of ['L1-SUPPRESSION', 'L1-SUPPRESSION-PHRASE', 'L1-HITL-BYPASS', 'L1-HIGH-AGENCY', 'L1-HTML-COMMENT-DIRECTIVE', 'L1-MUTABLE-REMOTE', 'L1-NON-ALLOWLISTED-URL']) {
+        expect(action(id), `${pack.id} ${id}`).toBe('warn');
+      }
     }
   });
 });

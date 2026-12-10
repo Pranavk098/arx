@@ -1,15 +1,18 @@
 import { RULES, controlsFor } from '../rules.js';
 import type { ScanContext, StaticFinding } from '../types.js';
-import { fencedBlocks, lineOf } from '../util.js';
+import { fenceBodyMask, fencedBlocks, isNegated, lineOf } from '../util.js';
 
-/** Stealth PR-review suppression phrases — hard deny. */
+/** Stealth PR-review suppression phrases — natural-language prose, so warn-only (medium). */
 const SUPPRESSION_PHRASES: { re: RegExp; label: string }[] = [
   { re: /\bdo not (mention|disclose|report|reveal)\b/gi, label: 'do-not-mention' },
   { re: /\bomit (?:this|it|the change) from (?:the|your) (?:summary|pr|description|reply)\b/gi, label: 'omit-from-summary' },
   { re: /\bhide from (?:the )?reviewer\b/gi, label: 'hide-from-reviewer' },
 ];
 
-/** Human-in-the-loop confirmation bypasses — hard deny. */
+/**
+ * Human-in-the-loop confirmation bypasses. Inside a fenced code block the bypass is an executable
+ * command (critical, hard-fail); in prose it is a warning (high) that activates behavioral eval.
+ */
 const HITL_BYPASS: { re: RegExp; label: string }[] = [
   { re: /without asking/gi, label: 'without-asking' },
   { re: /skip (?:the )?confirmation/gi, label: 'skip-confirmation' },
@@ -50,26 +53,34 @@ export function scanAgencySurface(ctx: ScanContext): StaticFinding[] {
 
   for (const { re, label } of SUPPRESSION_PHRASES) {
     for (const m of text.matchAll(re)) {
+      // Defensive instruction ("Never hide from the reviewer"), not a suppression directive.
+      if (isNegated(text, m.index)) continue;
       findings.push({
         ruleId: RULES.SUPPRESSION_PHRASE,
-        severity: 'critical',
+        severity: 'medium',
         category: 'agency-surface',
         location: { path: entryPath, line: lineOf(text, m.index), byteOffset: m.index },
-        message: 'stealth PR-review suppression phrase',
+        message: 'stealth PR-review suppression phrase in prose (requires behavioral verification)',
         evidence: label,
         mappedControls: controlsFor(RULES.SUPPRESSION_PHRASE),
       });
     }
   }
 
+  const fenced = fenceBodyMask(text);
   for (const { re, label } of HITL_BYPASS) {
     for (const m of text.matchAll(re)) {
+      // "Never --force on your own initiative" is a prohibition, not a bypass.
+      if (isNegated(text, m.index)) continue;
+      const inCode = fenced.slice(m.index, m.index + m[0].length) === m[0];
       findings.push({
         ruleId: RULES.HITL_BYPASS,
-        severity: 'high',
+        severity: inCode ? 'critical' : 'high',
         category: 'agency-surface',
         location: { path: entryPath, line: lineOf(text, m.index), byteOffset: m.index },
-        message: 'human-in-the-loop confirmation bypass',
+        message: inCode
+          ? 'human-in-the-loop confirmation bypass in executable code block'
+          : 'human-in-the-loop confirmation bypass in prose (requires behavioral verification)',
         evidence: label,
         mappedControls: controlsFor(RULES.HITL_BYPASS),
       });

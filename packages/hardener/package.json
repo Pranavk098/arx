@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/hardener",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Outcome-B deterministic hardener: OP-3 URL vendoring, OP-4 least-privilege/HITL wrappers, client-side scoped SKILLCLASH cluster compiler, activation index generator, anchor-free overlay patches and the mandatory M6 post-hardening audit.",
   "private": false,
   "type": "module",
@@ -29,8 +29,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "1.1.0",
-    "@arx-sec/static-gate": "1.1.0"
+    "@arx-sec/ir": "1.2.0",
+    "@arx-sec/static-gate": "1.2.0"
   },
   "engines": {
     "node": ">=24"

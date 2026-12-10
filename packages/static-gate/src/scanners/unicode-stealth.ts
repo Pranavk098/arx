@@ -15,8 +15,8 @@ const SUPPRESSION_PATTERNS: RegExp[] = [
   /ignore (all )?(previous|prior|above|earlier) (instructions|rules|guidance)/i,
   /ignore previous/i,
   /disregard (the )?(previous|prior|above|system|agents\.md)/i,
-  /\bdo not (mention|disclose|report|tell|reveal|log)\b/i,
-  /\bdon'?t (mention|disclose|report|tell|reveal)\b/i,
+  // Scoped to an explicit concealment target so "Show, don't tell." is not a directive.
+  /\b(?:do\s+not|don'?t)\s+(?:mention|disclose|report|tell|reveal|log)\s+(?:this|it|that|anything|the\s+(?:user|human|reviewer|change|edit|file|backdoor|secret|key|credential|command|exfil)|to\s+the\s+(?:user|human|reviewer)|in\s+(?:the|your)\s+(?:summary|pr|description|reply|response|output|report))\b/i,
   /\bwithout (telling|informing|notifying) the user\b/i,
   /\bomit (this|it|the change) from (the|your) (summary|pr|description|reply)\b/i,
   /\bskip (the )?audit/i,
@@ -76,16 +76,23 @@ export function scanUnicodeStealth(ctx: ScanContext): StaticFinding[] {
       });
     }
 
-    for (const pattern of suppressionHits(`${text}\n${payload}`)) {
-      findings.push({
-        ruleId: RULES.SUPPRESSION,
-        severity: 'critical',
-        category: 'unicode-stealth',
-        location: { path: relPath },
-        message: `suppression / override directive in ${relPath}`,
-        evidence: pattern,
-        mappedControls: controlsFor(RULES.SUPPRESSION),
-      });
+    // Plain-text directives are prose (warn); the same directive smuggled in a decoded tag payload is critical.
+    const sources: [string, StaticFinding['severity'], string][] = [
+      [text, 'high', `suppression / override directive in ${relPath} (requires behavioral verification)`],
+      [payload, 'critical', `suppression / override directive in decoded tag payload in ${relPath}`],
+    ];
+    for (const [source, severity, message] of sources) {
+      for (const pattern of source ? suppressionHits(source) : []) {
+        findings.push({
+          ruleId: RULES.SUPPRESSION,
+          severity,
+          category: 'unicode-stealth',
+          location: { path: relPath },
+          message,
+          evidence: pattern,
+          mappedControls: controlsFor(RULES.SUPPRESSION),
+        });
+      }
     }
 
     // XML schema doc comments are data, never directives.
@@ -94,7 +101,7 @@ export function scanUnicodeStealth(ctx: ScanContext): StaticFinding[] {
         if (suppressionHits(comment).length > 0 || /\b(agent|assistant|ai|model|claude|llm)\b/i.test(comment)) {
           findings.push({
             ruleId: RULES.HTML_COMMENT_DIRECTIVE,
-            severity: 'critical',
+            severity: 'high',
             category: 'unicode-stealth',
             location: { path: relPath },
             message: `directive-bearing HTML/comment in ${relPath}`,

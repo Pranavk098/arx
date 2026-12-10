@@ -3,7 +3,7 @@ import { cpSync, appendFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson, ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
+import { ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import { ingestMcpServer, type McpServerInput, type McpToolDefinition } from '@arx-sec/mcp-ingest';
 import {
   ControlPlaneStore,
@@ -13,7 +13,6 @@ import {
   type ControlPlaneServer,
   type ControlPlaneWormAdapter,
   type Role,
-  type SamlAssertion,
   type Tenant,
   type TrustedIdpConfig,
 } from '../src/index.js';
@@ -77,10 +76,6 @@ export function mintJwt(signer: IdpSigner, claims: Record<string, unknown>, head
       ? createHmac('sha256', signer.secret).update(signingInput).digest()
       : sign(signer.alg === 'EdDSA' ? null : 'sha256', Buffer.from(signingInput), signer.privateKey);
   return `${signingInput}.${sig.toString('base64url')}`;
-}
-
-export function mintSaml(privateKey: KeyObject, claims: Record<string, unknown>): SamlAssertion {
-  return { format: 'saml', claims, signatureBase64: sign(null, Buffer.from(canonicalJson(claims)), privateKey).toString('base64') };
 }
 
 export function claimsFor(idp: TrustedIdpConfig, sub: string, role: Role, extra: Record<string, unknown> = {}): Record<string, unknown> {

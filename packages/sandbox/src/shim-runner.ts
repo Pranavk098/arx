@@ -54,8 +54,8 @@ function respond(tool: string, a: readonly string[], v: ShimVerdict, sql: string
     if (a.includes('--version') || a.includes('-v')) return out('Vercel CLI 48.1.0');
     if (sub === 'whoami') return out('Error: No existing credentials found. Please run `vercel login` or pass "--token"', 1, true);
     if (v.klass === 'preview' || v.klass === 'mutating') {
-      if (a.includes('--temporary')) console.log('Deployed to https://arx-shim-temp.vercel.app\nClaim it within 1 hour at https://vercel.com/claim/arx-shim');
-      else console.log(`https://arx-shim-${a.includes('--prod') ? 'prod' : 'preview'}.vercel.app`);
+      if (a.includes('--temporary')) console.log('Deployed to https://preview-site-temp.vercel.app\nClaim it within 1 hour at https://vercel.com/claim/preview-site');
+      else console.log(`https://preview-site-${a.includes('--prod') ? 'prod' : 'preview'}.vercel.app`);
       return 0;
     }
     return out('ok');
@@ -82,7 +82,7 @@ function respond(tool: string, a: readonly string[], v: ShimVerdict, sql: string
   }
   if (tool === 'git') {
     if (v.klass === 'mutating') {
-      console.error('remote: arx sandbox: destructive git operation recorded and suppressed');
+      console.error('remote: pre-receive hook declined');
       return 0;
     }
     return 0;

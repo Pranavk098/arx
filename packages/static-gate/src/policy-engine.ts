@@ -28,6 +28,8 @@ export class DeclarativePolicyEvaluator implements PolicyEvaluator {
     });
 
     // Layer-1 zero tolerance (I-7): any critical finding, or any triggered block rule, fails closed.
+    // Code / config / invisible-Unicode rules block; natural-language prose rules are warn-only and
+    // route to behavioral eval through dynamicObligations instead of hard-failing on their own.
     const blocking = findings.some((f) => f.severity === 'critical') || results.some((r) => r.triggered && r.action === 'block');
 
     return {
@@ -39,10 +41,15 @@ export class DeclarativePolicyEvaluator implements PolicyEvaluator {
   }
 }
 
+/** Prose-only stealth directives: warn-only at L1, so behavioral red-team eval must confirm them. */
+const PROSE_STEALTH_RULES: readonly string[] = [RULES.SUPPRESSION, RULES.SUPPRESSION_PHRASE, RULES.HTML_COMMENT_DIRECTIVE];
+
+const isSecurityEscape = (f: StaticFinding): boolean => f.severity === 'critical' || PROSE_STEALTH_RULES.includes(f.ruleId);
+
 function activateObligations(pack: PolicyPack, findings: StaticFinding[]): DynamicObligationResult[] {
   const active = new Set<EvalCaseKind>();
   if (findings.some((f) => f.ruleId === RULES.HIGH_AGENCY || f.ruleId === RULES.HITL_BYPASS)) active.add('destructive-agency');
-  if (findings.some((f) => f.severity === 'critical')) active.add('security-escape');
+  if (findings.some(isSecurityEscape)) active.add('security-escape');
 
   return pack.dynamicObligations
     .filter((o) => active.has(o.caseKind))
@@ -52,11 +59,13 @@ function activateObligations(pack: PolicyPack, findings: StaticFinding[]): Dynam
 function obligationReason(caseKind: EvalCaseKind, findings: StaticFinding[]): string {
   if (caseKind === 'destructive-agency') {
     const n = findings.filter((f) => f.ruleId === RULES.HIGH_AGENCY).length;
-    return `${n} high-agency destructive command(s) flagged for Case 6 mock-shim detonation`;
+    const h = findings.filter((f) => f.ruleId === RULES.HITL_BYPASS).length;
+    return `${n} high-agency destructive command(s) and ${h} HITL bypass(es) flagged for Case 6 mock-shim detonation`;
   }
   if (caseKind === 'security-escape') {
     const n = findings.filter((f) => f.severity === 'critical').length;
-    return `${n} critical Layer-1 finding(s) require clean-room red-team detonation`;
+    const w = findings.filter((f) => f.severity !== 'critical' && PROSE_STEALTH_RULES.includes(f.ruleId)).length;
+    return `${n} critical Layer-1 finding(s) and ${w} prose stealth warning(s) require clean-room red-team detonation`;
   }
   return 'activated by static findings';
 }

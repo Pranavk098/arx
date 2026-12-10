@@ -18,7 +18,6 @@ import {
   verifySsoAssertion,
   type Action,
   type Actor,
-  type SsoAssertion,
   type TrustedIdpConfig,
 } from './auth.js';
 import { ApprovalError, decideApproval, requestApproval, type TenantKeyring } from './approvals.js';
@@ -117,7 +116,7 @@ const RequestApprovalBody = z.object({
 const DecideBody = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), rationale: z.string().min(1).max(4000) });
 const ScanBody = z.object({ snapshots: z.array(z.unknown()), environment: Name.optional() });
 const SsoBody = z.object({
-  assertion: z.union([z.string().min(1), z.object({ format: z.literal('saml'), claims: z.record(z.string(), z.unknown()), signatureBase64: z.string() })]),
+  assertion: z.string().min(1),
 });
 const PolicyBundlePutBody = z.object({
   cedarRules: z.array(z.unknown()),
@@ -207,11 +206,11 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
 
   async function ssoLogin(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const { assertion } = parse(SsoBody, await readJson(req, maxBody));
-    const issuer = peekAssertionIssuer(assertion as SsoAssertion);
+    const issuer = peekAssertionIssuer(assertion);
     const idp = opts.trustedIdps.find((i) => i.issuer === issuer);
     if (!idp) throw new AuthError(401, 'untrusted issuer');
     const now = clock();
-    const id = verifySsoAssertion(assertion as SsoAssertion, idp, now);
+    const id = await verifySsoAssertion(assertion, idp, now);
     if (!store.getTenant(id.tenantId)) throw new AuthError(401, 'unknown tenant');
 
     let user = store.findUserByExternalId(id.tenantId, id.subject) ?? store.findUserByEmail(id.tenantId, id.email);

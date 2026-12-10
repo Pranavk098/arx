@@ -60,7 +60,7 @@ function check(label, ok, detail) {
 // 2. --help
 {
   const r = run([CLI_BIN, '--help']);
-  const missing = ['doctor', 'proxy', 'fix', 'scan'].filter((c) => !r.stdout.includes(c));
+  const missing = ['doctor', 'proxy', 'fix', 'scan', 'skill', 'hook'].filter((c) => !r.stdout.includes(c));
   check('help', r.status === 0 && missing.length === 0 && r.stderr.length === 0,
     `exit ${r.status}, stderr ${r.stderr.length}B${missing.length ? `, missing: ${missing.join(', ')}` : ''}`);
 }

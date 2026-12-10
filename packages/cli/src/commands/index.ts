@@ -14,12 +14,14 @@ import { diffCommand } from './diff.js';
 import { doctorCommand } from './doctor.js';
 import { fixCommand } from './fix.js';
 import { hardenCommand } from './harden.js';
+import { hookCommand } from './hook.js';
 import { ingestCommand } from './ingest.js';
 import { initCommand } from './init.js';
 import { mcpCommand } from './mcp.js';
 import { oscalCommand } from './oscal.js';
 import { proxyCommand } from './proxy.js';
 import { scanCommand } from './scan.js';
+import { skillCommand } from './skill.js';
 import { verifyCommand } from './verify.js';
 
 export interface Command {
@@ -39,6 +41,8 @@ export const COMMANDS: Record<string, Command> = {
   attest: { run: attestCommand },
   verify: { run: verifyCommand },
   mcp: { run: mcpCommand },
+  skill: { run: skillCommand },
+  hook: { run: hookCommand },
   controls: { run: controlsCommand },
   oscal: { run: oscalCommand },
   fix: { run: fixCommand },

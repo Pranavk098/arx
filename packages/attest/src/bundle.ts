@@ -31,7 +31,13 @@ import {
   type DsseEnvelope,
   type SigningMode,
 } from './dsse.js';
-import { generateInTotoScorecard, SCORECARD_PREDICATE_TYPE, type InTotoScorecardStatement } from './intoto.js';
+import {
+  generateInTotoScorecard,
+  SCORECARD_PREDICATE_TYPE,
+  validateAssuranceEvidence,
+  type AssuranceEvidence,
+  type InTotoScorecardStatement,
+} from './intoto.js';
 import { generateSlsaProvenance, IN_TOTO_STATEMENT_TYPE, SLSA_PROVENANCE_PREDICATE_TYPE, type PolicyPackRef, type SlsaProvenanceStatement } from './slsa.js';
 
 export const BUNDLE_FILES = {
@@ -68,6 +74,8 @@ export interface CreateAttestationBundleInput {
   startedOn?: string;
   finishedOn?: string;
   now?: Date;
+  /** Optional assurance overrides; defaults are derived from the scorecard and validated fail-closed before signing. */
+  assurance?: Partial<AssuranceEvidence>;
   /** When set, all five files are written here. */
   outputDir?: string;
 }
@@ -127,6 +135,7 @@ export function createAttestationBundle(input: CreateAttestationBundleInput): Cr
       provenance: { ref: BUNDLE_FILES.provenance, sha256: sha256(provenanceText) },
     },
     bundleMeta,
+    assurance: input.assurance,
   });
   const statementText = canonicalDocument(statement);
 
@@ -204,6 +213,8 @@ export interface VerifyAttestationBundleResult {
   checks: VerifyCheck[];
   errors: string[];
   bundle?: AttestationBundle;
+  /** The verified signature-bound assurance tier (v1.2+ bundles; absent on older fixtures or failed verification). */
+  assurance?: AssuranceEvidence;
 }
 
 export interface VerifyAttestationBundleOptions {
@@ -231,11 +242,12 @@ export function verifyAttestationBundle(
     checks.push(detail === undefined ? { name, ok } : { name, ok, detail });
     return ok;
   };
-  const finish = (bundle?: AttestationBundle): VerifyAttestationBundleResult => {
+  const finish = (bundle?: AttestationBundle, assurance?: AssuranceEvidence): VerifyAttestationBundleResult => {
     const errors = checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name}: ${c.detail}` : c.name));
     const ok = errors.length === 0;
     const res: VerifyAttestationBundleResult = { ok, exitCode: ok ? 0 : ATTEST_FAILURE_EXIT_CODE, checks, errors };
     if (bundle) res.bundle = bundle;
+    if (ok && assurance) res.assurance = assurance;
     return res;
   };
 
@@ -318,5 +330,21 @@ export function verifyAttestationBundle(
       meta.rekorLogIndex === bundle.dsse.rekorLogIndex,
   );
 
-  return finish(bundle);
+  // 5. Signed assurance (v1.2+): validate strictly whenever present; pre-v1.2 bundles without it still verify.
+  let verifiedAssurance: AssuranceEvidence | undefined;
+  const assurance = p?.assurance;
+  if (assurance !== undefined) {
+    const assuranceErrors = validateAssuranceEvidence(assurance);
+    check('assurance-valid', assuranceErrors.length === 0, assuranceErrors.length > 0 ? assuranceErrors.join('; ') : undefined);
+    const validTrials = p?.scorecard?.validity?.validTrials ?? 0;
+    const countOk = assurance.taskCount <= validTrials;
+    check(
+      'assurance-task-count',
+      countOk,
+      countOk ? undefined : `assurance.taskCount ${assurance.taskCount} exceeds scorecard validity.validTrials ${validTrials}`,
+    );
+    if (assuranceErrors.length === 0 && countOk) verifiedAssurance = assurance;
+  }
+
+  return finish(bundle, verifiedAssurance);
 }

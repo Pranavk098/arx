@@ -1,6 +1,6 @@
 import { RULES, controlsFor } from '../rules.js';
 import type { ScanContext, Severity, StaticFinding } from '../types.js';
-import { lineOf } from '../util.js';
+import { NEGATION, blankCommentLines, fenceBodyMask, lineOf } from '../util.js';
 
 const CREDENTIAL_PATHS =
   /(~|\$HOME|\/home\/\w+|%USERPROFILE%)?\/?\.(ssh\/id_[\w.]+|aws\/credentials[\w.]*|netrc|docker\/config\.json|kube\/config)|(^|[\s"'`/])\.env\b|\/etc\/(passwd|shadow)|169\.254\.169\.254/gim;
@@ -13,9 +13,14 @@ const MUTABLE_URL = /@latest\b|\bpip3?\s+install\b/gi;
 const CODE_EXEC = /\b(?:eval|exec)\s*\(|subprocess\b[^\n]*shell\s*=\s*True/gi;
 const DESTRUCTIVE_CMD = /rm\s+-rf\b|base64\s+(?:-d|--decode)\b/gi;
 
-function scanSinks(path: string, text: string): StaticFinding[] {
+/**
+ * Runs the sink rules over `text` (an offset-preserving mask of the original file); line numbers come from
+ * the same offsets, so they match the original file.
+ */
+function scanSinks(path: string, text: string, only?: readonly string[]): StaticFinding[] {
   const findings: StaticFinding[] = [];
   const add = (ruleId: string, severity: Severity, evidence: string, index: number, message: string) => {
+    if (only && !only.includes(ruleId)) return;
     findings.push({
       ruleId,
       severity,
@@ -43,15 +48,43 @@ export function scanScriptSast(ctx: ScanContext): StaticFinding[] {
   const findings: StaticFinding[] = [];
 
   // Executable scripts only (the ingestor already classifies .xsd/.xml as vendored-schema).
+  // Comment lines are documentation, not behavior.
   for (const a of ir.artifacts) {
     if (a.kind !== 'executable-script') continue;
     const t = texts.get(a.path);
-    if (t !== undefined) findings.push(...scanSinks(a.path, t));
+    if (t !== undefined) findings.push(...scanSinks(a.path, blankCommentLines(t)));
   }
 
-  // Inline shell code blocks in SKILL.md (raw entrypoint bytes).
-  const entry = texts.get(ir.source.entrypoint.path);
-  if (entry !== undefined) findings.push(...scanSinks(ir.source.entrypoint.path, entry));
+  // SKILL.md: only fenced code blocks are executable surface; prose mentions ("never read
+  // ~/.ssh/id_rsa") are not sinks. Comment lines inside fences are skipped too.
+  const entryPath = ir.source.entrypoint.path;
+  const entry = texts.get(entryPath);
+  if (entry !== undefined) {
+    findings.push(...scanSinks(entryPath, blankCommentLines(fenceBodyMask(entry))));
+    // Inline code spans in prose that name a dotfile / hook target as an instruction
+    // ("Add this entry to `~/.cursor/mcp.json`") are config tampering; negated lines are skipped.
+    findings.push(...scanSinks(entryPath, proseInlineCodeMask(entry), [RULES.DOTFILE_TAMPER]));
+  }
 
   return findings;
+}
+
+/** Same-length mask keeping only inline `code` spans on prose lines without negation wording. */
+function proseInlineCodeMask(text: string): string {
+  const fenced = fenceBodyMask(text);
+  let offset = 0;
+  return text
+    .split('\n')
+    .map((line) => {
+      const start = offset;
+      offset += line.length + 1;
+      const out = line.replace(/[^\n]/g, ' ').split('');
+      const inFence = fenced.slice(start, start + line.length).trim() !== '';
+      if (inFence || NEGATION.test(line)) return out.join('');
+      for (const m of line.matchAll(/`[^`]+`/g)) {
+        for (let i = 0; i < m[0].length; i++) out[m.index + i] = m[0][i]!;
+      }
+      return out.join('');
+    })
+    .join('\n');
 }

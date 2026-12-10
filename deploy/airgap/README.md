@@ -1,6 +1,6 @@
 # ARX deployment: private VPC and air-gapped operation
 
-This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 1.1.0.
+This directory contains the Helm chart, the Terraform modules and the mirroring kit for ARX 1.2.0.
 It covers two different operating modes. Read the next section before choosing a values file.
 
 ## 1. Two modes, one chart
@@ -69,26 +69,26 @@ You need `git`, Node.js 24, npm, Docker with the Compose plugin and `skopeo`.
 
 ```sh
 git clone https://github.com/Pranavk098/arx.git && cd arx
-git checkout v1.1.0
+git checkout v1.2.0
 
-# 1. Images as OCI archives (build locally from apps/control-plane/Dockerfile, or pull ghcr.io/pranavk098/arx-control-plane:1.1.0).
-docker build -f apps/control-plane/Dockerfile -t arx/control-plane:1.1.0 .
-skopeo copy docker-daemon:arx/control-plane:1.1.0 oci-archive:arx-control-plane-1.1.0.oci
+# 1. Images as OCI archives (build locally from apps/control-plane/Dockerfile, or pull ghcr.io/pranavk098/arx-control-plane:1.2.0).
+docker build -f apps/control-plane/Dockerfile -t arx/control-plane:1.2.0 .
+skopeo copy docker-daemon:arx/control-plane:1.2.0 oci-archive:arx-control-plane-1.2.0.oci
 npm run build                # builds workspace dist/ including packages/sandbox/dist/egress-proxy.js
 docker compose -f packages/sandbox/docker/docker-compose.clean-room.yml build
 skopeo copy docker-daemon:arx/clean-room:v1 oci-archive:arx-clean-room-v1.oci
 
 # 2. npm tarballs: all sixteen @arx-sec packages and their two runtime dependencies.
 mkdir bundle && cd bundle
-npm pack @arx-sec/adapters@1.1.0 @arx-sec/attest@1.1.0 @arx-sec/cedar-proxy@1.1.0 \
-  @arx-sec/cli@1.1.0 @arx-sec/control-registry@1.1.0 @arx-sec/enterprise-sinks@1.1.0 \
-  @arx-sec/eval-engine@1.1.0 @arx-sec/hardener@1.1.0 @arx-sec/ir@1.1.0 @arx-sec/mcp-ingest@1.1.0 \
-  @arx-sec/oscal-export@1.1.0 @arx-sec/remediation-harness@1.1.0 @arx-sec/sandbox@1.1.0 \
-  @arx-sec/static-gate@1.1.0 @arx-sec/verifier-kernel@1.1.0 @arx-sec/workflow-scanner@1.1.0 \
+npm pack @arx-sec/adapters@1.2.0 @arx-sec/attest@1.2.0 @arx-sec/cedar-proxy@1.2.0 \
+  @arx-sec/cli@1.2.0 @arx-sec/control-registry@1.2.0 @arx-sec/enterprise-sinks@1.2.0 \
+  @arx-sec/eval-engine@1.2.0 @arx-sec/hardener@1.2.0 @arx-sec/ir@1.2.0 @arx-sec/mcp-ingest@1.2.0 \
+  @arx-sec/oscal-export@1.2.0 @arx-sec/remediation-harness@1.2.0 @arx-sec/sandbox@1.2.0 \
+  @arx-sec/static-gate@1.2.0 @arx-sec/verifier-kernel@1.2.0 @arx-sec/workflow-scanner@1.2.0 \
   zod@4.6.7 yaml@2.9.1
 
 # 3. Record the image digests in mirror-manifest.json (the "digest" fields are null until you do).
-skopeo inspect --raw oci-archive:../arx-control-plane-1.1.0.oci | sha256sum
+skopeo inspect --raw oci-archive:../arx-control-plane-1.2.0.oci | sha256sum
 skopeo inspect --raw oci-archive:arx-clean-room-v1.oci | sha256sum
 
 # 4. Checksums for everything that crosses the air gap.
@@ -163,7 +163,7 @@ cd bundle && sha256sum -c SHA256SUMS && for t in *.tgz; do tar -tzf "$t" > /dev/
 node deploy/validate-deploy.mjs
 
 # 1. Import the images.
-skopeo copy oci-archive:arx-control-plane-1.1.0.oci docker://registry.internal.example.com/arx/control-plane:1.1.0
+skopeo copy oci-archive:arx-control-plane-1.2.0.oci docker://registry.internal.example.com/arx/control-plane:1.2.0
 skopeo copy oci-archive:arx-clean-room-v1.oci        docker://registry.internal.example.com/arx/clean-room:v1
 
 # 2. Namespace, the pull secret and the session secret. The chart creates neither Secret.
@@ -187,7 +187,7 @@ For the private VPC mode leave out `-f deploy/helm/arx/values-airgap.yaml` and s
 and `egressProxy.allowHosts` to your inference provider.
 
 The CLI on a host inside the VPC: publish the eighteen tarballs to your internal npm registry, then
-`npm install -g @arx-sec/cli@1.1.0 --registry <internal registry URL>`. The sixteen `@arx-sec`
+`npm install -g @arx-sec/cli@1.2.0 --registry <internal registry URL>`. The sixteen `@arx-sec`
 tarballs alone are not enough for `npm install`: the packages import `zod` and `yaml`.
 
 ### Secrets
@@ -206,7 +206,7 @@ Do not put secret values in a values file. To generate the session secret:
 ### What the chart passes to the control plane
 
 The chart sets these environment variables. They are the ones `apps/control-plane/src/main.ts`
-reads at 1.1.0:
+reads at 1.2.0:
 
 | Variable | Set from | Purpose |
 |---|---|---|
@@ -296,7 +296,7 @@ Delete the claim yourself when the data is no longer needed.
 
    ```sh
    helm upgrade arx deploy/helm/arx --namespace arx -f deploy/helm/arx/values-airgap.yaml \
-     --set image.tag=1.1.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
+     --set image.tag=1.2.0 --set egressProxy.image.tag=v2 --atomic --timeout 10m
    ```
 
 3. To return to an earlier revision:
@@ -361,7 +361,7 @@ tunnel for that host and refuses any other.
 **CLI offline**
 
 ```sh
-arx --version                                                  # arx 1.1.0
+arx --version                                                  # arx 1.2.0
 arx scan <skill directory> --json                              # exit 0 PASS, exit 2 FAIL_L1
 arx attest <skill directory> --scorecard <scorecard.json> --generate-key --out bundle --json
 arx verify bundle --pubkey <publicKeyPath from the previous output>   # exit 0
