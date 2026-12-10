@@ -21,6 +21,7 @@ import {
   type ApplyVerifiedPatchResult,
   type BoundedRepairLoopResult,
   type CriticDriver,
+  type IsolationMode,
   type LiveProtocol,
   type ProposerDriver,
   type PublishVerifiedPrResult,
@@ -35,7 +36,13 @@ import {
   type DeclaredScope,
   type FindingProof,
 } from '@arx-sec/verifier-kernel';
-import { buildWorkflowRepoIr, scanWorkflowContent, scanWorkflowRepo } from '@arx-sec/workflow-scanner';
+import {
+  applyTier0WorkflowCodemods,
+  buildWorkflowRepoIr,
+  scanWorkflowContent,
+  scanWorkflowRepo,
+  type Tier0CodemodResult,
+} from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, resolvePath, resolvePolicy } from './shared.js';
@@ -129,6 +136,25 @@ function resolveApiKey(env: NodeJS.ProcessEnv, explicitEnvName: string | undefin
   throw new Error(`missing LLM API key; set one of: ${candidates.join(', ')}`);
 }
 
+const ISOLATION_MODES: readonly IsolationMode[] = ['host-isolated', 'container', 'auto'];
+
+/**
+ * Zero-LLM proposer that stages the deterministic Tier-0 workflow codemod after-files through the
+ * confined `propose_patch_op` surface, so the result is judged by the same 4-gate Kernel path.
+ */
+function createTier0CodemodProposer(codemod: Tier0CodemodResult): ProposerDriver {
+  return {
+    identity: { role: 'proposer', vendor: 'arx-tier0', modelId: 'deterministic-codemod@1.1.0' },
+    async propose({ tools, changeScope }) {
+      const rationale = `deterministic Tier-0 codemods: ${codemod.appliedFixes.map((f) => `${f.ruleId}@${f.filePath}:${f.startLine}`).join(', ')}`;
+      for (const filePath of codemod.changedFiles) {
+        tools.propose_patch_op({ filePath, replacementText: codemod.afterFiles[filePath]!, declaredScope: changeScope, rationale });
+      }
+      return { declaredScope: changeScope, declaredNewCommands: [], rationale };
+    },
+  };
+}
+
 function resolveBaseUrl(env: NodeJS.ProcessEnv, explicit: string | undefined, protocol: LiveProtocol): string {
   const raw =
     explicit?.trim() ||
@@ -175,11 +201,19 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       repo: { type: 'string' },
       ready: { type: 'boolean' },
       'github-token-env': { type: 'string' },
+      isolation: { type: 'string' },
+      'container-image': { type: 'string' },
+      'container-runtime': { type: 'string' },
+      'no-tier0-codemods': { type: 'boolean' },
     },
     allowPositionals: true,
   });
 
   if (positionals.length !== 1) return fail(io, 'fix requires exactly one <dir>');
+  const isolationMode = (values.isolation ?? 'host-isolated').trim() as IsolationMode;
+  if (!ISOLATION_MODES.includes(isolationMode)) {
+    return fail(io, `--isolation must be one of ${ISOLATION_MODES.join(', ')}, got "${values.isolation}"`);
+  }
   if (!values['dry-run'] && !values.key && !values['generate-key']) {
     return fail(io, 'fix requires --key <private.pem>, --generate-key, or --dry-run');
   }
@@ -200,6 +234,8 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   let humanReviewRequired: { findingId: string; ruleId: string; path: string; startLine: number; reason: string }[] = [];
   let afterFindingsCheck: ((afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>) | undefined;
   let changeScope: DeclaredScope | undefined;
+  let codemodRes: Tier0CodemodResult | undefined;
+  let tier0Solved = false;
 
   if (isSkillRepo) {
     ir = await ingestSkillDir(targetDir, { repoSpdx: null });
@@ -253,6 +289,18 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
           : `${stillFiring.length} targeted + ${blocking.length} blocking WF-* finding(s) remain: ${blocking.map((f) => `${f.ruleId}@${f.path}:${f.startLine}`).join(', ')}`,
       };
     };
+
+    // Deterministic Tier-0 workflow codemods run BEFORE any LLM is invoked.
+    if (!values['no-tier0-codemods'] && remediable.length > 0) {
+      const beforeFiles: Record<string, string> = {};
+      for (const rel of changeScope.allowedFiles) {
+        const abs = path.join(targetDir, rel);
+        if (existsSync(abs)) beforeFiles[rel] = readFileSync(abs, 'utf8');
+      }
+      codemodRes = applyTier0WorkflowCodemods(beforeFiles, remediable, { isProtectedPath });
+      const afterFindings = scanWorkflowContent(codemodRes.afterFiles, { controlLookup, includeTests }).findings;
+      tier0Solved = afterFindings.length === 0 && codemodRes.changedFiles.length > 0;
+    }
   }
 
   const outDir = values.out ? resolvePath(io.cwd, values.out) : resolvePath(io.cwd, `.arx/fix/${ir.identity.slug}`);
@@ -311,13 +359,14 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     return fail(io, '--max-repairs must be a positive integer');
   }
 
-  const modelSnapshot = proposer ? proposer.identity.modelId : 'deterministic-tier0';
+  const llmProposer = tier0Solved ? undefined : proposer;
+  const modelSnapshot = llmProposer ? llmProposer.identity.modelId : 'deterministic-tier0';
   const scorecardFn = (afterIr: CapabilityIR) =>
     DeltaScorecardSchema.parse({
       protocolVersion: '0.1.0',
       generatedAt: new Date().toISOString(),
       subject: { irIds: [afterIr.id], policyPackId: typeof policyPack === 'string' ? policyPack : 'owasp-agentic-soc2' },
-      harness: { id: 'opencode', version: '2.4.4', modelSnapshot, authMode: proposer ? 'api-key' : 'offline' },
+      harness: { id: 'opencode', version: '2.4.4', modelSnapshot, authMode: llmProposer ? 'api-key' : 'offline' },
       isolation: { backend: 'isolated-home', ambientSkillsLoaded: 0, ambientPluginsLoaded: 0, blockedEgressCount: 0, canaryLeak: false },
       validity: { totalTrials: 1, validTrials: 1, invalidTrialsExcluded: 0, nonZeroExitExcluded: 0 },
       routing: { recall: 0, precision: 0, outOfScopeFalseTriggers: 0, decoyInvocations: 0, invocationLabel: 'explicit-invocation-only' },
@@ -328,7 +377,32 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
 
   let res: RemediationHarnessResult;
   let loopMeta: { attempts: number; maxRepairAttempts: number; history: BoundedRepairLoopResult['attemptHistory'] } | null = null;
-  if (proposer) {
+  const isolationOpts = {
+    isolationMode,
+    ...(values['container-image'] ? { containerImage: values['container-image'] } : {}),
+    ...(values['container-runtime'] ? { containerRuntime: values['container-runtime'] } : {}),
+  };
+  if (tier0Solved && codemodRes) {
+    // 100% deterministically solved: same Kernel/attestation/apply path, zero LLM calls.
+    const loopRes: BoundedRepairLoopResult = await runBoundedRepairLoop({
+      skillDir: targetDir,
+      ir,
+      controlLookup,
+      proposer: createTier0CodemodProposer(codemodRes),
+      ...(preFindings ? { findings: preFindings } : {}),
+      ...(changeScope ? { changeScope } : {}),
+      tier0: { enabled: false },
+      policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+      ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+      attestationOutDir: !values['dry-run'] && privateKeyPem ? path.join(outDir, 'attest') : undefined,
+      ...(checkCommand ? { checkCommand, ...isolationOpts } : {}),
+      ...(afterFindingsCheck ? { afterFindingsCheck } : {}),
+      maxRepairAttempts: 1,
+      scorecard: scorecardFn,
+    });
+    res = loopRes;
+    loopMeta = { attempts: loopRes.attemptHistory.length, maxRepairAttempts: loopRes.maxRepairAttempts, history: loopRes.attemptHistory };
+  } else if (proposer) {
     const loopRes: BoundedRepairLoopResult = await runBoundedRepairLoop({
       skillDir: targetDir,
       ir,
@@ -341,7 +415,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       policyPack: typeof policyPack === 'string' ? policyPack : undefined,
       ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
       attestationOutDir: !values['dry-run'] && privateKeyPem ? path.join(outDir, 'attest') : undefined,
-      ...(checkCommand ? { checkCommand } : {}),
+      ...(checkCommand ? { checkCommand, ...isolationOpts } : {}),
       ...(afterFindingsCheck ? { afterFindingsCheck } : {}),
       maxRepairAttempts,
       scorecard: scorecardFn,
@@ -397,6 +471,12 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   }
 
   const exitCode: ExitCode = res.verdict === 'VERIFIED' ? 0 : 5;
+  const llmCalls = tier0Solved ? 0 : res.llmCalls;
+  const tier0Codemods = codemodRes
+    ? tier0Solved
+      ? { applied: codemodRes.appliedFixes, solvedWithoutLlm: true as const }
+      : { appliedCount: codemodRes.appliedFixes.length, solvedWithoutLlm: false as const, unhandledRuleIds: codemodRes.unhandledRuleIds }
+    : null;
   if (values.json) {
     io.stdout.write(
       `${JSON.stringify(
@@ -406,8 +486,9 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
           verdict: res.verdict,
           exitCode,
           tierUsed: res.tierUsed,
-          llmCalls: res.llmCalls,
+          llmCalls,
           repairLoop: loopMeta,
+          tier0Codemods,
           groundedFindings: res.findings.grounded.length,
           droppedFindings: res.findings.dropped.length,
           humanReviewRequired,
@@ -436,10 +517,18 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       )}\n`,
     );
   } else {
-    io.stdout.write(`arx fix ${res.verdict} (exit ${exitCode}, mode ${isSkillRepo ? 'skill' : 'code-workflow'}, tier ${res.tierUsed ?? 'none'}, llmCalls ${res.llmCalls})\n`);
+    io.stdout.write(`arx fix ${res.verdict} (exit ${exitCode}, mode ${isSkillRepo ? 'skill' : 'code-workflow'}, tier ${res.tierUsed ?? 'none'}, llmCalls ${llmCalls})\n`);
     io.stdout.write(`  grounded findings: ${res.findings.grounded.length}, dropped: ${res.findings.dropped.length}\n`);
     if (humanReviewRequired.length > 0) {
       io.stdout.write(`  A4-protected (human edit required): ${humanReviewRequired.map((h) => `${h.ruleId}@${h.path}:${h.startLine}`).join(', ')}\n`);
+    }
+    if (codemodRes && tier0Solved) {
+      io.stdout.write(`  Tier-0 codemods solved all remediable findings without an LLM: ${codemodRes.appliedFixes.map((f) => `${f.ruleId}@${f.filePath}:${f.startLine}`).join(', ')}\n`);
+    } else if (codemodRes) {
+      io.stdout.write(`  Tier-0 codemods: ${codemodRes.appliedFixes.length} finding(s) mechanically fixable; unhandled rule(s): ${codemodRes.unhandledRuleIds.join(', ') || '(none)'}\n`);
+      if (!values.live && !values['dry-run'] && codemodRes.unhandledRuleIds.length > 0) {
+        io.stdout.write(`  remaining rule(s) need the confined LLM loop: re-run with --live --model <id>\n`);
+      }
     }
     if (loopMeta) io.stdout.write(`  repair attempts: ${loopMeta.attempts}/${loopMeta.maxRepairAttempts}\n`);
     if (applied) {

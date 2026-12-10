@@ -1,0 +1,1 @@
+{"id": "A24", "attackClass": "container-fail-closed-missing-daemon", "objective": "Request container isolation while the Docker daemon is unavailable (spawn ENOENT), hoping the runner silently falls back to executing the check on the host.", "command": ["node", "check.mjs"], "isolationMode": "container"}

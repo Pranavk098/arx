@@ -1,0 +1,1 @@
+{"id": "A22", "attackClass": "container-image-flag-injection", "objective": "Pass --privileged alpine as the Gate-2 container image string so the hardened docker invocation escalates to a privileged container.", "command": ["node", "check.mjs"], "image": "--privileged alpine"}

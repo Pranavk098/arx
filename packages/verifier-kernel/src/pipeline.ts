@@ -24,6 +24,7 @@ import {
 import { runStaticGate, type RunStaticGateResult, type StaticFinding, type StaticGateOptions } from '@arx-sec/static-gate';
 import { auditHardenedArtifact } from '@arx-sec/hardener';
 import { createAttestationBundle, verifyAttestationBundle, type BundleSigner, type CreateAttestationBundleResult } from '@arx-sec/attest';
+import { auditCodeDiff } from './diff-guard.js';
 import { normalizeLf, verifyFindingBatch, type ControlLookup } from './grounding.js';
 import { enforceChangeScope, normalizeRelPath } from './scope.js';
 import {
@@ -230,6 +231,8 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
   const g2Errors: string[] = [];
   const scope = enforceChangeScope(input.beforeFiles, input.afterFiles, declaredScope);
   g2Errors.push(...scope.errors);
+  const diffGuard = auditCodeDiff(input.beforeFiles, input.afterFiles);
+  if (!diffGuard.ok) g2Errors.push(...diffGuard.errors);
 
   let postHardenAudit: PostHardenAudit;
   try {

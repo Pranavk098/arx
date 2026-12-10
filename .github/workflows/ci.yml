@@ -33,7 +33,7 @@ jobs:
         run: node benchmarks/run-benchmark.mjs --mode offline
       - name: Run 5-repo remediation replay benchmark
         run: node benchmarks/remediation/run-remediation-bench.mjs --mode replay
-      - name: Run Watchman 15/15 adversarial release gate
+      - name: Run Watchman 25/25 adversarial release gate
         run: node benchmarks/watchman/validate-watchman.mjs
       - name: Validate Helm, Terraform, and air-gap manifests
         run: node deploy/validate-deploy.mjs

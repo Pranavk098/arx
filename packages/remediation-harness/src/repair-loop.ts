@@ -10,6 +10,7 @@
 import type { BundleSigner } from '@arx-sec/attest';
 import type { CapabilityIR, DeltaScorecard } from '@arx-sec/ir';
 import type { CounterfactualCheckResult, DeclaredScope } from '@arx-sec/verifier-kernel';
+import type { ContainerSpawnFn, IsolationMode } from './container-runner.js';
 import type { RuleControlLookup } from './discover-findings.js';
 import {
   runRemediationHarness,
@@ -50,6 +51,14 @@ export interface BoundedRepairLoopInput {
   afterFindingsCheck?: (afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>;
   /** Max proposer attempts (default 3, capped at 5). */
   maxRepairAttempts?: number;
+  /** Gate 2 runner isolation: 'host-isolated' (default), 'container' (fail closed without Docker), or 'auto'. */
+  isolationMode?: IsolationMode;
+  containerImage?: string;
+  /** OCI runtime for the container (e.g. 'runsc' for gVisor). */
+  containerRuntime?: string;
+  dockerBin?: string;
+  /** Injectable container process spawner (tests). */
+  spawnImpl?: ContainerSpawnFn;
 }
 
 export interface BoundedRepairLoopResult extends RemediationHarnessResult {
@@ -61,14 +70,24 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
   const maxRepairAttempts = Math.min(Math.max(1, input.maxRepairAttempts ?? 3), 5);
 
   const isolatedRepoCheck = input.checkCommand
-    ? async (opts: IsolatedRepoCheckOptions) =>
-        runIsolatedRepoCheck({
+    ? async (opts: IsolatedRepoCheckOptions) => {
+        const r = runIsolatedRepoCheck({
           repoRoot: opts.repoRoot,
           afterFiles: opts.afterFiles,
           command: input.checkCommand!,
           ...(input.checkTimeoutMs ? { timeoutMs: input.checkTimeoutMs } : {}),
           ...(input.envAllowlist ? { envAllowlist: input.envAllowlist } : {}),
-        })
+          ...(input.isolationMode ? { isolationMode: input.isolationMode } : {}),
+          ...(input.containerImage ? { containerImage: input.containerImage } : {}),
+          ...(input.containerRuntime ? { containerRuntime: input.containerRuntime } : {}),
+          ...(input.dockerBin ? { dockerBin: input.dockerBin } : {}),
+          ...(input.spawnImpl ? { spawnImpl: input.spawnImpl } : {}),
+        });
+        // Surface the backend + exit code in the Kernel's A5 rejection reason (e.g. container fail-closed exit 125).
+        if (r.ok) return r;
+        const tag = `${r.isolationBackend ?? 'host-isolated'} exit ${r.exitCode}`;
+        return { ...r, detail: r.detail ? `${tag}: ${r.detail}` : tag };
+      }
     : undefined;
 
   const attemptHistory: RepairAttempt[] = [];

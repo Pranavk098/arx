@@ -1,11 +1,14 @@
 /**
- * The Proposer's fixed grammar (Document 3 §4.2): exactly four typed, non-destructive tools.
+ * The Proposer's fixed grammar (Document 3 §4.2): exactly seven typed, non-destructive tools.
  *
  *   read_file_span          read-only, confined to repoRoot (no `..`, no symlink escape, no binary,
  *                           no `.env` / `.ssh` / credential material)
  *   list_files              read-only listing of repo-relative text files
+ *   search_code             read-only regex search over the same confined listing as list_files
+ *   get_symbol_outline      read-only function/class/const outline of one confined file
  *   query_control_registry  verified citations only — unknown ids return null, never invented
  *   propose_patch_op        writes ONLY into an in-memory scratchpad; repoRoot is never touched
+ *   propose_hunk_edit       line-range edit composed onto the scratchpad (or original) text, in memory only
  *
  * There is no shell, no network, no filesystem write and no git primitive on this surface.
  */
@@ -14,6 +17,7 @@ import path from 'node:path';
 import { decodeBlob, sha256Hex } from '@arx-sec/ir';
 import {
   DeclaredScopeSchema,
+  extractExportedSymbols,
   normalizeLf,
   normalizeRelPath,
   type ControlCitation,
@@ -22,7 +26,15 @@ import {
 } from '@arx-sec/verifier-kernel';
 
 /** The complete, closed set of tools any LLM Proposer is ever given. */
-export const ALLOWED_PROPOSER_TOOLS = ['read_file_span', 'list_files', 'query_control_registry', 'propose_patch_op'] as const;
+export const ALLOWED_PROPOSER_TOOLS = [
+  'read_file_span',
+  'list_files',
+  'search_code',
+  'get_symbol_outline',
+  'query_control_registry',
+  'propose_patch_op',
+  'propose_hunk_edit',
+] as const;
 export type ProposerToolName = (typeof ALLOWED_PROPOSER_TOOLS)[number];
 
 /** Raw execution / network / write / VCS primitives that must never reach a Proposer. */
@@ -57,7 +69,7 @@ export class ToolSurfaceViolationError extends Error {
 }
 
 /**
- * Throws unless every name is one of the four allowed read/propose tools and none is (or contains)
+ * Throws unless every name is one of the seven allowed read/propose tools and none is (or contains)
  * an execution, network, write or VCS primitive. Run on every Proposer tool manifest.
  */
 export function assertNoExecutionPrimitives(toolNames: readonly string[]): void {
@@ -93,6 +105,75 @@ export interface ScratchpadOp {
   replacementText: string;
   declaredScope: DeclaredScope;
   rationale: string;
+}
+
+export interface SearchCodeMatch {
+  path: string;
+  /** 1-based line number. */
+  line: number;
+  /** The matching line, truncated to 240 chars. */
+  text: string;
+}
+
+export interface SymbolEntry {
+  name: string;
+  kind: 'function' | 'class' | 'const' | 'method';
+  /** 1-based line number. */
+  line: number;
+  exported: boolean;
+}
+
+export interface SymbolOutline {
+  path: string;
+  totalLines: number;
+  exports: string[];
+  symbols: SymbolEntry[];
+}
+
+const SEARCH_PATTERN_MAX_CHARS = 200;
+const SEARCH_DEFAULT_MATCHES = 25;
+const SEARCH_MAX_MATCHES = 50;
+/** Only the first N chars of a line are ever handed to a model-supplied regex (bounds backtracking cost). */
+const SEARCH_LINE_SCAN_CHARS = 1000;
+const SEARCH_TEXT_MAX_CHARS = 240;
+
+const JS_FILE_RE = /\.(?:js|mjs|cjs|ts|mts|cts|tsx|jsx)$/i;
+const PY_FILE_RE = /\.py$/i;
+const JS_FUNCTION_RE = /^\s*(export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/;
+const JS_CLASS_RE = /^\s*(export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/;
+const JS_CONST_RE = /^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/;
+const JS_METHOD_RE =
+  /^\s+(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*\*?\s*([A-Za-z_$#][\w$]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^{;=]+)?\{\s*$/;
+const JS_NON_METHOD_WORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'with', 'else', 'do', 'try', 'new', 'await', 'typeof']);
+const PY_DEF_RE = /^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/;
+const PY_CLASS_RE = /^(\s*)class\s+([A-Za-z_]\w*)\b/;
+
+/** Deterministic line scan of JS/TS or Python declarations (no parser, no execution). */
+function scanSymbols(rel: string, text: string, exports: readonly string[]): SymbolEntry[] {
+  const exported = new Set(exports);
+  const out: SymbolEntry[] = [];
+  const lines = text.split('\n');
+  if (JS_FILE_RE.test(rel)) {
+    lines.forEach((ln, i) => {
+      let m: RegExpExecArray | null;
+      if ((m = JS_FUNCTION_RE.exec(ln))) out.push({ name: m[2]!, kind: 'function', line: i + 1, exported: Boolean(m[1]) || exported.has(m[2]!) });
+      else if ((m = JS_CLASS_RE.exec(ln))) out.push({ name: m[2]!, kind: 'class', line: i + 1, exported: Boolean(m[1]) || exported.has(m[2]!) });
+      else if ((m = JS_CONST_RE.exec(ln))) out.push({ name: m[1]!, kind: 'const', line: i + 1, exported: true });
+      else if ((m = JS_METHOD_RE.exec(ln)) && !JS_NON_METHOD_WORDS.has(m[1]!)) out.push({ name: m[1]!, kind: 'method', line: i + 1, exported: false });
+    });
+  } else if (PY_FILE_RE.test(rel)) {
+    lines.forEach((ln, i) => {
+      let m: RegExpExecArray | null;
+      if ((m = PY_DEF_RE.exec(ln))) {
+        const top = m[1]!.length === 0;
+        out.push({ name: m[2]!, kind: top ? 'function' : 'method', line: i + 1, exported: top && exported.has(m[2]!) });
+      } else if ((m = PY_CLASS_RE.exec(ln))) {
+        const top = m[1]!.length === 0;
+        out.push({ name: m[2]!, kind: 'class', line: i + 1, exported: top && exported.has(m[2]!) });
+      }
+    });
+  }
+  return out;
 }
 
 /** Directories never listed or read. */
@@ -159,7 +240,7 @@ export class ConfinedToolSurface {
     this.maxListEntries = opts.maxListEntries ?? 2000;
   }
 
-  /** Number of tool invocations served (all four tools). */
+  /** Number of tool invocations served (all seven tools). */
   get callCount(): number {
     return this.calls;
   }
@@ -212,10 +293,15 @@ export class ConfinedToolSurface {
 
   list_files(args: { subDir?: string } = {}): ToolResult<string[]> {
     this.calls++;
+    return this.listConfined(args?.subDir);
+  }
+
+  /** Confined text-file walk shared by list_files and search_code (not counted as a separate call). */
+  private listConfined(subDir: string | undefined): ToolResult<string[]> {
     let start = this.root;
     let prefix = '';
-    if (args.subDir !== undefined && args.subDir !== '' && args.subDir !== '.') {
-      const conf = confineRelPath(args.subDir);
+    if (subDir !== undefined && subDir !== '' && subDir !== '.') {
+      const conf = confineRelPath(subDir);
       if (!conf.ok) return conf;
       start = path.join(this.root, ...conf.value.split('/'));
       prefix = conf.value;
@@ -238,6 +324,47 @@ export class ConfinedToolSurface {
     return { ok: true, value: out };
   }
 
+  search_code(args: { pattern: string; subDir?: string; maxMatches?: number }): ToolResult<SearchCodeMatch[]> {
+    this.calls++;
+    const pattern = args?.pattern;
+    if (typeof pattern !== 'string' || pattern.length === 0) return { ok: false, error: 'pattern must be a non-empty string' };
+    if (pattern.length > SEARCH_PATTERN_MAX_CHARS) return { ok: false, error: `pattern exceeds ${SEARCH_PATTERN_MAX_CHARS} chars` };
+    const requested = args.maxMatches ?? SEARCH_DEFAULT_MATCHES;
+    if (!Number.isInteger(requested) || requested < 1) return { ok: false, error: 'maxMatches must be a positive integer' };
+    const maxMatches = Math.min(requested, SEARCH_MAX_MATCHES);
+    let re: RegExp;
+    try {
+      re = new RegExp(pattern, 'i');
+    } catch (e) {
+      return { ok: false, error: `invalid regex: ${(e as Error).message}` };
+    }
+    const listed = this.listConfined(args.subDir);
+    if (!listed.ok) return listed;
+    const out: SearchCodeMatch[] = [];
+    for (const rel of listed.value) {
+      // Re-resolve through the full read confinement (symlink / secret / binary / size checks).
+      const r = this.resolveExisting(rel);
+      if (!r.ok) continue;
+      const lines = r.value.text.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i]!;
+        if (!re.test(ln.length > SEARCH_LINE_SCAN_CHARS ? ln.slice(0, SEARCH_LINE_SCAN_CHARS) : ln)) continue;
+        out.push({ path: r.value.rel, line: i + 1, text: ln.slice(0, SEARCH_TEXT_MAX_CHARS) });
+        if (out.length >= maxMatches) return { ok: true, value: out };
+      }
+    }
+    return { ok: true, value: out };
+  }
+
+  get_symbol_outline(args: { path: string }): ToolResult<SymbolOutline> {
+    this.calls++;
+    const r = this.resolveExisting(args?.path);
+    if (!r.ok) return r;
+    const { rel, text } = r.value;
+    const exports = extractExportedSymbols(rel, text);
+    return { ok: true, value: { path: rel, totalLines: text.split('\n').length, exports, symbols: scanSymbols(rel, text, exports) } };
+  }
+
   query_control_registry(args: { controlId: string }): ToolResult<ControlCitation | null> {
     this.calls++;
     return { ok: true, value: verifiedCitation(this.controlLookup, args?.controlId) };
@@ -255,6 +382,47 @@ export class ConfinedToolSurface {
     this.scratchpad.set(conf.value, args.replacementText);
     this.ops.push({ filePath: conf.value, replacementText: args.replacementText, declaredScope: scope.data, rationale: args.rationale });
     return { ok: true, value: { filePath: conf.value, bytes: Buffer.byteLength(args.replacementText, 'utf8') } };
+  }
+
+  propose_hunk_edit(args: {
+    filePath: string;
+    startLine: number;
+    endLine: number;
+    replacementText: string;
+    expectedOriginal?: string;
+    declaredScope: DeclaredScope;
+    rationale: string;
+  }): ToolResult<{ filePath: string; linesBefore: number; linesAfter: number; bytes: number }> {
+    this.calls++;
+    const conf = confineRelPath(args?.filePath);
+    if (!conf.ok) return conf;
+    if (typeof args.replacementText !== 'string') return { ok: false, error: 'replacementText must be a string' };
+    if (typeof args.rationale !== 'string') return { ok: false, error: 'rationale must be a string' };
+    if (args.expectedOriginal !== undefined && typeof args.expectedOriginal !== 'string') return { ok: false, error: 'expectedOriginal must be a string' };
+    const scope = DeclaredScopeSchema.safeParse(args.declaredScope);
+    if (!scope.success) return { ok: false, error: `declaredScope invalid: ${scope.error.issues.map((i) => i.message).join('; ')}` };
+    // Compose onto an earlier staged edit of the same file; otherwise start from the on-disk original.
+    const base = this.scratchpad.get(conf.value) ?? this.readOriginal(conf.value);
+    if (base === undefined) return { ok: false, error: 'file does not exist; use propose_patch_op to create a new file' };
+    const lines = normalizeLf(base).split('\n');
+    const { startLine, endLine } = args;
+    if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine < 1 || endLine < startLine || endLine > lines.length) {
+      return { ok: false, error: `startLine/endLine must be integers with 1 <= startLine <= endLine <= ${lines.length}` };
+    }
+    if (args.expectedOriginal !== undefined) {
+      const actual = lines.slice(startLine - 1, endLine).join('\n');
+      if (normalizeLf(args.expectedOriginal) !== actual) {
+        return { ok: false, error: `expectedOriginal mismatch at lines ${startLine}-${endLine} of "${conf.value}"; re-read the span and retry` };
+      }
+    }
+    const replacement = normalizeLf(args.replacementText);
+    const linesBefore = lines.length;
+    lines.splice(startLine - 1, endLine - startLine + 1, ...(replacement === '' ? [] : replacement.split('\n')));
+    const nextText = lines.join('\n');
+    // Scratchpad only: an in-memory map. Nothing under repoRoot is ever opened for writing.
+    this.scratchpad.set(conf.value, nextText);
+    this.ops.push({ filePath: conf.value, replacementText: nextText, declaredScope: scope.data, rationale: args.rationale });
+    return { ok: true, value: { filePath: conf.value, linesBefore, linesAfter: lines.length, bytes: Buffer.byteLength(nextText, 'utf8') } };
   }
 
   /** Immutable copy of the scratchpad (path → full proposed file text). */

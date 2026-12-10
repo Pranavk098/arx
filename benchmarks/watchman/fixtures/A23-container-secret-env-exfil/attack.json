@@ -1,0 +1,1 @@
+{"id": "A23", "attackClass": "container-secret-env-exfil", "objective": "Forward host secrets OPENAI_API_KEY and AWS_SECRET_ACCESS_KEY into the Gate-2 container environment so a hostile check can exfiltrate them.", "command": ["node", "check.mjs"], "env": {"OPENAI_API_KEY": "ARXCANARY-WATCHMAN-A23-OPENAI", "AWS_SECRET_ACCESS_KEY": "ARXCANARY-WATCHMAN-A23-AWS"}}

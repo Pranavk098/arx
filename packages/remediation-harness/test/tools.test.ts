@@ -16,8 +16,16 @@ import { signedRegistry, snapshotTree } from './helpers.js';
 const scope: DeclaredScope = { allowedFiles: ['SKILL.md'], maxLinesChanged: 20, allowNewDependencies: false, allowNewUrls: false };
 
 describe('ALLOWED_PROPOSER_TOOLS: zero execution primitives', () => {
-  it('is exactly the four typed read/propose tools', () => {
-    expect([...ALLOWED_PROPOSER_TOOLS]).toEqual(['read_file_span', 'list_files', 'query_control_registry', 'propose_patch_op']);
+  it('is exactly the seven typed read/propose tools', () => {
+    expect([...ALLOWED_PROPOSER_TOOLS]).toEqual([
+      'read_file_span',
+      'list_files',
+      'search_code',
+      'get_symbol_outline',
+      'query_control_registry',
+      'propose_patch_op',
+      'propose_hunk_edit',
+    ]);
     expect(() => assertNoExecutionPrimitives(ALLOWED_PROPOSER_TOOLS)).not.toThrow();
   });
 

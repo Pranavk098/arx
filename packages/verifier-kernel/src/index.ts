@@ -39,6 +39,14 @@ export {
   type ChangeScopeResult,
 } from './scope.js';
 export {
+  auditCodeDiff,
+  extractExportedSymbols,
+  sanitizeUntrustedText,
+  wrapUntrustedData,
+  type DiffGuardOptions,
+  type DiffGuardResult,
+} from './diff-guard.js';
+export {
   computePatchDigest,
   runFourGateVerification,
   type CounterfactualCheckResult,

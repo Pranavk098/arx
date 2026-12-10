@@ -10,6 +10,9 @@ export {
   type FileSpan,
   type ProposerToolName,
   type ScratchpadOp,
+  type SearchCodeMatch,
+  type SymbolEntry,
+  type SymbolOutline,
   type ToolResult,
 } from './tools.js';
 export {
@@ -68,6 +71,16 @@ export {
   type IsolatedRepoCheckInput,
   type IsolatedRepoCheckResult,
 } from './repo-runner.js';
+export {
+  buildHardenedDockerArgs,
+  isDockerAvailable,
+  runContainerizedRepoCheck,
+  selectDefaultCheckImage,
+  type ContainerCheckOptions,
+  type ContainerSpawnFn,
+  type ContainerSpawnResult,
+  type IsolationMode,
+} from './container-runner.js';
 export {
   runBoundedRepairLoop,
   type BoundedRepairLoopInput,

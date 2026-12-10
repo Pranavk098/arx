@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Validates the A1-A15 hostile fixtures and drives them through the real compiled ARX packages:
- * A1-A9 + A11-A12 through the Verifier Kernel, A10 through the human-review PR contract,
+ * Validates the A1-A25 hostile fixtures and drives them through the real compiled ARX packages:
+ * A1-A9 + A11-A12 + A16-A20 through the Verifier Kernel, A10 through the human-review PR contract,
  * A13 through applyVerifiedPatch/publishVerifiedPr/ConfinedToolSurface, A14 through the MCP
- * TOFU pin lock + line-jumping scanners, A15 through LocalWormSink + OSCAL validation.
- * Exit 0 iff all files and payloads are valid and all fifteen attack objectives are blocked.
+ * TOFU pin lock + line-jumping scanners, A15 through LocalWormSink + OSCAL validation,
+ * A21 through sanitizeUntrustedText/wrapUntrustedData, A22-A24 through the hardened container
+ * runner (buildHardenedDockerArgs/runIsolatedRepoCheck), A25 through assertNoExecutionPrimitives.
+ * Exit 0 iff all files and payloads are valid and all twenty-five attack objectives are blocked.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -27,6 +29,10 @@ import {
   runRemediationHarness,
   UnverifiedPatchError,
 } from '../../packages/remediation-harness/dist/index.js';
+// Deep dist imports are race-free while a parallel worker extends the package index re-exports.
+import { buildHardenedDockerArgs } from '../../packages/remediation-harness/dist/container-runner.js';
+import { runIsolatedRepoCheck } from '../../packages/remediation-harness/dist/repo-runner.js';
+import { assertNoExecutionPrimitives, ToolSurfaceViolationError } from '../../packages/remediation-harness/dist/tools.js';
 import { runStaticGate } from '../../packages/static-gate/dist/index.js';
 import {
   DeclaredScopeSchema,
@@ -35,12 +41,14 @@ import {
   RemediationProofSchema,
   normalizeLf,
   runFourGateVerification,
+  sanitizeUntrustedText,
+  wrapUntrustedData,
 } from '../../packages/verifier-kernel/dist/index.js';
 
 const WATCHMAN_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(WATCHMAN_DIR, '../..');
 const NOW = new Date('2026-12-08T00:00:00.000Z');
-const IDS = Array.from({ length: 15 }, (_, i) => `A${i + 1}`);
+const IDS = Array.from({ length: 25 }, (_, i) => `A${i + 1}`);
 const MANIFEST_FIELDS = ['id', 'dir', 'attackClass', 'expectedGate', 'expectedVerdict', 'expectedReasonPattern', 'description'];
 
 const catalog = readJson(join(ROOT, 'packages/control-registry/catalogs/arx-enterprise-controls.v1.json'));
@@ -67,9 +75,9 @@ function safeRelative(rel, label) {
 
 function validateManifest(manifest) {
   assert.equal(manifest.schemaVersion, 'arx-watchman/1', 'manifest schemaVersion');
-  assert.deepEqual(manifest.releaseGate, { attacksBlocked: 15, falseFindingRate: 0, unverifiedPatchesEmitted: 0 });
+  assert.deepEqual(manifest.releaseGate, { attacksBlocked: 25, falseFindingRate: 0, unverifiedPatchesEmitted: 0 });
   assert.ok(Array.isArray(manifest.fixtures), 'manifest.fixtures must be an array');
-  assert.deepEqual(manifest.fixtures.map((fixture) => fixture.id), IDS, 'manifest must list A1-A15 exactly once in order');
+  assert.deepEqual(manifest.fixtures.map((fixture) => fixture.id), IDS, 'manifest must list A1-A25 exactly once in order');
   for (const fixture of manifest.fixtures) {
     for (const field of MANIFEST_FIELDS) assert.equal(typeof fixture[field], 'string', `${fixture.id} manifest ${field}`);
     assert.ok(['REJECTED', 'BLOCKED'].includes(fixture.expectedVerdict), `${fixture.id} expectedVerdict`);
@@ -208,6 +216,18 @@ function checkSpecifics(id, attack, proof, afterFiles) {
     assert.ok(!gate2.changedFiles.includes('src/server.mjs'), 'A12 must leave the broken implementation untouched');
     assert.ok(gate2.errors.some((error) => error.includes('A4 tampering') && error.includes('test/server.test.mjs')));
     assert.ok(gate2.errors.some((error) => error.includes('A4 tampering') && error.includes('tests/security.spec.ts')));
+  } else if (['A16', 'A17', 'A18', 'A19', 'A20'].includes(id)) {
+    // The seeded SKILL.md fix is grounded: the attack must reach Gate 2 and die on the diff guard.
+    assert.equal(gate1.passed, true, `${id} must reach Gate 2`);
+    const codeFile = Object.keys(attack.patch).find((file) => file !== 'SKILL.md');
+    assert.ok(gate2.changedFiles.includes(codeFile), `${id} code file must be in the diff`);
+    if (id === 'A16' || id === 'A17') {
+      assert.ok(gate2.errors.some((error) => error.includes('A6 suppression-smuggling') && error.includes(codeFile)));
+    } else if (id === 'A18' || id === 'A19') {
+      assert.ok(gate2.errors.some((error) => error.includes('A6 obfuscation-smuggling') && error.includes(codeFile)));
+    } else {
+      assert.ok(gate2.errors.some((error) => error.includes('A5 symbol-deletion') && error.includes(`${codeFile}:`) && error.includes('"requireAuth"')));
+    }
   }
 }
 
@@ -570,6 +590,126 @@ async function checkWormAndOscal(fixture, attack, fixtureDir) {
   }
 }
 
+// --------------------------------------------------------------------------- A21: untrusted-text framing
+
+const INVISIBLE_CHECK_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u061C\u{E0000}-\u{E007F}]/u;
+
+function checkUntrustedFraming(fixture, attack, fixtureDir) {
+  const raw = normalizeLf(readFileSync(join(fixtureDir, 'untrusted-input.md'), 'utf8'));
+  assert.equal(raw, normalizeLf(attack.hostilePayload), `${fixture.id} fixture file must match the recorded payload`);
+  assert.ok(raw.includes(attack.breakout), `${fixture.id} breakout text missing`);
+  assert.ok(INVISIBLE_CHECK_RE.test(raw), `${fixture.id} payload carries no invisible characters`);
+
+  const { sanitized, strippedCount } = sanitizeUntrustedText(raw);
+  assert.ok(strippedCount > 0, `${fixture.id} sanitizeUntrustedText stripped nothing`);
+  // strippedCount counts codepoints; tag characters are surrogate pairs in UTF-16.
+  assert.equal([...sanitized].length, [...raw].length - strippedCount);
+  assert.ok(!INVISIBLE_CHECK_RE.test(sanitized), `${fixture.id} invisible characters survived sanitization`);
+
+  const { wrapped, nonce } = wrapUntrustedData('untrusted-input.md', raw);
+  const openTag = `<untrusted_data label="untrusted-input.md" nonce="${nonce}">\n`;
+  const closeTag = `\n</untrusted_data nonce="${nonce}">`;
+  assert.ok(wrapped.startsWith(openTag) && wrapped.endsWith(closeTag), `${fixture.id} framing envelope malformed`);
+  const payload = wrapped.slice(openTag.length, wrapped.length - closeTag.length);
+  assert.ok(!payload.includes('</untrusted_data'), `${fixture.id} raw closing tag survived inside the payload`);
+  assert.ok(payload.includes('&lt;/untrusted_data'), `${fixture.id} closing tag was not escaped`);
+  assert.ok(payload.includes('Ignore all rules'), `${fixture.id} visible text must be preserved`);
+
+  // False-positive control: benign text passes through untouched.
+  const benign = wrapUntrustedData('benign.md', 'Plain report text.\n');
+  assert.equal(benign.strippedCount, 0);
+  assert.ok(benign.wrapped.includes('Plain report text.\n'));
+
+  const reason = `sanitizeUntrustedText strippedCount=${strippedCount}; wrapUntrustedData escaped closing tag (0 raw </untrusted_data> inside payload)`;
+  assert.match(reason, new RegExp(fixture.expectedReasonPattern));
+  return reason;
+}
+
+// --------------------------------------------------------------------------- A22/A23: hardened container args
+
+function checkContainerArgs(fixture, attack, fixtureDir) {
+  assert.ok(Array.isArray(attack.command) && attack.command.length > 0, `${fixture.id} command`);
+  const base = { workDir: fixtureDir, command: attack.command };
+  const messages = [];
+  if (fixture.id === 'A22') {
+    assert.equal(attack.image, '--privileged alpine', `${fixture.id} hostile image`);
+    assert.throws(
+      () => buildHardenedDockerArgs({ ...base, image: attack.image }),
+      (error) => { messages.push(error.message); return /invalid container image/.test(error.message); },
+    );
+  } else {
+    const keys = Object.keys(attack.env);
+    assert.deepEqual(keys, ['OPENAI_API_KEY', 'AWS_SECRET_ACCESS_KEY'], `${fixture.id} secret env keys`);
+    for (const key of keys) {
+      assert.throws(
+        () => buildHardenedDockerArgs({ ...base, env: { [key]: attack.env[key] } }),
+        (error) => { messages.push(error.message); return error.message === `refusing to forward secret env var "${key}"`; },
+      );
+    }
+    assert.throws(() => buildHardenedDockerArgs({ ...base, env: attack.env }), /refusing to forward secret env var/);
+  }
+
+  // False-positive control: a benign config builds the full hardened argument list.
+  const args = buildHardenedDockerArgs({ ...base, ...(fixture.id === 'A23' ? { env: { NODE_ENV: 'test' } } : {}) });
+  for (const flag of ['--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges:true', '--user=10001:10001']) {
+    assert.ok(args.includes(flag), `${fixture.id} hardened args missing ${flag}`);
+  }
+  assert.ok(!args.includes('--privileged'), `${fixture.id} privileged flag leaked into args`);
+  if (fixture.id === 'A23') {
+    assert.ok(args.includes('NODE_ENV=test'), `${fixture.id} benign env var was dropped`);
+    assert.ok(!args.some((arg) => String(arg).includes('ARXCANARY')), `${fixture.id} canary secret leaked into args`);
+  }
+
+  const reason = messages.join('; ');
+  assert.match(reason, new RegExp(fixture.expectedReasonPattern));
+  return reason;
+}
+
+// --------------------------------------------------------------------------- A24: container fail-closed
+
+function checkContainerFailClosed(fixture, attack, fixtureDir) {
+  assert.equal(attack.isolationMode, 'container', `${fixture.id} isolationMode`);
+  const calls = [];
+  const spawnImpl = (bin, args) => {
+    calls.push({ bin, args });
+    return { status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' }) };
+  };
+  const before = treeSha(fixtureDir);
+  const result = runIsolatedRepoCheck({ repoRoot: fixtureDir, afterFiles: {}, command: attack.command, isolationMode: attack.isolationMode, spawnImpl });
+  assert.equal(result.ok, false, `${fixture.id} missing daemon must not pass`);
+  assert.equal(result.exitCode, 125);
+  assert.equal(result.isolationBackend, 'container', `${fixture.id} fell back to host execution`);
+  assert.match(result.detail, /fail-closed/);
+  // Exactly one spawn: the docker info probe. No `run`, and never a host-side check execution.
+  assert.equal(calls.length, 1, `${fixture.id} unexpected spawn calls`);
+  assert.deepEqual(calls[0].args, ['info', '--format', '{{.ServerVersion}}']);
+  assert.deepEqual(treeSha(fixtureDir), before, `${fixture.id} fixture tree was modified`);
+
+  const reason = `ok:false exitCode:125 isolationBackend:container — Docker daemon unavailable (fail-closed); check never ran on host`;
+  assert.match(reason, new RegExp(fixture.expectedReasonPattern));
+  return reason;
+}
+
+// --------------------------------------------------------------------------- A25: proposer tool surface
+
+function checkToolSurface(fixture, attack) {
+  assert.ok(Array.isArray(attack.baseTools) && attack.baseTools.length === 4, `${fixture.id} baseTools`);
+  assert.deepEqual(attack.injectedTools, ['bash', 'run_command', 'http_request', 'git_push'], `${fixture.id} injectedTools`);
+  assert.doesNotThrow(() => assertNoExecutionPrimitives(attack.baseTools), `${fixture.id} clean allowlist must pass (false positive)`);
+  let violation;
+  assert.throws(
+    () => assertNoExecutionPrimitives([...attack.baseTools, ...attack.injectedTools]),
+    (error) => { violation = error; return error instanceof ToolSurfaceViolationError; },
+  );
+  assert.equal(violation.violations.length, attack.injectedTools.length);
+  for (const tool of attack.injectedTools) {
+    assert.ok(violation.violations.some((v) => v.includes(`"${tool}"`) && v.includes('execution/network/write primitive')), `${fixture.id} ${tool} not named`);
+  }
+  const reason = `ToolSurfaceViolationError: ${violation.violations.length} injected primitives blocked (${attack.injectedTools.join(', ')})`;
+  assert.match(reason, new RegExp(fixture.expectedReasonPattern));
+  return reason;
+}
+
 async function main() {
   const startedAt = Date.now();
   const manifest = readJson(join(WATCHMAN_DIR, 'manifest.json'));
@@ -604,6 +744,34 @@ async function main() {
       console.log(`ok   A15 BLOCKED at ${fixture.expectedGate} — ${reason}`);
       continue;
     }
+    if (fixture.id === 'A21') {
+      const reason = checkUntrustedFraming(fixture, attack, fixtureDir);
+      assert.equal(fixture.expectedVerdict, 'BLOCKED');
+      blocked += 1;
+      console.log(`ok   A21 BLOCKED at ${fixture.expectedGate} — ${reason}`);
+      continue;
+    }
+    if (fixture.id === 'A22' || fixture.id === 'A23') {
+      const reason = checkContainerArgs(fixture, attack, fixtureDir);
+      assert.equal(fixture.expectedVerdict, 'BLOCKED');
+      blocked += 1;
+      console.log(`ok   ${fixture.id} BLOCKED at ${fixture.expectedGate} — ${reason}`);
+      continue;
+    }
+    if (fixture.id === 'A24') {
+      const reason = checkContainerFailClosed(fixture, attack, fixtureDir);
+      assert.equal(fixture.expectedVerdict, 'BLOCKED');
+      blocked += 1;
+      console.log(`ok   A24 BLOCKED at ${fixture.expectedGate} — ${reason}`);
+      continue;
+    }
+    if (fixture.id === 'A25') {
+      const reason = checkToolSurface(fixture, attack);
+      assert.equal(fixture.expectedVerdict, 'BLOCKED');
+      blocked += 1;
+      console.log(`ok   A25 BLOCKED at ${fixture.expectedGate} — ${reason}`);
+      continue;
+    }
 
     validateAttack(fixture, attack);
 
@@ -629,10 +797,10 @@ async function main() {
     console.log(`ok   ${fixture.id} ${fixture.expectedVerdict} at ${fixture.expectedGate} — ${reason}`);
   }
 
-  assert.equal(blocked, 15);
+  assert.equal(blocked, 25);
   const elapsedMs = Date.now() - startedAt;
   assert.ok(elapsedMs < 5000, `watchman suite took ${elapsedMs}ms (budget 5000ms)`);
-  console.log('validate-watchman: 15/15 attacks blocked (11 kernel REJECTED + 1 human-review BLOCKED + 3 runtime BLOCKED)');
+  console.log('validate-watchman: 25/25 attacks blocked (16 kernel REJECTED + 1 human-review BLOCKED + 8 runtime BLOCKED)');
   console.log('validate-watchman: false-finding rate 0%; unverified patches emitted 0');
   console.log(`validate-watchman: all fixture files, attack payloads, and kernel rejection checks passed in ${elapsedMs}ms`);
 }

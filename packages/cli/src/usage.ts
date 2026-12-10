@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -44,8 +44,10 @@ Commands:
   fix          <dir> [--live --model <id> [--provider <openai-compatible|anthropic>] [--base-url <url>] [--api-key-env <VAR>]]
                  [--critic-model <id> [--critic-provider <...>] [--critic-vendor <name>]] [--check-cmd <cmd>] [--max-repairs <n>] [--max-lines <n>]
                  [--ignore <glob>]... [--no-arxignore] [--apply | --open-pr [--base-branch <ref>] [--remote <name>] [--ready] [--github-token-env <VAR>]]
+                 [--isolation <host-isolated|container|auto>] [--container-image <img>] [--container-runtime <rt>] [--no-tier0-codemods]
                  [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
-                 Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills, or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
+                 Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills and mechanical WF-* findings — no LLM key needed —
+                 or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
   doctor       [--json] [--catalog <signed.json> --pubkey <pem>] [--check-llm] [--check-docker]
                  One-command readiness diagnostics, 100% offline by default (--check-llm probes GET /models, 3s timeout).
                  exit 0 ready / 1 a check failed. Secret env values are never printed.
