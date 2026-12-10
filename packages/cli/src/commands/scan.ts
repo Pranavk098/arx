@@ -1,9 +1,11 @@
 /** `arx scan <dir...>` — L1 deterministic static gate & `--code` workflow scanner (exit 0 PASS / 2 FAIL_L1). */
 import { writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateSarifReport } from '@arx-sec/attest';
+import { validateCedarPolicies } from '@arx-sec/cedar-proxy';
 import { runStaticGate } from '@arx-sec/static-gate';
-import { scanWorkflowRepo, type WorkflowScanResult } from '@arx-sec/workflow-scanner';
+import { generateCompositeCedarPolicy, scanWorkflowRepo, type WorkflowScanResult } from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import { renderPrComment, renderScanTable } from '../format.js';
 import type { CliIo, ExitCode } from '../io.js';
@@ -22,6 +24,30 @@ function renderCodeTable(res: WorkflowScanResult): string {
     lines.push(`    ${f.evidence}`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+export interface EmittedCedarPolicy {
+  path: string;
+  policyCount: number;
+  valid: true;
+  ruleIdsCovered: string[];
+}
+
+/**
+ * Synthesizes the composite Ring-3 Cedar policy for `findings`, validates it with the official
+ * `@cedar-policy/cedar-wasm` parser, and writes it to `outPath` only when it parses cleanly.
+ */
+export function emitCompositeCedar(
+  repoRoot: string,
+  findings: readonly { ruleId: string; path: string; evidence?: string }[],
+  outPath: string,
+  allowHosts: readonly string[] = [],
+): EmittedCedarPolicy {
+  const res = generateCompositeCedarPolicy({ repoName: path.basename(repoRoot), findings, allowHosts });
+  const check = validateCedarPolicies(res.cedarText);
+  if (!check.ok) throw new Error(`composite Cedar policy failed validation: ${check.errors.join('; ')}`);
+  writeFileSync(outPath, res.cedarText);
+  return { path: outPath, policyCount: res.policyCount, valid: true, ruleIdsCovered: res.ruleIdsCovered };
 }
 
 function buildWorkflowSarif(res: WorkflowScanResult): Record<string, unknown> {
@@ -78,6 +104,9 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       sarif: { type: 'string' },
       out: { type: 'string' },
       discover: { type: 'boolean' },
+      rules: { type: 'string' },
+      'emit-cedar': { type: 'string' },
+      graph: { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -85,15 +114,29 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
   if (values.code) {
     if (positionals.length > 1) return fail(io, 'scan --code accepts at most one <dir>');
     const targetDir = resolvePath(io.cwd, positionals[0] ?? '.');
-    const codeRes = scanWorkflowRepo(targetDir, {
-      includeTests: Boolean(values['include-tests']),
-      ...(values.ignore && values.ignore.length > 0 ? { ignorePatterns: values.ignore } : {}),
-      ...(values['no-arxignore'] ? { respectArxignore: false } : {}),
-    });
+    let codeRes: WorkflowScanResult;
+    let cedarPolicy: EmittedCedarPolicy | undefined;
+    try {
+      codeRes = scanWorkflowRepo(targetDir, {
+        includeTests: Boolean(values['include-tests']),
+        ...(values.ignore && values.ignore.length > 0 ? { ignorePatterns: values.ignore } : {}),
+        ...(values['no-arxignore'] ? { respectArxignore: false } : {}),
+        ...(values.rules ? { enterpriseRulesPath: resolvePath(io.cwd, values.rules) } : {}),
+      });
+      if (values['emit-cedar']) {
+        cedarPolicy = emitCompositeCedar(targetDir, codeRes.findings, resolvePath(io.cwd, values['emit-cedar']), values['allow-host'] ?? []);
+      }
+    } catch (e) {
+      return fail(io, (e as Error).message);
+    }
+    const { graph, ...report } = codeRes;
+    if (values.graph) writeFileSync(resolvePath(io.cwd, values.graph), `${JSON.stringify(graph, null, 2)}\n`);
     if (values.sarif) {
       writeFileSync(resolvePath(io.cwd, values.sarif), `${JSON.stringify(buildWorkflowSarif(codeRes), null, 2)}\n`);
     }
-    const text = values.json ? `${JSON.stringify(codeRes, null, 2)}\n` : renderCodeTable(codeRes);
+    const text = values.json
+      ? `${JSON.stringify({ ...report, ...(cedarPolicy ? { cedarPolicy } : {}), ...(values.graph ? { graphPath: resolvePath(io.cwd, values.graph) } : {}) }, null, 2)}\n`
+      : `${renderCodeTable(codeRes)}${cedarPolicy ? `  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n` : ''}`;
     if (values.out) writeFileSync(resolvePath(io.cwd, values.out), text);
     else io.stdout.write(text);
     return codeRes.exitCode;

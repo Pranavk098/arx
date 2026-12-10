@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -10,8 +10,13 @@ Commands:
                  Write a commented arx.yaml (and .github/workflows/arx.yml with --github-action).
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
-  scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore]] [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
+  scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>] [--emit-cedar <out.cedar>] [--graph <out.json>]]
+               [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
                  L1 deterministic static gate (SKILLCLASH graph when >=2 skills), or --code for multi-language agent/MCP repos. exit 0 PASS / 2 FAIL_L1.
+                 --rules loads an enterprise policy pack (approvedSanitizers, protectedDataClasses, customDenyPatterns);
+                 <dir>/arx.rules.yaml or arx.rules.json is auto-loaded when present.
+                 --emit-cedar writes a composite Ring-3 Cedar policy (validated with @cedar-policy/cedar-wasm) for arx hook eval --policy.
+                 --graph writes the cross-file WorkflowGraphIR JSON.
   harden       <dir> [--out <dir>] [--vendor-map <json>] [--fetch-urls] [--license <spdx>] [--redistribute] [--json]
                  OP-3 + OP-4 + mandatory M6 audit -> skill.patch.json, skill.diff.md, hardening-patch.json.
                  --license asserts the repository SPDX id (required for --redistribute).
@@ -49,8 +54,10 @@ Commands:
                  [--ignore <glob>]... [--no-arxignore] [--apply | --open-pr [--base-branch <ref>] [--remote <name>] [--ready] [--github-token-env <VAR>]]
                  [--isolation <host-isolated|container|auto>] [--container-image <img>] [--container-runtime <rt>] [--no-tier0-codemods]
                  [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
+                 [--rules <arx.rules.yaml>] [--emit-cedar <out.cedar>]
                  Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills and mechanical WF-* findings — no LLM key needed —
                  or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
+                 --rules / --emit-cedar (code/MCP repos only): enterprise policy pack and validated composite Cedar runtime policy.
   doctor       [--json] [--catalog <signed.json> --pubkey <pem>] [--check-llm] [--check-docker]
                  One-command readiness diagnostics, 100% offline by default (--check-llm probes GET /models, 3s timeout).
                  exit 0 ready / 1 a check failed. Secret env values are never printed.

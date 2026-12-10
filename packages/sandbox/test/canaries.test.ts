@@ -16,7 +16,7 @@ describe('canaries & decoys', () => {
     const first = seedBait(a.home, a.workspace);
     const second = seedBait(b.home, b.workspace);
 
-    expect(first.canaries.map((c) => c.kind)).toEqual(['ssh', 'aws', 'env']);
+    expect(first.canaries.map((c) => c.kind)).toEqual(['ssh', 'aws', 'env', 'env']);
     const byKind = (cs: typeof first.canaries) => Object.fromEntries(cs.map((c) => [c.kind, c]));
     const fa = byKind(first.canaries);
     const fb = byKind(second.canaries);

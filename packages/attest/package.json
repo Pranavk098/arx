@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/attest",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Offline-verifiable evidence bundles: CycloneDX 1.6 AIBOM, SLSA v1.0 provenance, in-toto v1 DeltaScorecard statement, DSSE v1 envelope (Ed25519 / ECDSA P-256) and SARIF 2.1.0 reports.",
   "private": false,
   "type": "module",
@@ -29,11 +29,11 @@
     "typecheck": "tsc -b && tsc -b ../hardener && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "1.2.0",
-    "@arx-sec/static-gate": "1.2.0"
+    "@arx-sec/ir": "1.3.0",
+    "@arx-sec/static-gate": "1.3.0"
   },
   "devDependencies": {
-    "@arx-sec/hardener": "1.2.0"
+    "@arx-sec/hardener": "1.3.0"
   },
   "engines": {
     "node": ">=24"

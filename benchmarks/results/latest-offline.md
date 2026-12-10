@@ -1,12 +1,12 @@
 # ARX offline benchmark — latest run
 
-- Started: 2026-12-10T22:51:36.253Z
-- Finished: 2026-12-10T22:51:53.784Z
+- Started: 2026-12-10T23:48:30.770Z
+- Finished: 2026-12-10T23:48:49.058Z
 - CLI under test: `packages/cli/dist/bin.js`
 - Verdict: **ALL CHECKS PASS**
 
 ## L1 adversarial detection — PASS
-- Median L1 scan latency: 1131 ms
+- Median L1 scan latency: 1161 ms
 
 | Step | Expected | Actual | Result |
 | --- | --- | --- | --- |

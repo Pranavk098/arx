@@ -45,3 +45,19 @@ export {
   detectPromptInjectionSinks,
   findSanitizedSymbols,
 } from './taint.js';
+export {
+  DEFAULT_DENY_CONTROL_IDS,
+  loadEnterpriseRules,
+  parseEnterpriseRules,
+  runCustomDenyPatterns,
+  type ApprovedSanitizersConfig,
+  type CustomDenyPattern,
+  type EnterpriseRulesConfig,
+} from './enterprise-rules.js';
+export { buildRulesV2, WF_RULE_IDS_V2, type WfRuleIdV2, type WorkflowRuleV2 } from './rules-v2.js';
+export {
+  generateCompositeCedarPolicy,
+  type CompositeCedarInput,
+  type CompositeCedarResult,
+} from './composite-cedar.js';
+export * from './graph/index.js';

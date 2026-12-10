@@ -39,12 +39,15 @@ import {
 import {
   applyTier0WorkflowCodemods,
   buildWorkflowRepoIr,
+  loadEnterpriseRules,
   scanWorkflowContent,
   scanWorkflowRepo,
+  type EnterpriseRulesConfig,
   type Tier0CodemodResult,
 } from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import type { CliIo, ExitCode } from '../io.js';
+import { emitCompositeCedar, type EmittedCedarPolicy } from './scan.js';
 import { fail, resolvePath, resolvePolicy } from './shared.js';
 
 function citationOf(c: ControlRecord): ControlCitation {
@@ -205,6 +208,8 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       'container-image': { type: 'string' },
       'container-runtime': { type: 'string' },
       'no-tier0-codemods': { type: 'boolean' },
+      rules: { type: 'string' },
+      'emit-cedar': { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -236,17 +241,29 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   let changeScope: DeclaredScope | undefined;
   let codemodRes: Tier0CodemodResult | undefined;
   let tier0Solved = false;
+  let cedarPolicy: EmittedCedarPolicy | null = null;
 
   if (isSkillRepo) {
+    if (values.rules || values['emit-cedar']) return fail(io, '--rules and --emit-cedar apply only to code/MCP/workflow repos');
     ir = await ingestSkillDir(targetDir, { repoSpdx: null });
   } else {
     ir = buildWorkflowRepoIr(targetDir, { includeTests, ...(ignorePatterns ? { ignorePatterns } : {}), respectArxignore });
-    const scan = scanWorkflowRepo(targetDir, {
-      controlLookup,
-      includeTests,
-      ...(ignorePatterns ? { ignorePatterns } : {}),
-      respectArxignore,
-    });
+    let scan: ReturnType<typeof scanWorkflowRepo>;
+    // Loaded once so the pre-scan and the Gate-3 after-scans judge with the same policy pack.
+    let enterpriseRules: EnterpriseRulesConfig | null;
+    try {
+      enterpriseRules = loadEnterpriseRules(targetDir, values.rules ? resolvePath(io.cwd, values.rules) : undefined);
+      scan = scanWorkflowRepo(targetDir, {
+        controlLookup,
+        includeTests,
+        ...(ignorePatterns ? { ignorePatterns } : {}),
+        respectArxignore,
+        enterpriseRules,
+      });
+      if (values['emit-cedar']) cedarPolicy = emitCompositeCedar(targetDir, scan.findings, resolvePath(io.cwd, values['emit-cedar']));
+    } catch (e) {
+      return fail(io, (e as Error).message);
+    }
     const remediable: FindingProof[] = [];
     for (const f of scan.findingProofs) {
       if (isProtectedPath(f.artifact.path)) {
@@ -276,7 +293,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       for (const [k, v] of Object.entries(afterFiles)) {
         if (!isProtectedPath(k)) nonProtected[k] = v;
       }
-      const after = scanWorkflowContent(nonProtected, { controlLookup, includeTests });
+      const after = scanWorkflowContent(nonProtected, { controlLookup, includeTests, enterpriseRules });
       const stillFiring = after.findings.filter((f) => targeted.has(`${f.ruleId}|${normalizeRelPath(f.path)}`));
       const blocking = after.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');
       const ok = stillFiring.length === 0 && blocking.length === 0;
@@ -298,7 +315,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
         if (existsSync(abs)) beforeFiles[rel] = readFileSync(abs, 'utf8');
       }
       codemodRes = applyTier0WorkflowCodemods(beforeFiles, remediable, { isProtectedPath });
-      const afterFindings = scanWorkflowContent(codemodRes.afterFiles, { controlLookup, includeTests }).findings;
+      const afterFindings = scanWorkflowContent(codemodRes.afterFiles, { controlLookup, includeTests, enterpriseRules }).findings;
       tier0Solved = afterFindings.length === 0 && codemodRes.changedFiles.length > 0;
     }
   }
@@ -511,6 +528,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
           pr: prPayload ? { branchName: prPayload.branchName, autoMergeAllowed: prPayload.autoMergeAllowed, requiresHumanApproval: prPayload.requiresHumanApproval } : null,
           outputDir: values['dry-run'] ? null : outDir,
           publicKeyPath: pubKeyPath,
+          ...(cedarPolicy ? { cedarPolicy } : {}),
         },
         null,
         2,
@@ -542,6 +560,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     if (prPayload) {
       io.stdout.write(`  PR branch: ${prPayload.branchName} (autoMergeAllowed=${prPayload.autoMergeAllowed}, requiresHumanApproval=${prPayload.requiresHumanApproval})\n`);
     }
+    if (cedarPolicy) io.stdout.write(`  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n`);
     if (!values['dry-run']) io.stdout.write(`  output: ${outDir}\n`);
   }
   return exitCode;

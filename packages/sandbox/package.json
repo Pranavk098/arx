@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/sandbox",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Clean-room detonation sandbox: isolated-home and Docker providers, HTTPS egress-allowlist proxy, canaries/decoys and safe mock destructive CLI shims.",
   "private": false,
   "type": "module",

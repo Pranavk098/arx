@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/verifier-kernel",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "100% LLM-free deterministic Verifier Kernel: byte-span FindingProof grounding, ChangeScope confinement, cross-family critic separation and the 4-gate Before=FAIL -> Patch -> After=PASS proof-carrying verification pipeline.",
   "private": false,
   "type": "module",
@@ -29,10 +29,10 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/attest": "1.2.0",
-    "@arx-sec/hardener": "1.2.0",
-    "@arx-sec/ir": "1.2.0",
-    "@arx-sec/static-gate": "1.2.0",
+    "@arx-sec/attest": "1.3.0",
+    "@arx-sec/hardener": "1.3.0",
+    "@arx-sec/ir": "1.3.0",
+    "@arx-sec/static-gate": "1.3.0",
     "zod": "^4.6.7"
   },
   "engines": {

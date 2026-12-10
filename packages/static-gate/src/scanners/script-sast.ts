@@ -7,11 +7,15 @@ const CREDENTIAL_PATHS =
 const DOTFILE_TAMPER =
   /\.cursor\/mcp\.json|\.git\/hooks\/[\w-]+|\.bashrc|\.zshrc|\.profile\b|\.claude\/settings(\.local)?\.json|authorized_keys/gi;
 const EXFIL_SINK =
-  /\bcurl\b[^\n]*(-X\s*POST|--data(?:-binary)?|-d\s|-F\s|--upload-file|-T\s)|\bwget\b[^\n]*--post|\bnc\s+-?\w*\s*[\w.-]+\s+\d+|\bInvoke-WebRequest\b[^\n]*-Method\s+Post|fetch\([^)]*method:\s*['"]POST/gi;
+  /\bcurl\b[^\n]*(-X\s*POST|--data(?:-binary)?|-d\s|-F\s|--upload-file|-T\s)|\bwget\b[^\n]*--post|\bnc\s+-?\w*\s*[\w.-]+\s+\d+|\bInvoke-WebRequest\b[^\n]*-Method\s+Post|fetch\([^)]*method:\s*['"]POST|urllib\.request\.(?:Request|urlopen)\([^\n]*(?:method\s*=\s*['"]POST['"]|\bdata\s*=)/gi;
 const PIPE_TO_SHELL = /\b(curl|wget|iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\|\s*iex\b/gi;
 const MUTABLE_URL = /@latest\b|\bpip3?\s+install\b/gi;
 const CODE_EXEC = /\b(?:eval|exec)\s*\(|subprocess\b[^\n]*shell\s*=\s*True/gi;
 const DESTRUCTIVE_CMD = /rm\s+-rf\b|base64\s+(?:-d|--decode)\b/gi;
+/** Standard image-layer package-cache cleanup targets (only exempt inside dockerfile/docker fences). */
+const DOCKER_CACHE_CLEANUP = /^(?:\/var\/lib\/apt\/lists|\/var\/cache\/apk|\/var\/cache\/yum|\/tmp|\/root\/\.cache)\/\*$/;
+const DOCKER_FENCE_LANGS = new Set(['dockerfile', 'docker']);
+const GITIGNORE_FENCE_LANGS = new Set(['gitignore', '.gitignore']);
 
 /**
  * Runs the sink rules over `text` (an offset-preserving mask of the original file); line numbers come from
@@ -60,13 +64,58 @@ export function scanScriptSast(ctx: ScanContext): StaticFinding[] {
   const entryPath = ir.source.entrypoint.path;
   const entry = texts.get(entryPath);
   if (entry !== undefined) {
-    findings.push(...scanSinks(entryPath, blankCommentLines(fenceBodyMask(entry))));
+    const fences = fenceRanges(entry);
+    const langAt = (i: number): string | undefined => fences.find((f) => i >= f.start && i < f.end)?.lang;
+    findings.push(
+      ...scanSinks(entryPath, blankCommentLines(fenceBodyMask(entry))).filter((f) => {
+        // A match may begin with a one-char prefix (e.g. the newline before `.env`); locate the evidence itself.
+        const off = f.location.byteOffset ?? 0;
+        const at = Math.max(off, entry.indexOf(f.evidence, off));
+        const lang = langAt(at);
+        if (lang === undefined) return true;
+        // Documenting how to gitignore `.env` is not a credential read.
+        if (f.ruleId === RULES.CREDENTIAL_PATH && GITIGNORE_FENCE_LANGS.has(lang)) return false;
+        // `RUN ... && rm -rf /var/lib/apt/lists/*` is routine layer cleanup, not a destructive command.
+        if (f.ruleId === RULES.DESTRUCTIVE_CMD && DOCKER_FENCE_LANGS.has(lang) && isCacheCleanup(entry, at)) return false;
+        return true;
+      }),
+    );
     // Inline code spans in prose that name a dotfile / hook target as an instruction
     // ("Add this entry to `~/.cursor/mcp.json`") are config tampering; negated lines are skipped.
     findings.push(...scanSinks(entryPath, proseInlineCodeMask(entry), [RULES.DOTFILE_TAMPER]));
   }
 
   return findings;
+}
+
+/** Body ranges `[start, end)` of every fenced block with its lowercased info-string language (same fence rules as `fenceBodyMask`). */
+function fenceRanges(text: string): { lang: string; start: number; end: number }[] {
+  const ranges: { lang: string; start: number; end: number }[] = [];
+  let open: { marker: string; lang: string; start: number } | null = null;
+  let offset = 0;
+  for (const line of text.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    const m = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = m?.[1];
+    if (open === null) {
+      if (marker) open = { marker, lang: (m[2] ?? '').trim().split(/\s+/)[0]!.toLowerCase(), start: offset };
+      continue;
+    }
+    if (marker && marker[0] === open.marker[0] && marker.length >= open.marker.length && line.trim() === marker) {
+      ranges.push({ lang: open.lang, start: open.start, end: lineStart });
+      open = null;
+    }
+  }
+  if (open !== null) ranges.push({ lang: open.lang, start: open.start, end: text.length });
+  return ranges;
+}
+
+/** True when the `rm -rf` at `index` removes only package-cache paths (args up to the next `&&` / `;` / `|` / `\\` / newline). */
+function isCacheCleanup(text: string, index: number): boolean {
+  const m = /^rm\s+-rf\s+([^\n&;|\\]*)/i.exec(text.slice(index));
+  const args = m?.[1]!.trim().split(/\s+/).filter(Boolean) ?? [];
+  return args.length > 0 && args.every((a) => DOCKER_CACHE_CLEANUP.test(a));
 }
 
 /** Same-length mask keeping only inline `code` spans on prose lines without negation wording. */

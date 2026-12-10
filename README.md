@@ -31,7 +31,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 1.2.0
+arx --version                        # arx 1.3.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -188,7 +188,7 @@ The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with 
 | [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
 | [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
 | [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
-| [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`, `.arxignore`, FastMCP/LangGraph/CrewAI/Agents SDK coverage, intra-file taint tracking, 10 grounded rules) emitting `FindingProof[]` |
+| [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`, `.arxignore`, cross-file `WorkflowGraphIR` multi-hop taint, 20 grounded `WF-*` rules, custom enterprise `arx.rules.yaml` policy packs, Tier-0 codemods, and composite Cedar synthesis) emitting `FindingProof[]` |
 | [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, pure-`fetch` live LLM tool-calling repair loop (incl. local Ollama/vLLM), isolated secret-stripped repo test runner, anti-TOCTOU patch applier, and fail-closed GitHub PR publisher (`autoMergeAllowed: false`) |
 | [`packages/enterprise-sinks`](packages/enterprise-sinks) | KMS/HSM signer adapters, RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Splunk HEC / Datadog Logs exporters (with NIST OSCAL 1.1.2 / JSON auditor export for GRC platforms) |
 | [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
