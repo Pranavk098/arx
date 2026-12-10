@@ -18,7 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +26,11 @@ jobs:
           node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
 
       - name: Tag matches package versions
         run: |
@@ -50,19 +54,18 @@ jobs:
           file="$(npm pack --workspace @arx-sec/cli --pack-destination release | tail -n 1)"
           echo "tarball=release/$file" >> "$GITHUB_OUTPUT"
 
-      - name: Publish public @arx-sec/* packages to npm
-        if: env.NPM_TOKEN != ''
+      - name: Publish public @arx-sec/* packages to npm (OIDC Trusted Publishing)
         run: |
           for dir in packages/ir packages/static-gate packages/sandbox packages/attest packages/control-registry packages/cedar-proxy packages/adapters packages/hardener packages/mcp-ingest packages/oscal-export packages/eval-engine packages/verifier-kernel packages/workflow-scanner packages/enterprise-sinks packages/remediation-harness packages/cli; do
-            echo "=== Publishing $dir ==="
+            name="$(node -p "require('./$dir/package.json').name")"
+            ver="$(node -p "require('./$dir/package.json').version")"
+            if npm view "${name}@${ver}" version >/dev/null 2>&1; then
+              echo "=== Skipping ${name}@${ver} (already published) ==="
+              continue
+            fi
+            echo "=== Publishing ${name}@${ver} via OIDC ==="
             npm publish "./$dir" --access public --provenance
           done
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Skip npm publish (no NPM_TOKEN)
-        if: env.NPM_TOKEN == ''
-        run: echo "::notice::NPM_TOKEN is not set; skipping npm publish."
 
       - name: Create GitHub Release (idempotent)
         env:
