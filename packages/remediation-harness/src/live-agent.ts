@@ -163,22 +163,68 @@ function dispatchProposerTool(tools: ConfinedToolSurface, changeScope: DeclaredS
   }
 }
 
+/** End index of the balanced JSON value starting at `start` (which is `{` or `[`), or -1. */
+function balancedEnd(text: string, start: number, open: string): number {
+  const close = open === '{' ? '}' : ']';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === open) depth++;
+    else if (ch === close && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Every balanced top-level JSON object/array in `text` (ignores prose before/after each value). */
+function extractBalancedJson(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const open = text[i];
+    if (open !== '{' && open !== '[') continue;
+    const end = balancedEnd(text, i, open);
+    if (end === -1) continue;
+    out.push(text.slice(i, end + 1));
+    i = end;
+  }
+  return out;
+}
+
 /**
  * Fallback parser for open-weights / Ollama / vLLM models that emit JSON tool calls inside
- * `message.content` instead of structured `message.tool_calls`. Only recognizes calls targeting
- * the 4 confined tools; every call still executes through `ConfinedToolSurface`.
+ * `message.content` instead of structured `message.tool_calls`. Handles raw markdown fenced code
+ * blocks, multiple JSON objects/arrays, and JSON followed by brief prose. Only recognizes calls
+ * targeting the 4 confined tools; every call still executes through `ConfinedToolSurface`.
  */
-function extractContentToolCalls(content: unknown, turn: number): { id: string; name: string; args: unknown }[] {
+export function extractContentToolCalls(content: unknown, turn: number): { id: string; name: string; args: unknown }[] {
   if (typeof content !== 'string') return [];
-  const trimmed = content.trim();
-  if (!trimmed) return [];
-  const stripped = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  const candidates: string[] = [stripped];
-  const firstBrace = stripped.indexOf('{');
-  const lastBrace = stripped.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace && (firstBrace > 0 || lastBrace < stripped.length - 1)) {
-    candidates.push(stripped.slice(firstBrace, lastBrace + 1));
+  const text = content.trim();
+  if (!text) return [];
+
+  const candidates: string[] = [];
+  // Markdown fenced code blocks first (local models often wrap JSON in ```json ... ```).
+  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    const block = (m[1] ?? '').trim();
+    if (block) candidates.push(block);
   }
+  // Then any balanced top-level JSON value (covers JSON followed by trailing prose).
+  candidates.push(...extractBalancedJson(text));
+  // Whole-text fallback (a bare single JSON value with no surrounding prose).
+  candidates.push(text);
+
+  const seen = new Set<string>();
+  const out: { id: string; name: string; args: unknown }[] = [];
   for (const raw of candidates) {
     let parsed: unknown;
     try {
@@ -187,19 +233,19 @@ function extractContentToolCalls(content: unknown, turn: number): { id: string; 
       continue;
     }
     const items = Array.isArray(parsed) ? parsed : [parsed];
-    const out: { id: string; name: string; args: unknown }[] = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i] as Record<string, unknown> | null;
+    for (const it of items) {
       if (!it || typeof it !== 'object') continue;
       const fn = (it.function && typeof it.function === 'object' ? it.function : it) as Record<string, unknown>;
       const name = typeof fn.name === 'string' ? fn.name : '';
       if (!name || !ALLOWED_TOOL_SET.has(name)) continue;
       const args = safeJson(fn.arguments ?? fn.parameters ?? fn.input ?? {});
-      out.push({ id: `content_tc_${turn}_${i}`, name, args });
+      const key = `${name}\u0000${JSON.stringify(args)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: `content_tc_${turn}_${out.length}`, name, args });
     }
-    if (out.length > 0) return out;
   }
-  return [];
+  return out;
 }
 
 function safeJson(raw: unknown): unknown {
@@ -215,31 +261,77 @@ function describeFinding(f: FindingProof): string {
   return `${f.findingId} — ${f.ruleId} (${f.productionRisk}) at ${f.artifact.path}:${f.artifact.startLine}-${f.artifact.endLine} :: ${JSON.stringify(f.artifact.verbatimExcerpt)}`;
 }
 
-function proposerSystemPrompt(ctx: ProposerContext): string {
+/**
+ * Deterministic per-rule remediation guidance injected into the Proposer prompt for exactly the
+ * `ruleId`s present in `ctx.findings`. Each entry is an imperative, verifiable transform matching
+ * the `WF-*` scanner rules, so compact 7B–14B local models emit real remediations instead of
+ * cosmetic edits. The 4-gate Verifier Kernel still judges the result; these hints only steer it.
+ */
+export const RULE_REMEDIATION_HINTS: Readonly<Record<string, string>> = {
+  'WF-RCE-SHELL':
+    'Replace `exec`/`execSync` in JS/TS with `execFileSync(bin, [args], { shell: false })` + strict input regex validation; in Python replace `os.system`/`subprocess` shell calls with pure-stdlib APIs (e.g., `socket.create_connection`, `ipaddress` — avoid adding new `subprocess` calls); remove `eval`/`new Function`/`pickle.loads`; use `yaml.safe_load`; set `sandbox=True` or remove `allow_code_execution=True`.',
+  'WF-SSRF-UNVALIDATED':
+    'Add an explicit `ALLOWED_HOSTS = new Set([...])` (or Python `ALLOWED_HOSTS = {...}`) + URL protocol (`https:`) & private-IP/hostname validation helper (`isAllowedHost(url)`) before calling `fetch`/`axios`/`requests.get`/`urlopen`.',
+  'WF-HARDCODED-SECRET':
+    "Replace hardcoded secret literals (`sk-...`, `ghp_...`, `AKIA...`, etc.) with `process.env.<NAME> ?? ''` (JS/TS) or `os.environ.get('<NAME>', '')` (Python).",
+  'WF-MISSING-HITL':
+    "Require an explicit `confirmed` / `approvalToken` parameter in destructive handlers and throw an error when not confirmed (`if (!confirmed) throw new Error('human confirmation required');`), and add `destructiveHint: true` to destructive MCP tool annotations.",
+  'WF-MISSING-AUDIT-LOG':
+    'Add a structured `recordAudit({ action, ... })` helper function and call it inside every state-mutating handler (`delete_*`, `update_*`, `deploy_*`, `transfer_*`).',
+  'WF-OVERPRIVILEGED-AGENT':
+    'Replace wildcard tools/permissions (`["*"]`, `write-all`, `auto_approve`, `dangerouslySkipPermissions`) with minimal explicit allowlists.',
+  'WF-MUTABLE-SUPPLY-CHAIN':
+    'Pin actions/packages to exact immutable versions/SHAs.',
+  'WF-UNSAFE-MCP-TRANSPORT':
+    'Bind to `127.0.0.1` or enforce explicit `Authorization` / `verifyToken` authentication checks on HTTP/SSE MCP endpoints.',
+  'WF-UNBOUNDED-AGENT-LOOP':
+    'Add explicit `maxIterations` / `recursionLimit` / `max_turns` bounds to agent loops.',
+  'WF-PROMPT-INJECTION-SINK':
+    'Sanitize or delimit untrusted inputs (`sanitizePrompt(input)` / `wrapUntrusted(input)`) before interpolating them into any system prompt, or place untrusted data only in user-role messages.',
+};
+
+/** Prefix every line of `text` with a 1-based line number matching `FindingProof.artifact.startLine`. */
+function numberLines(text: string): string {
+  return text.split('\n').map((line, i) => `${String(i + 1).padStart(3, ' ')} | ${line}`).join('\n');
+}
+
+/** Pure helper: builds the full Proposer system prompt for a context (unit-tested directly). */
+export function buildProposerPrompt(ctx: ProposerContext): string {
   const lines: string[] = [];
   lines.push('You are a remediation agent. You propose patches to a repository using ONLY the tools provided.');
   lines.push('You have NO shell, NO network, NO direct file writes and NO verdict. The only way to change a file is `propose_patch_op`, which stages a full-file replacement in an in-memory scratchpad. A deterministic Verifier Kernel judges the patch; you cannot set the verdict.');
   lines.push('CRITICAL: `propose_patch_op` replaces the ENTIRE file. Always preserve ALL existing exports, function signatures, imports needed by callers, and unrelated lines in full.');
+  lines.push('CRITICAL: do NOT include line-number prefixes (e.g. `  1 | `) in `propose_patch_op.replacementText` — it must be the exact complete file text.');
   lines.push('');
   lines.push('## Grounded findings (all must be remediated)');
   for (const f of ctx.findings) lines.push(`- ${describeFinding(f)}`);
+
+  // Per-rule remediation guidance, only for the rules actually present in the grounded findings.
+  const presentRules = [...new Set(ctx.findings.map((f) => f.ruleId))].filter((r) => RULE_REMEDIATION_HINTS[r] !== undefined);
+  if (presentRules.length > 0) {
+    lines.push('');
+    lines.push('## Per-rule remediation guidance (apply exactly to the offending lines)');
+    for (const ruleId of presentRules) lines.push(`- ${ruleId}: ${RULE_REMEDIATION_HINTS[ruleId]}`);
+  }
+
   lines.push('');
   lines.push('## Change-scope ceiling (stay within it)');
   lines.push(JSON.stringify(ctx.changeScope));
 
-  // Include concise read-only snapshots of allowed target files (<= 16 KiB total) so even compact
-  // local models have full file context without truncating exports during full-file replacement.
+  // Include concise read-only, line-numbered snapshots of allowed target files (<= 16 KiB total)
+  // so even compact local models have full file context without truncating exports during
+  // full-file replacement. Only `changeScope.allowedFiles` are ever read.
   let budget = 16_384;
   const snapshots: string[] = [];
   for (const rel of ctx.changeScope.allowedFiles) {
     const text = ctx.tools.readOriginal(rel);
     if (text === undefined || text.length > budget) continue;
     budget -= text.length;
-    snapshots.push(`### ${rel}\n\`\`\`\n${text}\n\`\`\``);
+    snapshots.push(`### ${rel}\n\`\`\`\n${numberLines(text)}\n\`\`\``);
   }
   if (snapshots.length > 0) {
     lines.push('');
-    lines.push('## Current target file contents (preserve all exports and unrelated code)');
+    lines.push('## Current target file contents (1-based line numbers; preserve all exports and unrelated code)');
     lines.push(...snapshots);
   }
 
@@ -356,7 +448,7 @@ export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriv
   return {
     identity: { role: 'proposer', modelId: config.modelId, vendor: config.vendor },
     async propose(ctx: ProposerContext): Promise<CandidateProposal> {
-      const system = proposerSystemPrompt(ctx);
+      const system = buildProposerPrompt(ctx);
       const user = 'Propose the smallest patch that remediates every grounded finding while staying inside the change-scope ceiling. Inspect files with read_file_span / list_files, then call propose_patch_op once per changed file with the complete replacement text. Stop calling tools when the proposal is complete.';
       const loop: LoopOpts = { fetchImpl, baseUrl: config.baseUrl, apiKey: config.apiKey, modelId: config.modelId, temperature, timeoutMs, maxToolTurns, system, user, dispatch: (n, a) => dispatchProposerTool(ctx.tools, ctx.changeScope, n, a) };
       if (config.protocol === 'anthropic') await runAnthropicToolLoop(loop);

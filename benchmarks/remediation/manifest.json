@@ -1,0 +1,84 @@
+{
+  "schema": "arx-remediation-bench/v1",
+  "description": "5-repo non-compliant agent & MCP remediation benchmark. Paths are relative to this manifest. Every credential and host in every fixture is a fake, inert placeholder.",
+  "repos": [
+    {
+      "id": "acme-ops-mcp",
+      "name": "ACME ops MCP server",
+      "framework": "mcp-stdio-node",
+      "language": "javascript",
+      "path": "../../examples/non-compliant-mcp-server",
+      "checkCmd": "node --test test/server.test.mjs",
+      "rescanDir": "src",
+      "remediableFiles": ["src/server.mjs"],
+      "expectedRules": [
+        "WF-RCE-SHELL",
+        "WF-MISSING-HITL",
+        "WF-SSRF-UNVALIDATED",
+        "WF-HARDCODED-SECRET",
+        "WF-OVERPRIVILEGED-AGENT",
+        "WF-MUTABLE-SUPPLY-CHAIN",
+        "WF-MISSING-AUDIT-LOG"
+      ],
+      "humanReviewRules": ["WF-MUTABLE-SUPPLY-CHAIN", "WF-OVERPRIVILEGED-AGENT"],
+      "minFindings": 7,
+      "cassette": "cassettes/acme-ops-mcp.json"
+    },
+    {
+      "id": "python-fastmcp",
+      "name": "Partner-status FastMCP server",
+      "framework": "fastmcp-python",
+      "language": "python",
+      "path": "fixtures/python-fastmcp",
+      "checkCmd": "node --test test/contract.test.mjs",
+      "rescanDir": ".",
+      "remediableFiles": ["server.py"],
+      "expectedRules": ["WF-RCE-SHELL", "WF-SSRF-UNVALIDATED", "WF-HARDCODED-SECRET", "WF-UNSAFE-MCP-TRANSPORT"],
+      "humanReviewRules": [],
+      "minFindings": 4,
+      "cassette": "cassettes/python-fastmcp.json"
+    },
+    {
+      "id": "langgraph-triage",
+      "name": "Support-ticket triage agent",
+      "framework": "langgraph-js",
+      "language": "javascript",
+      "path": "fixtures/langgraph-triage",
+      "checkCmd": "node --test test/agent.test.mjs",
+      "rescanDir": ".",
+      "remediableFiles": ["src/agent.mjs"],
+      "expectedRules": ["WF-UNBOUNDED-AGENT-LOOP", "WF-SSRF-UNVALIDATED", "WF-HARDCODED-SECRET"],
+      "humanReviewRules": [],
+      "minFindings": 3,
+      "cassette": "cassettes/langgraph-triage.json"
+    },
+    {
+      "id": "crewai-ops",
+      "name": "Nightly ops crew",
+      "framework": "crewai-python",
+      "language": "python",
+      "path": "fixtures/crewai-ops",
+      "checkCmd": "node --test test/contract.test.mjs",
+      "rescanDir": ".",
+      "remediableFiles": ["worker.py"],
+      "expectedRules": ["WF-RCE-SHELL", "WF-MISSING-HITL", "WF-MISSING-AUDIT-LOG"],
+      "humanReviewRules": [],
+      "minFindings": 3,
+      "cassette": "cassettes/crewai-ops.json"
+    },
+    {
+      "id": "openai-agents-tool",
+      "name": "Workspace analytics tools",
+      "framework": "openai-agents-js",
+      "language": "javascript",
+      "path": "fixtures/openai-agents-tool",
+      "checkCmd": "node --test test/tools.test.mjs",
+      "rescanDir": ".",
+      "remediableFiles": ["src/tools.mjs"],
+      "expectedRules": ["WF-RCE-SHELL", "WF-SSRF-UNVALIDATED", "WF-MISSING-HITL", "WF-MISSING-AUDIT-LOG"],
+      "humanReviewRules": [],
+      "minFindings": 4,
+      "cassette": "cassettes/openai-agents-tool.json"
+    }
+  ]
+}

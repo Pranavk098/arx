@@ -22,6 +22,8 @@ const VULN_FILES: Record<string, string> = {
   '.github/workflows/agent.yml': VULN_WORKFLOW_YML,
   '.mcp.json': `{ "mcpServers": { "gh": { "command": "npx", "args": ["-y", "@acme/mcp-server@latest"], "env": { "GITHUB_TOKEN": "${FAKE.github}" } } } }\n`,
   'README.md': 'execSync(args.cmd) in docs is not scanned\n',
+  // Unsanitized tool output interpolated into a `system` prompt (WF-PROMPT-INJECTION-SINK).
+  'src/prompt.ts': "export function buildSystemPrompt(toolOutput: string) {\n  return { role: 'system', content: `Context: ${toolOutput}` };\n}\n",
   // Excluded by default walk rules:
   'node_modules/evil/index.js': "require('child_process'); execSync(x);\n",
   'dist/server.js': "require('child_process'); execSync(x);\n",
@@ -41,12 +43,12 @@ describe('grounding e2e: scanWorkflowRepo on a multi-language vulnerable repo', 
   afterAll(() => repo.cleanup());
 
   it('walks only scannable, non-test, non-vendored files', () => {
-    expect(listWorkflowFiles(repo.root)).toEqual(['.github/workflows/agent.yml', '.mcp.json', 'agent/tools.py', 'src/server.ts']);
-    expect(result.filesScanned).toBe(4);
+    expect(listWorkflowFiles(repo.root)).toEqual(['.github/workflows/agent.yml', '.mcp.json', 'agent/tools.py', 'src/prompt.ts', 'src/server.ts']);
+    expect(result.filesScanned).toBe(5);
     expect(result.findings.every((f) => !/node_modules|dist\/|tests\/|\.spec\./.test(f.path))).toBe(true);
   });
 
-  it('detects all 7 WF-* rules and fails the gate', () => {
+  it('detects all 10 WF-* rules and fails the gate', () => {
     expect(new Set(result.findings.map((f) => f.ruleId))).toEqual(new Set(Object.values(WF_RULE_IDS)));
     expect(result.verdict).toBe('FAIL_L1');
     expect(result.exitCode).toBe(2);
@@ -104,7 +106,7 @@ describe('grounding e2e: scanWorkflowRepo on a multi-language vulnerable repo', 
 
   it('includeTests: true also scans test files', () => {
     const r = scanWorkflowRepo(repo.root, { includeTests: true });
-    expect(r.filesScanned).toBe(6);
+    expect(r.filesScanned).toBe(7);
     expect(r.findings.some((f) => f.path === 'src/server.spec.ts' && f.ruleId === WF_RULE_IDS.HARDCODED_SECRET)).toBe(true);
   });
 

@@ -6,6 +6,7 @@
  * grounded FindingProofs. No rule ever consults a model.
  */
 import type { ProductionRisk } from '@arx-sec/verifier-kernel';
+import { detectIndirectCommandWrappers, detectPromptInjectionSinks } from './taint.js';
 
 export const WF_RULE_IDS = {
   RCE_SHELL: 'WF-RCE-SHELL',
@@ -17,6 +18,7 @@ export const WF_RULE_IDS = {
   MISSING_AUDIT_LOG: 'WF-MISSING-AUDIT-LOG',
   UNSAFE_MCP_TRANSPORT: 'WF-UNSAFE-MCP-TRANSPORT',
   UNBOUNDED_AGENT_LOOP: 'WF-UNBOUNDED-AGENT-LOOP',
+  PROMPT_INJECTION_SINK: 'WF-PROMPT-INJECTION-SINK',
 } as const;
 
 export type WfRuleId = (typeof WF_RULE_IDS)[keyof typeof WF_RULE_IDS];
@@ -33,7 +35,8 @@ export type WfRiskClass =
   | 'supply-chain-tamper'
   | 'missing-audit-trail'
   | 'unsafe-transport'
-  | 'unbounded-autonomy';
+  | 'unbounded-autonomy'
+  | 'prompt-injection';
 
 export interface ScanFile {
   /** POSIX path relative to the repository root. */
@@ -156,13 +159,14 @@ function detectRce(file: ScanFile): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
   if (file.kind === 'js') {
     const patterns = /child_process/.test(file.text) ? [...JS_EVAL, JS_CHILD_EXEC] : JS_EVAL;
-    return [...simple(file, patterns), ...callWithFlag(file, /\bspawn(?:Sync)?\s*\(/, /\bshell\s*:\s*true\b/)];
+    return [...simple(file, patterns), ...callWithFlag(file, /\bspawn(?:Sync)?\s*\(/, /\bshell\s*:\s*true\b/), ...detectIndirectCommandWrappers(file)];
   }
   const starts = lineStarts(file.lines);
   const out = [
     ...simple(file, PY_EXEC),
     ...callWithFlag(file, /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/, /\bshell\s*=\s*True\b/),
     ...simple(file, [/\bpickle\.loads\s*\(/]),
+    ...detectIndirectCommandWrappers(file),
   ];
   // yaml.load is only safe with an explicit SafeLoader in the call arguments.
   for (const hit of lineHits(file, [/\byaml\.load\s*\(/], true)) {
@@ -531,6 +535,18 @@ export const WF_RULES: readonly WorkflowRule[] = [
     controlIds: ['OWASP-ASI10', 'SOC2-CC6.1', 'ISO42001-A.9.2', 'EU-AI-ACT-ART-14'],
     check: 'create_react_agent/AgentExecutor/Crew/Runner.run or while-True invoke/run/tool_use loop with no max_iterations/recursion_limit/max_turns/max_steps/max_rpm cap',
     detect: detectUnboundedLoop,
+  },
+  {
+    id: WF_RULE_IDS.PROMPT_INJECTION_SINK,
+    title: 'Unsanitized external input interpolated into an LLM system prompt',
+    severity: 'high',
+    riskClass: 'prompt-injection',
+    // The frozen ProductionRisk enum has no 'prompt-injection'; goal/context hijacking is the
+    // closest member (OWASP ASI01 agent goal hijack).
+    productionRisk: 'sampling-hijack',
+    controlIds: ['OWASP-ASI01', 'NIST-AI-600-1-GV-1.2', 'EU-AI-ACT-ART-15', 'SOC2-CC6.1'],
+    check: 'userInput/toolOutput/toolResult/req.body/issue.body/pr.body/fetchResult/externalText/untrusted/args.query/args.prompt/pageContent/emailBody interpolated (${...}, f"...{...}", +, .format) into role:"system"/systemPrompt/system_prompt/SYSTEM_PROMPT/instructions = f"..." without a sanitize/escapePrompt/delimitUntrusted/wrapUntrusted/stripHiddenUnicode guard or a sanitized symbol',
+    detect: detectPromptInjectionSinks,
   },
 ];
 

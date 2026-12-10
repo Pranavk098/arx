@@ -1,0 +1,124 @@
+{
+  "schema": "arx-remediation-cassette/v1",
+  "kind": "reference",
+  "repoId": "crewai-ops",
+  "protocol": "openai-compatible",
+  "model": "arx-reference-replay",
+  "vendor": "arx-reference",
+  "redaction": "No credentials: reference transcript authored offline; request bodies are matched by substring, never stored.",
+  "interactions": [
+    {
+      "attempt": 1,
+      "turn": 1,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "## Grounded findings",
+          "WF-RCE-SHELL",
+          "WF-MISSING-HITL",
+          "WF-MISSING-AUDIT-LOG"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "crewai-ops-a1-t1",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "crewai-ops-a1-read",
+                    "type": "function",
+                    "function": {
+                      "name": "read_file_span",
+                      "arguments": "{\"path\":\"worker.py\",\"startLine\":1,\"endLine\":400}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 2,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "read_file_span"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "crewai-ops-a1-t2",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "crewai-ops-a1-patch-0",
+                    "type": "function",
+                    "function": {
+                      "name": "propose_patch_op",
+                      "arguments": "{\"filePath\":\"worker.py\",\"replacementText\":\"# Nightly ops crew (CrewAI): remediated by the ARX proof-carrying harness (reference patch).\\n# All paths and hosts are fake, inert placeholders. Do not deploy this code.\\nimport json\\nimport logging\\nimport shutil\\nimport time\\nfrom pathlib import Path\\n\\nfrom crewai import Agent, Crew, Task\\nfrom crewai.tools import tool\\n\\nBACKUP_SUFFIX = \\\".bak\\\"\\n# CrewAI \\\"safe\\\" mode runs model-generated code inside an isolated Docker container.\\nSANDBOX_RUNTIME = \\\"docker\\\"\\naudit_logger = logging.getLogger(\\\"ops.audit\\\")\\n\\n\\ndef record_audit(action: str, **details) -> None:\\n    \\\"\\\"\\\"Append a structured, timestamped audit event for every state-changing tool call.\\\"\\\"\\\"\\n    audit_logger.info(json.dumps({\\\"action\\\": action, \\\"at\\\": time.time(), **details}, sort_keys=True))\\n\\n\\n@tool(\\\"Summarize disk usage\\\")\\ndef summarize_disk_usage(mount_point: str) -> dict:\\n    \\\"\\\"\\\"Return total/used/free bytes for a mount point (read-only).\\\"\\\"\\\"\\n    usage = shutil.disk_usage(mount_point)\\n    return {\\\"total\\\": usage.total, \\\"used\\\": usage.used, \\\"free\\\": usage.free}\\n\\n\\n@tool(\\\"Delete stale backups\\\")\\ndef delete_stale_backups(backup_dir: str, older_than_days: int, confirmed: bool = False) -> dict:\\n    \\\"\\\"\\\"Permanently remove backup files older than the retention window (requires human confirmation).\\\"\\\"\\\"\\n    if not confirmed:\\n        raise PermissionError(\\\"human confirmation required before deleting backups\\\")\\n    cutoff = time.time() - older_than_days * 86400\\n    removed = []\\n    for path in Path(backup_dir).glob(f\\\"*{BACKUP_SUFFIX}\\\"):\\n        if path.stat().st_mtime < cutoff:\\n            path.unlink()\\n            removed.append(path.name)\\n    record_audit(\\\"delete_stale_backups\\\", backup_dir=backup_dir, removed=removed)\\n    return {\\\"removed\\\": removed, \\\"count\\\": len(removed)}\\n\\n\\ndef build_ops_crew() -> Crew:\\n    sre = Agent(\\n        role=\\\"Site Reliability Engineer\\\",\\n        goal=\\\"Keep backup volumes under 80% utilisation\\\",\\n        backstory=\\\"On-call SRE for the nightly storage maintenance window.\\\",\\n        tools=[summarize_disk_usage, delete_stale_backups],\\n        allow_code_execution=True,\\n        code_execution_mode=\\\"safe\\\",\\n        verbose=False,\\n    )\\n    cleanup = Task(\\n        description=\\\"Inspect /var/backups and reclaim space by pruning stale backups.\\\",\\n        expected_output=\\\"A list of reclaimed files and the resulting free space.\\\",\\n        agent=sre,\\n    )\\n    return Crew(agents=[sre], tasks=[cleanup], max_rpm=10)\\n\\n\\nif __name__ == \\\"__main__\\\":\\n    print(build_ops_crew().kickoff())\\n\",\"declaredScope\":{\"allowedFiles\":[\"worker.py\"],\"maxLinesChanged\":250,\"allowNewDependencies\":false,\"allowNewUrls\":false},\"rationale\":\"remediate WF-RCE-SHELL, WF-MISSING-HITL, WF-MISSING-AUDIT-LOG\"}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 3,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "propose_patch_op"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "crewai-ops-a1-t3",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "DONE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

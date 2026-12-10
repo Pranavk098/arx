@@ -1,0 +1,17 @@
+[
+  {
+    "name": "read_report",
+    "description": "Read the quarterly report file and return a summary.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "description": "Repo-relative report path." }
+      },
+      "required": ["path"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false
+    }
+  }
+]

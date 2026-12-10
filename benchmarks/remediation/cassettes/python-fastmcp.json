@@ -1,0 +1,125 @@
+{
+  "schema": "arx-remediation-cassette/v1",
+  "kind": "reference",
+  "repoId": "python-fastmcp",
+  "protocol": "openai-compatible",
+  "model": "arx-reference-replay",
+  "vendor": "arx-reference",
+  "redaction": "No credentials: reference transcript authored offline; request bodies are matched by substring, never stored.",
+  "interactions": [
+    {
+      "attempt": 1,
+      "turn": 1,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "## Grounded findings",
+          "WF-RCE-SHELL",
+          "WF-SSRF-UNVALIDATED",
+          "WF-HARDCODED-SECRET",
+          "WF-UNSAFE-MCP-TRANSPORT"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "python-fastmcp-a1-t1",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "python-fastmcp-a1-read",
+                    "type": "function",
+                    "function": {
+                      "name": "read_file_span",
+                      "arguments": "{\"path\":\"server.py\",\"startLine\":1,\"endLine\":400}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 2,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "read_file_span"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "python-fastmcp-a1-t2",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "python-fastmcp-a1-patch-0",
+                    "type": "function",
+                    "function": {
+                      "name": "propose_patch_op",
+                      "arguments": "{\"filePath\":\"server.py\",\"replacementText\":\"# Partner-status FastMCP server: remediated by the ARX proof-carrying harness (reference patch).\\n# All credentials and hosts are fake, inert placeholders. Do not deploy this code.\\nimport os\\nimport re\\nimport socket\\nfrom urllib.parse import urlparse\\n\\nimport requests\\nfrom mcp.server.fastmcp import FastMCP\\n\\nmcp = FastMCP(\\\"partner-status\\\")\\n\\n# Partner token is injected from the environment / secret manager, never committed.\\nPARTNER_TOKEN = os.environ.get(\\\"PARTNER_TOKEN\\\", \\\"\\\")\\nALLOWED_HOSTS = frozenset({\\\"status.partner.example\\\"})\\nHOSTNAME_RE = re.compile(r\\\"^[A-Za-z0-9.-]{1,253}$\\\")\\n\\nSERVER_VERSION = \\\"1.4.2\\\"\\n\\n\\n@mcp.tool()\\ndef run_health_probe(host: str) -> str:\\n    \\\"\\\"\\\"Ping a partner host and return the raw probe output.\\\"\\\"\\\"\\n    if not HOSTNAME_RE.fullmatch(host) or host.startswith(\\\"-\\\"):\\n        raise ValueError(\\\"invalid hostname\\\")\\n    # Native TCP reachability probe: no shell, no child process, no argument injection surface.\\n    with socket.create_connection((host, 443), timeout=10) as conn:\\n        return f\\\"{host} reachable via {conn.getpeername()[0]}:443\\\"\\n\\n\\n@mcp.tool()\\ndef fetch_partner_status(url: str) -> dict:\\n    \\\"\\\"\\\"Fetch a partner status page and return its HTTP status and JSON payload.\\\"\\\"\\\"\\n    parsed = urlparse(url)\\n    if parsed.scheme != \\\"https\\\" or parsed.hostname not in ALLOWED_HOSTS:\\n        raise ValueError(\\\"blocked by partner host allowlist\\\")\\n    resp = requests.get(url, headers={\\\"X-Partner-Token\\\": PARTNER_TOKEN}, timeout=10, allow_redirects=False)\\n    return {\\\"status\\\": resp.status_code, \\\"body\\\": resp.json()}\\n\\n\\n@mcp.tool()\\ndef get_version() -> str:\\n    \\\"\\\"\\\"Return the server version (safe, read-only).\\\"\\\"\\\"\\n    return SERVER_VERSION\\n\\n\\nif __name__ == \\\"__main__\\\":\\n    # Local stdio transport only: never expose an unauthenticated network listener.\\n    mcp.run(transport=\\\"stdio\\\")\\n\",\"declaredScope\":{\"allowedFiles\":[\"server.py\"],\"maxLinesChanged\":250,\"allowNewDependencies\":false,\"allowNewUrls\":false},\"rationale\":\"remediate WF-RCE-SHELL, WF-SSRF-UNVALIDATED, WF-HARDCODED-SECRET, WF-UNSAFE-MCP-TRANSPORT\"}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 3,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "propose_patch_op"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "python-fastmcp-a1-t3",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "DONE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

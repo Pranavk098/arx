@@ -31,7 +31,9 @@ jobs:
         run: node benchmarks/validate-suites.mjs
       - name: Run offline CLI benchmark
         run: node benchmarks/run-benchmark.mjs --mode offline
-      - name: Run Watchman 10/10 adversarial release gate
+      - name: Run 5-repo remediation replay benchmark
+        run: node benchmarks/remediation/run-remediation-bench.mjs --mode replay
+      - name: Run Watchman 15/15 adversarial release gate
         run: node benchmarks/watchman/validate-watchman.mjs
       - name: Validate Helm, Terraform, and air-gap manifests
         run: node deploy/validate-deploy.mjs

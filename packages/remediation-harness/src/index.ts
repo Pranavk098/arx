@@ -52,8 +52,11 @@ export {
   type ProofCarryingPrPayload,
 } from './pr-generator.js';
 export {
+  buildProposerPrompt,
   createLiveCriticDriver,
   createLiveProposerDriver,
+  extractContentToolCalls,
+  RULE_REMEDIATION_HINTS,
   type FetchLike,
   type FetchLikeInit,
   type FetchLikeResponse,

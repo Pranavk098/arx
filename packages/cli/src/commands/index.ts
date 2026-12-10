@@ -11,12 +11,14 @@ import { attestCommand } from './attest.js';
 import { compileCommand } from './compile.js';
 import { controlsCommand } from './controls.js';
 import { diffCommand } from './diff.js';
+import { doctorCommand } from './doctor.js';
 import { fixCommand } from './fix.js';
 import { hardenCommand } from './harden.js';
 import { ingestCommand } from './ingest.js';
 import { initCommand } from './init.js';
 import { mcpCommand } from './mcp.js';
 import { oscalCommand } from './oscal.js';
+import { proxyCommand } from './proxy.js';
 import { scanCommand } from './scan.js';
 import { verifyCommand } from './verify.js';
 
@@ -40,4 +42,6 @@ export const COMMANDS: Record<string, Command> = {
   controls: { run: controlsCommand },
   oscal: { run: oscalCommand },
   fix: { run: fixCommand },
+  doctor: { run: doctorCommand },
+  proxy: { run: proxyCommand },
 };

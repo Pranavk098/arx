@@ -24,27 +24,56 @@ jobs:
           mode: static
 ```
 
+## Modes
+
+| `mode` | Runs | Blocks on |
+| --- | --- | --- |
+| `skill` (default) | `arx scan <paths>` — L1 static gate + SKILLCLASH | non-zero frozen exit code |
+| `code` | `arx scan --code <code-path>` — agent code & CI workflow scanner | `FAIL_L1` (grounded `WF-*` findings) |
+| `mcp` | `arx mcp scan <mcp-config>` — Line-Jumping, shadowing, sampling hijack, TOFU drift | high/critical findings or any drift |
+| `all` | all three (MCP skipped with a notice when `mcp-config` is absent) | first non-zero result |
+
+Legacy values keep working: `static` and `harden` behave as `skill`; `pr-screen` scans skills and
+comments without blocking (unless `fail-on-warning: 'true'`).
+
+Full copy-paste workflows: [`docs/guides/GITHUB-ACTIONS.md`](../../../docs/guides/GITHUB-ACTIONS.md).
+
 ## Inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
+| `mode` | `skill` | `skill` \| `code` \| `mcp` \| `all` (legacy: `static`, `pr-screen`, `harden`). |
 | `paths` | `.` | Skill/capability directories to scan (space or newline separated). |
 | `policy-pack` | `owasp-agentic-soc2` | Policy pack id or filesystem path. |
-| `mode` | `static` | `static` (block on L1), `pr-screen` (comment only), or `harden` (scan + harden + apply-patch). |
+| `code-path` | `.` | Repository path for `arx scan --code`. |
+| `ignore-patterns` | `''` | Newline- or comma-separated globs, passed as repeated `--ignore`. |
+| `mcp-config` | `mcp.json` | MCP client config to scan. |
+| `mcp-tools` | `''` | Optional `tools/list` snapshot JSON (`--tools`). |
+| `mcp-lock` | `''` | Optional `arx mcp pin` lock; any drift blocks (`--lock`). |
+| `upload-sarif` | `false` | Upload SARIF 2.1.0 to GitHub Code Scanning (needs `security-events: write`). |
+| `fix-dry-run` | `false` | Add an `arx fix --dry-run` remediation preview to the PR comment. Never writes or pushes. |
 | `harness` | `opencode` | Harness for `eval` (`claude` \| `opencode`). |
 | `node-version` | `24` | Node.js major version. |
-| `fail-on-warning` | `false` | Fail on `FAIL_L1` even in `pr-screen` mode. |
-| `comment-pr` | `true` | Post the summary markdown as a PR comment. |
+| `cli-version` | `0.8.x` | `@arx-sec/cli` version range to install. |
+| `fail-on-warning` | `false` | Fail on a non-zero result even in `pr-screen` mode. |
+| `comment-pr` | `true` | Post one sticky summary comment on the PR (updated in place on every push). |
 | `working-directory` | `.` | Working directory for the scan. |
 
 ## Outputs
 
 | Output | Description |
 | --- | --- |
-| `verdict` | `PASS` or `FAIL_L1`. |
-| `exit-code` | Frozen exit code (`0/1/2/3/4/5/10`). |
+| `verdict` | `PASS` or `FAIL_L1` (overall). |
+| `exit-code` | Frozen exit code (`0/1/2/3/4/5/10`); first non-zero across scanners. |
 | `summary-markdown-path` | Path to the PR summary markdown. |
-| `json-report-path` | Path to the JSON report. |
+| `json-report-path` | Path to the primary JSON report (skill; code or MCP in those modes). |
+| `sarif-path` | Skill/policy SARIF 2.1.0 report (empty if the skill scan did not run). |
+| `code-verdict` | `PASS` / `FAIL_L1` from `arx scan --code` (empty if it did not run). |
+| `code-sarif-path` | Code/workflow SARIF 2.1.0 report (empty if it did not run). |
+| `findings-count` | Total findings plus MCP drift events. |
+
+All inputs reach the shell through environment variables, never through `${{ inputs.* }}` inside
+`run:` scripts, so a crafted input value cannot inject shell commands.
 
 ## BYO-BAA environment variables
 

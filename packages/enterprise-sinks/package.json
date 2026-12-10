@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/enterprise-sinks",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Zero-Cloud-SDK enterprise trust, WORM immutable retention, and GRC/SIEM evidence connectors for ARX: customer KMS/HSM + keyless OIDC/Rekor signer adapters, S3 Object Lock / GCS retention / local WORM sinks, and idempotent retryable Vanta, Drata, ServiceNow GRC, Splunk HEC, and Datadog Logs exporters.",
   "private": false,
   "type": "module",
@@ -29,8 +29,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "0.8.0",
-    "@arx-sec/attest": "0.8.0"
+    "@arx-sec/ir": "0.9.0",
+    "@arx-sec/attest": "0.9.0"
   },
   "engines": {
     "node": ">=24"

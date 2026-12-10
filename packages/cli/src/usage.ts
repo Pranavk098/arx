@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -46,6 +46,15 @@ Commands:
                  [--ignore <glob>]... [--no-arxignore] [--apply | --open-pr [--base-branch <ref>] [--remote <name>] [--ready] [--github-token-env <VAR>]]
                  [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
                  Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills, or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
+  doctor       [--json] [--catalog <signed.json> --pubkey <pem>] [--check-llm] [--check-docker]
+                 One-command readiness diagnostics, 100% offline by default (--check-llm probes GET /models, 3s timeout).
+                 exit 0 ready / 1 a check failed. Secret env values are never printed.
+  proxy        [--policy <policy.json>] [--audit-log <audit.ndjson>] [--hitl-secret-env <VAR>] [--tenant <id>]
+                 [--server-slug <slug>] [--principal <id>] [--role <role>] [--input-file <req.ndjson>] -- <cmd> [args...]
+                 Runtime MCP stdio gateway: Cedar-gates every tools/call (deny -32003 / HITL required -32004),
+                 spawns <cmd> without a shell, and appends a hash-chained NDJSON audit log.
+  proxy verify-audit <audit.ndjson> [--json]
+                 Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

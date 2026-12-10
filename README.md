@@ -24,7 +24,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 0.8.0
+arx --version                        # arx 0.9.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -77,6 +77,11 @@ npx arx scan --code examples/non-compliant-mcp-server
 npx arx fix path/to/skill --generate-key --pr --out .arx/fix
 npx arx fix examples/non-compliant-mcp-server --live --model <model-id> \
   --check-cmd "node --test test/server.test.mjs" --generate-key --open-pr --out .arx/fix
+
+# 10. Wrap any stdio MCP server with runtime Cedar gating + hash-chained audit logs, or check environment readiness
+npx arx proxy --audit-log .arx/mcp-audit.ndjson -- node examples/non-compliant-mcp-server/src/server.mjs
+npx arx proxy verify-audit .arx/mcp-audit.ndjson
+npx arx doctor
 ```
 
 Run `npx arx --help` for every flag.
@@ -141,7 +146,7 @@ on:
       - 'policies/**'
 ```
 
-The composite action lives in [`.github/actions/verify-action`](.github/actions/verify-action).
+The composite Marketplace action lives in [`.github/actions/verify-action`](.github/actions/verify-action) — see [`docs/guides/GITHUB-ACTIONS.md`](docs/guides/GITHUB-ACTIONS.md) for `skill`, `code` (SARIF Code Scanning), `mcp`, and `all` workflows.
 
 ### Enterprise BYO-BAA inference endpoints
 
@@ -176,11 +181,11 @@ The repository is an npm workspace of 16 publishable `@arx-sec/*` packages with 
 | [`packages/control-registry`](packages/control-registry) | Versioned, Ed25519-signed regulatory control catalog mapping ARX checks to SOC 2, ISO 42001, OWASP Agentic, NIST AI 600-1 / SP 800-218A, EU AI Act, HIPAA, PCI-DSS 4.0.1, FINRA/SEC, and GDPR |
 | [`packages/oscal-export`](packages/oscal-export) | Deterministic NIST OSCAL v1.1.2 `assessment-results` JSON exporter and referential-integrity validator |
 | [`packages/verifier-kernel`](packages/verifier-kernel) | 100% LLM-free Dual-Kernel Verifier (`FindingProof`, `RemediationProof`, Byte-Span Grounding Verifier, Scope Enforcer, 4-Gate `Before=FAIL -> Patch -> After=PASS` pipeline) |
-| [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`, `.arxignore`, FastMCP/LangGraph/CrewAI/Agents SDK coverage, 9 rules) emitting disk-grounded `FindingProof[]` |
+| [`packages/workflow-scanner`](packages/workflow-scanner) | Deterministic multi-language code, MCP server, and agent workflow scanner (`.ts`/`.js`/`.mjs`/`.py`/`.yml`/`.json`, `.arxignore`, FastMCP/LangGraph/CrewAI/Agents SDK coverage, intra-file taint tracking, 10 grounded rules) emitting `FindingProof[]` |
 | [`packages/remediation-harness`](packages/remediation-harness) | Confined read/propose-only Proposer tool surface, pure-`fetch` live LLM tool-calling repair loop (incl. local Ollama/vLLM), isolated secret-stripped repo test runner, anti-TOCTOU patch applier, and fail-closed GitHub PR publisher (`autoMergeAllowed: false`) |
 | [`packages/enterprise-sinks`](packages/enterprise-sinks) | Zero-cloud-SDK KMS/HSM & RFC 6962 Rekor Merkle verifier, S3 Object Lock / GCS / local WORM retention sinks, and Vanta/Drata/ServiceNow/Splunk/Datadog connectors |
 | [`packages/cli`](packages/cli) | Unified `arx` CLI wiring skills, MCP, controls, OSCAL, proof-carrying remediation, attestation, and CI workflows together |
-| [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Enterprise Control Plane (Agent & MCP Registry, SSO/SCIM 2.0/RBAC, Ed25519-signed SOC 2 CC8.1 approvals, live WORM evidence persistence, multi-stage `uid 10001` Dockerfile, fleet drift monitor, zero-CDN web UI) |
+| [`apps/control-plane`](apps/control-plane) | Self-hosted multi-tenant Enterprise Control Plane (Agent & MCP Registry, SSO/SCIM 2.0/RBAC, Ed25519-signed SOC 2 CC8.1 approvals & policy-bundle sync, live WORM evidence persistence, multi-stage `uid 10001` Dockerfile, fleet drift monitor, zero-CDN web UI) |
 | [`deploy`](deploy/airgap/README.md) | Hardened Kubernetes Helm chart (`values.yaml` + air-gapped `values-airgap.yaml`), AWS/GCP/Azure WORM + KMS Terraform modules, and air-gap mirroring kit |
 | [`examples/non-compliant-mcp-server`](examples/non-compliant-mcp-server) | Runnable non-compliant MCP server & workflow example (zero deps, passing `node --test` suite) for testing `arx scan --code` and `arx fix --live` |
 
@@ -191,10 +196,13 @@ npm run build             # tsc -b across all 17 workspaces
 npm run typecheck         # strict typecheck incl. tests
 npm test                  # vitest suite
 npm run ci:guards         # wording, cloud-SDK isolation, and IR-boundary invariants
-npm run benchmark:offline # validate benchmark suites and run offline CLI proof
-npm run watchman:verify   # run the 10-attack "Watch the Watchman" adversarial gate
-npm run deploy:verify     # validate Helm, Terraform, and air-gap security invariants
+npm run benchmark:offline     # validate benchmark suites and run offline CLI proof
+npm run benchmark:remediation # run 5-repo remediation replay benchmark (5/5 VERIFIED)
+npm run watchman:verify       # run the 15-attack "Watch the Watchman" adversarial gate
+npm run deploy:verify         # validate Helm, Terraform, and air-gap security invariants
 ```
+
+Research reports: [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md) · [`docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md`](docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md) · [`docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V2-ADVERSARIAL-EVAL.md).
 
 ## License
 

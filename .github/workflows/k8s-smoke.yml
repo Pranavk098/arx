@@ -1,0 +1,113 @@
+name: k8s-smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/control-plane/**'
+      - 'deploy/**'
+      - '.github/workflows/k8s-smoke.yml'
+  pull_request:
+    paths:
+      - 'apps/control-plane/**'
+      - 'deploy/**'
+      - '.github/workflows/k8s-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          curl -fsSLO https://github.com/yannh/kubeconform/releases/download/v0.6.7/CHECKSUMS
+          sha256sum --ignore-missing -c CHECKSUMS
+          tar xzf kubeconform-linux-amd64.tar.gz kubeconform
+          sudo install kubeconform /usr/local/bin/kubeconform
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: arx-smoke
+
+      - name: Validate Helm, Terraform, and air-gap manifests
+        run: node deploy/validate-deploy.mjs
+
+      - name: Helm lint and kubeconform (default and air-gapped values)
+        run: |
+          helm lint deploy/helm/arx
+          helm lint deploy/helm/arx -f deploy/helm/arx/values-airgap.yaml
+          helm template arx deploy/helm/arx | kubeconform -strict -kubernetes-version 1.29.0 -summary
+          helm template arx deploy/helm/arx -f deploy/helm/arx/values-airgap.yaml | kubeconform -strict -kubernetes-version 1.29.0 -summary
+
+      - name: Build control-plane image and load it into kind
+        run: |
+          docker build -f apps/control-plane/Dockerfile -t arx/control-plane:smoke .
+          kind load docker-image arx/control-plane:smoke --name arx-smoke
+
+      - name: Install chart into kind
+        run: |
+          kubectl create namespace arx-smoke
+          kubectl create secret generic arx-smoke-secret -n arx-smoke \
+            --from-literal=ARX_CP_SESSION_SECRET=arx-smoke-session-secret-0123456789abcdef
+          helm install arx deploy/helm/arx -n arx-smoke \
+            --set image.repository=arx/control-plane \
+            --set image.tag=smoke \
+            --set image.pullPolicy=Never \
+            --set controlPlane.envFromSecret=arx-smoke-secret \
+            --set egressProxy.enabled=false \
+            --set worm.enabled=true \
+            --set worm.backend=local-worm \
+            --set persistence.enabled=false
+          kubectl rollout status deployment/arx-control-plane -n arx-smoke --timeout=120s
+
+      - name: Verify pod invariants (uid 10001, read-only rootfs, local WORM)
+        run: |
+          test "$(kubectl exec -n arx-smoke deployment/arx-control-plane -- id -u)" = 10001
+          test "$(kubectl exec -n arx-smoke deployment/arx-control-plane -- printenv ARX_CP_WORM_MODE)" = local
+          test "$(kubectl exec -n arx-smoke deployment/arx-control-plane -- printenv ARX_CP_WORM_DIR)" = /data/worm
+          # The running process creates /data/worm at startup; prove uid 10001 can flush evidence into it.
+          kubectl exec -n arx-smoke deployment/arx-control-plane -- test -d /data/worm
+          kubectl exec -n arx-smoke deployment/arx-control-plane -- sh -c 'touch /data/worm/.smoke-probe && rm /data/worm/.smoke-probe'
+          # The root filesystem must refuse writes; only /data and /tmp are writable.
+          kubectl exec -n arx-smoke deployment/arx-control-plane -- sh -c '! touch /readonly-probe'
+
+      - name: Verify /healthz returns 200 through port-forward
+        run: |
+          kubectl port-forward -n arx-smoke deployment/arx-control-plane 8080:8080 >/tmp/k8s-smoke-pf.log 2>&1 &
+          PF_PID=$!
+          trap 'kill "$PF_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:8080/healthz; then
+              echo
+              echo "/healthz returned 200"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "/healthz did not return 200"
+          cat /tmp/k8s-smoke-pf.log
+          exit 1
+
+      - name: Dump pod state on failure
+        if: failure()
+        run: |
+          kubectl get pods -n arx-smoke -o wide || true
+          kubectl describe pods -n arx-smoke || true
+          kubectl logs -n arx-smoke -l app.kubernetes.io/instance=arx --all-containers --prefix --tail=200 --ignore-errors || true
+          kubectl get events -n arx-smoke --sort-by=.lastTimestamp || true

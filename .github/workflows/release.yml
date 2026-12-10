@@ -44,6 +44,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run ci:guards
+      - run: npm run benchmark:remediation
       - run: npm run watchman:verify
       - run: npm run deploy:verify
 

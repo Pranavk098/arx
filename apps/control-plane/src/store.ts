@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { canonicalJson, sha256Hex, type CapabilityIR } from '@arx-sec/ir';
 import type { McpPinLock } from '@arx-sec/mcp-ingest';
+import type { SignedPolicyBundle } from './policy-sync.js';
 
 export const ROLES = ['viewer', 'developer', 'security-reviewer', 'compliance-officer', 'org-admin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -88,6 +89,15 @@ export interface DriftEventRecord {
   detail: string;
   detectedAt: string;
   resolved: boolean;
+}
+
+export interface PolicyBundleRecord {
+  tenantId: string;
+  revision: number;
+  bundle: SignedPolicyBundle;
+  bundleSha256: string;
+  updatedAt: string;
+  updatedBy: string;
 }
 
 export interface AuditEntry {
@@ -177,6 +187,15 @@ CREATE TABLE IF NOT EXISTS drift_events (
   detected_at TEXT NOT NULL,
   resolved INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, id)
+);
+CREATE TABLE IF NOT EXISTS policy_bundles (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id),
+  revision INTEGER NOT NULL,
+  bundle_json TEXT NOT NULL,
+  bundle_sha256 TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, revision)
 );
 CREATE TABLE IF NOT EXISTS audit_log (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,6 +287,17 @@ function toDrift(r: Row): DriftEventRecord {
     detail: str(r.detail),
     detectedAt: str(r.detected_at),
     resolved: Number(r.resolved) === 1,
+  };
+}
+
+function toPolicyBundle(r: Row): PolicyBundleRecord {
+  return {
+    tenantId: str(r.tenant_id),
+    revision: Number(r.revision),
+    bundle: JSON.parse(str(r.bundle_json)) as SignedPolicyBundle,
+    bundleSha256: str(r.bundle_sha256),
+    updatedAt: str(r.updated_at),
+    updatedBy: str(r.updated_by),
   };
 }
 
@@ -516,6 +546,18 @@ export class ControlPlaneStore {
   listDriftEvents(tenantId: string, opts: { unresolvedOnly?: boolean } = {}): DriftEventRecord[] {
     const sql = `SELECT * FROM drift_events WHERE tenant_id = ?${opts.unresolvedOnly ? ' AND resolved = 0' : ''} ORDER BY rowid`;
     return (this.db.prepare(sql).all(tenantId) as Row[]).map(toDrift);
+  }
+
+  // ── policy bundles (signed runtime policy distribution) ─────────────────────
+  putPolicyBundle(tenantId: string, b: { revision: number; bundle: SignedPolicyBundle; bundleSha256: string; updatedAt: string; updatedBy: string }): void {
+    this.db
+      .prepare('INSERT INTO policy_bundles (tenant_id, revision, bundle_json, bundle_sha256, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(tenantId, b.revision, JSON.stringify(b.bundle), b.bundleSha256, b.updatedAt, b.updatedBy);
+  }
+
+  getPolicyBundle(tenantId: string): PolicyBundleRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM policy_bundles WHERE tenant_id = ? ORDER BY revision DESC LIMIT 1').get(tenantId) as Row | undefined;
+    return r ? toPolicyBundle(r) : undefined;
   }
 
   // ── hash-chained audit log ─────────────────────────────────────────────────

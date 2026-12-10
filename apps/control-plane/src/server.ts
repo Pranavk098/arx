@@ -25,6 +25,7 @@ import { ApprovalError, decideApproval, requestApproval, type TenantKeyring } fr
 import { runFleetDriftScan } from './drift-monitor.js';
 import { EvidenceError, exportTenantOscal } from './evidence.js';
 import { handleScimUsers } from './scim.js';
+import { buildPolicyBundle, DEFAULT_POLICY_BUNDLE_TTL_MS, signPolicyBundle } from './policy-sync.js';
 import type { ApprovalRecord, ApprovalStatus, CapabilityRecord, ControlPlaneStore, Role } from './store.js';
 import { dashboardCsp, renderDashboardHtml } from './ui.js';
 import type { ControlPlaneWormAdapter, WormEvidenceInput, WormEvidenceReceipt } from './worm-sink.js';
@@ -89,6 +90,11 @@ async function readJson(req: IncomingMessage, limit: number): Promise<unknown> {
   }
 }
 
+/** True when the request's `If-None-Match` list contains the given strong `ETag`. */
+function matchesIfNoneMatch(req: IncomingMessage, etag: string): boolean {
+  return (req.headers['if-none-match'] ?? '').split(',').map((s) => s.trim()).includes(etag);
+}
+
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const Name = z.string().min(1).max(200);
 
@@ -113,6 +119,10 @@ const ScanBody = z.object({ snapshots: z.array(z.unknown()), environment: Name.o
 const SsoBody = z.object({
   assertion: z.union([z.string().min(1), z.object({ format: z.literal('saml'), claims: z.record(z.string(), z.unknown()), signatureBase64: z.string() })]),
 });
+const PolicyBundlePutBody = z.object({
+  cedarRules: z.array(z.unknown()),
+  mcpToolLocks: z.record(z.string(), z.string()),
+});
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -128,6 +138,8 @@ async function parseIr(value: unknown, label: string): Promise<CapabilityIR> {
 
 /** Roles allowed to flush tenant evidence to WORM storage (auditor / compliance / admin duties). */
 const WORM_FLUSH_ROLES: readonly Role[] = ['security-reviewer', 'compliance-officer', 'org-admin'];
+/** Roles allowed to publish signed policy bundles (same security / compliance / admin duties). */
+const POLICY_BUNDLE_WRITE_ROLES: readonly Role[] = WORM_FLUSH_ROLES;
 const WORM_RECENT_KEYS = 20;
 
 function capabilitySummary(c: CapabilityRecord): Record<string, unknown> {
@@ -362,6 +374,48 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
           persistedCount: keys.length,
           recentKeys: keys.slice(-WORM_RECENT_KEYS).reverse(),
         });
+      }
+    }
+
+    const policyBundleRoute = /^\/api\/v1\/tenants\/([^/]+)\/policy-bundle$/.exec(path);
+    if (policyBundleRoute) {
+      const tenantId = decodeURIComponent(policyBundleRoute[1]!);
+      if (method === 'GET') {
+        requirePermission(actor, 'list', tenantId);
+        const now = clock();
+        const stored = store.getPolicyBundle(tenantId);
+        const signed = stored
+          ? stored.bundle
+          : signPolicyBundle(
+              buildPolicyBundle({ tenantId, revision: 0, issuedAt: now.toISOString(), expiresAt: new Date(now.getTime() + DEFAULT_POLICY_BUNDLE_TTL_MS).toISOString(), cedarRules: [], mcpToolLocks: {} }),
+              keyring.privateKeyPem(tenantId),
+            );
+        const etag = `"${signed.bundle.bundleSha256}"`;
+        const cache = { ETag: etag, 'Cache-Control': 'private, max-age=0, must-revalidate' };
+        if (matchesIfNoneMatch(req, etag)) return send(res, 304, undefined, undefined, cache);
+        return send(res, 200, signed, 'application/json; charset=utf-8', cache);
+      }
+      if (method === 'PUT') {
+        requirePermission(actor, 'list', tenantId);
+        if (!POLICY_BUNDLE_WRITE_ROLES.includes(actor.role)) throw new AuthError(403, `role ${actor.role} may not update policy bundle`);
+        const body = parse(PolicyBundlePutBody, await readJson(req, maxBody));
+        const now = clock();
+        const revision = (store.getPolicyBundle(tenantId)?.revision ?? 0) + 1;
+        const bundle = buildPolicyBundle({
+          tenantId,
+          revision,
+          issuedAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + DEFAULT_POLICY_BUNDLE_TTL_MS).toISOString(),
+          cedarRules: body.cedarRules,
+          mcpToolLocks: body.mcpToolLocks,
+        });
+        const signed = signPolicyBundle(bundle, keyring.privateKeyPem(tenantId));
+        store.transaction(() => {
+          store.putPolicyBundle(tenantId, { revision, bundle: signed, bundleSha256: bundle.bundleSha256, updatedAt: now.toISOString(), updatedBy: actor.userId });
+          audit(actor, 'policy_bundle.updated', `tenant/${tenantId}/policy-bundle`, { revision, bundleSha256: bundle.bundleSha256, cedarRules: bundle.cedarRules.length, mcpToolLocks: Object.keys(bundle.mcpToolLocks).length });
+        });
+        if (worm) await persistToWorm(actor, worm, { tenantId, kind: 'policy-bundle', artifactId: `revision-${revision}`, payload: signed, now });
+        return send(res, 200, signed, 'application/json; charset=utf-8', { ETag: `"${bundle.bundleSha256}"` });
       }
     }
 

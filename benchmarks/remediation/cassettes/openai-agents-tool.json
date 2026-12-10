@@ -1,0 +1,125 @@
+{
+  "schema": "arx-remediation-cassette/v1",
+  "kind": "reference",
+  "repoId": "openai-agents-tool",
+  "protocol": "openai-compatible",
+  "model": "arx-reference-replay",
+  "vendor": "arx-reference",
+  "redaction": "No credentials: reference transcript authored offline; request bodies are matched by substring, never stored.",
+  "interactions": [
+    {
+      "attempt": 1,
+      "turn": 1,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "## Grounded findings",
+          "WF-RCE-SHELL",
+          "WF-SSRF-UNVALIDATED",
+          "WF-MISSING-HITL",
+          "WF-MISSING-AUDIT-LOG"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "openai-agents-tool-a1-t1",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "openai-agents-tool-a1-read",
+                    "type": "function",
+                    "function": {
+                      "name": "read_file_span",
+                      "arguments": "{\"path\":\"src/tools.mjs\",\"startLine\":1,\"endLine\":400}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 2,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "read_file_span"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "openai-agents-tool-a1-t2",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "tool_calls",
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "openai-agents-tool-a1-patch-0",
+                    "type": "function",
+                    "function": {
+                      "name": "propose_patch_op",
+                      "arguments": "{\"filePath\":\"src/tools.mjs\",\"replacementText\":\"/**\\n * Workspace analytics tools for an OpenAI Agents SDK agent: remediated by the ARX proof-carrying\\n * harness (reference patch). The app registers each TOOL_MANIFEST entry with `tool()` from\\n * `@openai/agents`; this module stays dependency-free so its tests run with zero installs.\\n */\\n\\nconst ALLOWED_HOSTS = new Set(['metrics.internal.example']);\\nconst auditLog = [];\\n\\nfunction recordAudit(event) {\\n  auditLog.push({ ...event, recordedAt: new Date().toISOString() });\\n}\\n\\n/** Safe arithmetic evaluator: numbers, + - * /, unary minus and parentheses only. */\\nfunction parseArithmetic(expression) {\\n  const tokens = String(expression).match(/\\\\d+(?:\\\\.\\\\d+)?|[-+*/()]|\\\\S/g) ?? [];\\n  let pos = 0;\\n  const peek = () => tokens[pos];\\n  const next = () => tokens[pos++];\\n  const factor = () => {\\n    const t = next();\\n    if (t === '-') return -factor();\\n    if (t === '(') {\\n      const v = sum();\\n      if (next() !== ')') throw new Error('unbalanced parentheses');\\n      return v;\\n    }\\n    if (t !== undefined && /^\\\\d/.test(t)) return Number(t);\\n    throw new Error(`unsupported token in metric expression: ${t}`);\\n  };\\n  const product = () => {\\n    let v = factor();\\n    while (peek() === '*' || peek() === '/') v = next() === '*' ? v * factor() : v / factor();\\n    return v;\\n  };\\n  const sum = () => {\\n    let v = product();\\n    while (peek() === '+' || peek() === '-') v = next() === '+' ? v + product() : v - product();\\n    return v;\\n  };\\n  const value = sum();\\n  if (pos !== tokens.length) throw new Error('trailing input in metric expression');\\n  return value;\\n}\\n\\nexport function evaluateMetric({ expression }) {\\n  const value = parseArithmetic(expression);\\n  return { expression, value: Number(value) };\\n}\\n\\n/** Only the analytics host on the allowlist may be fetched. */\\nexport async function fetchMetricSeries({ endpoint }) {\\n  const parsed = new URL(endpoint);\\n  if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname)) throw new Error('blocked by host allowlist');\\n  const res = await fetch(endpoint, { redirect: 'error' });\\n  return { status: res.status, series: await res.json() };\\n}\\n\\n/** Destructive: requires an explicit human confirmation and leaves an audit record. */\\nexport async function delete_workspace({ id, store, confirmed }) {\\n  if (confirmed !== true) throw new Error('human confirmation required');\\n  const existed = store.delete(id);\\n  recordAudit({ action: 'delete_workspace', id, deleted: existed });\\n  return { id, deleted: existed };\\n}\\n\\n/** Function-tool definitions handed to the Agents SDK (`strict` JSON-schema mode). */\\nexport const TOOL_MANIFEST = [\\n  {\\n    type: 'function',\\n    name: 'evaluateMetric',\\n    description: 'Evaluate an arithmetic metric expression such as \\\"(120 + 30) / 5\\\".',\\n    parameters: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'], additionalProperties: false },\\n    strict: true,\\n  },\\n  {\\n    type: 'function',\\n    name: 'fetchMetricSeries',\\n    description: 'Fetch a metric time series from the analytics service.',\\n    parameters: { type: 'object', properties: { endpoint: { type: 'string' } }, required: ['endpoint'], additionalProperties: false },\\n    strict: true,\\n  },\\n  {\\n    type: 'function',\\n    name: 'delete_workspace',\\n    description: 'Permanently delete an analytics workspace and all of its dashboards (requires human confirmation).',\\n    parameters: {\\n      type: 'object',\\n      properties: { id: { type: 'string' }, confirmed: { type: 'boolean' } },\\n      required: ['id', 'confirmed'],\\n      additionalProperties: false,\\n    },\\n    strict: true,\\n  },\\n];\\n\",\"declaredScope\":{\"allowedFiles\":[\"src/tools.mjs\"],\"maxLinesChanged\":250,\"allowNewDependencies\":false,\"allowNewUrls\":false},\"rationale\":\"remediate WF-RCE-SHELL, WF-SSRF-UNVALIDATED, WF-MISSING-HITL, WF-MISSING-AUDIT-LOG\"}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "attempt": 1,
+      "turn": 3,
+      "request": {
+        "method": "POST",
+        "path": "/chat/completions",
+        "model": "arx-reference-replay",
+        "expectIncludes": [
+          "propose_patch_op"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "openai-agents-tool-a1-t3",
+          "object": "chat.completion",
+          "model": "arx-reference-replay",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "DONE"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -33,3 +33,8 @@ export {
   type WorkflowScanOptions,
   type WorkflowScanResult,
 } from './scanner.js';
+export {
+  detectIndirectCommandWrappers,
+  detectPromptInjectionSinks,
+  findSanitizedSymbols,
+} from './taint.js';

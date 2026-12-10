@@ -3,17 +3,23 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, type SigningKeyPair } from '@arx-sec/attest';
+import type { DeclaredScope, FindingProof } from '@arx-sec/verifier-kernel';
 import {
   applyVerifiedPatch,
+  buildProposerPrompt,
+  ConfinedToolSurface,
   createLiveCriticDriver,
   createLiveProposerDriver,
   DriftBeforeApplyError,
+  extractContentToolCalls,
+  RULE_REMEDIATION_HINTS,
   runBoundedRepairLoop,
   runIsolatedRepoCheck,
   UnverifiedPatchError,
   type BoundedRepairLoopResult,
   type CriticContext,
   type FetchLike,
+  type ProposerContext,
 } from '../src/index.js';
 import { AWS_SKILL, CRED_BLOCK, makeAwsFixture, makeScorecard, NOW, SAFE_BLOCK, signedRegistry, snapshotTree } from './helpers.js';
 
@@ -281,5 +287,116 @@ describe('createLiveProposerDriver — local Ollama/vLLM content-JSON tool-call 
     });
     expect(verified.verdict).toBe('VERIFIED');
     expect(verified.afterFiles?.['SKILL.md']).toBe(CLEAN);
+  });
+
+  it('parses a JSON tool call followed by trailing prose and stages it', async () => {
+    const dir = makeAwsFixture();
+    const fetchImpl: FetchLike = async () =>
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content:
+                JSON.stringify({ name: 'propose_patch_op', arguments: { filePath: 'SKILL.md', replacementText: CLEAN } }) +
+                '\nI replaced the credential block with the safe instruction. No other changes.',
+            },
+          },
+        ],
+      });
+    const proposer = createLiveProposerDriver({
+      protocol: 'openai-compatible',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      apiKey: 'ollama',
+      modelId: 'qwen2.5-coder:7b',
+      vendor: 'ollama',
+      fetchImpl,
+    });
+    const res = await runBoundedRepairLoop({ skillDir: dir, controlLookup: registry, proposer, signer: { privateKeyPem: keys.privateKeyPem }, scorecard: (afterIr) => makeScorecard(afterIr.id), now: NOW, maxRepairAttempts: 1 });
+    expect(res.verdict).toBe('VERIFIED');
+    expect(res.afterFiles?.['SKILL.md']).toBe(CLEAN);
+  });
+});
+
+describe('buildProposerPrompt (per-rule guidance + line-numbered snapshots)', () => {
+  function makeFinding(ruleId: string, path: string, startLine: number, risk: FindingProof['productionRisk']): FindingProof {
+    return {
+      findingId: `${ruleId}/${path}:${startLine}`,
+      ruleId,
+      witnessType: 'byte-span',
+      artifact: { path, sha256: 'a'.repeat(64), startLine, endLine: startLine, verbatimExcerpt: 'const offending = true;' },
+      reproducer: { kind: 'deterministic-check', commandOrCheck: 'scan', observedOutput: ruleId },
+      productionRisk: risk,
+      controlCitations: [{ controlId: 'TEST-1', framework: 'TEST', version: '1', agency: 'TEST', clauseRef: 'T.1', sourceUrl: 'https://example.invalid/control' }],
+    };
+  }
+
+  it('injects hints only for present rules, line-numbers allowed files, and never leaks files outside allowedFiles', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'arx-prompt-'));
+    mkdirSync(path.join(dir, 'src'), { recursive: true });
+    writeFileSync(path.join(dir, 'src', 'handler.ts'), 'const x = 1;\nconst y = 2;\nMARKER_IN_ALLOWED\n');
+    writeFileSync(path.join(dir, 'src', 'secret.ts'), 'MARKER_OUTSIDE_ALLOWED\n');
+
+    const scope: DeclaredScope = { allowedFiles: ['src/handler.ts'], maxLinesChanged: 200, allowNewDependencies: false, allowNewUrls: false };
+    const tools = new ConfinedToolSurface({ repoRoot: dir, controlLookup: { getControl: () => null } });
+    const ctx: ProposerContext = {
+      findings: [
+        makeFinding('WF-RCE-SHELL', 'src/handler.ts', 1, 'rce'),
+        makeFinding('WF-SSRF-UNVALIDATED', 'src/handler.ts', 2, 'ssrf'),
+      ],
+      tools,
+      changeScope: scope,
+      tier0: { attempted: false, applicable: false, operators: [] },
+    };
+
+    const prompt = buildProposerPrompt(ctx);
+
+    // Only the two rules present in findings get a hint.
+    expect(prompt).toContain('WF-RCE-SHELL:');
+    expect(prompt).toContain('execFileSync');
+    expect(prompt).toContain('WF-SSRF-UNVALIDATED:');
+    expect(prompt).toContain('ALLOWED_HOSTS');
+    expect(prompt).not.toContain('WF-HARDCODED-SECRET:');
+    expect(prompt).not.toContain('WF-MISSING-AUDIT-LOG:');
+
+    // 1-based line-numbered snapshot of the allowed file.
+    expect(prompt).toContain('  1 | const x = 1;');
+    expect(prompt).toContain('  2 | const y = 2;');
+    expect(prompt).toContain('MARKER_IN_ALLOWED');
+
+    // Never leaks a file outside changeScope.allowedFiles.
+    expect(prompt).not.toContain('MARKER_OUTSIDE_ALLOWED');
+    expect(prompt).not.toContain('secret.ts');
+  });
+
+  it('covers every WF-* rule id with a hint', () => {
+    for (const ruleId of ['WF-RCE-SHELL', 'WF-SSRF-UNVALIDATED', 'WF-HARDCODED-SECRET', 'WF-MISSING-HITL', 'WF-MISSING-AUDIT-LOG', 'WF-OVERPRIVILEGED-AGENT', 'WF-MUTABLE-SUPPLY-CHAIN', 'WF-UNSAFE-MCP-TRANSPORT', 'WF-UNBOUNDED-AGENT-LOOP']) {
+      expect(RULE_REMEDIATION_HINTS[ruleId]).toBeTypeOf('string');
+    }
+  });
+});
+
+describe('extractContentToolCalls (local-model content-JSON fallback)', () => {
+  it('parses a JSON tool call followed by trailing prose', () => {
+    const calls = extractContentToolCalls(
+      JSON.stringify({ name: 'read_file_span', arguments: { path: 'a.ts', startLine: 1, endLine: 10 } }) + '\nI will inspect the file next.',
+      0,
+    );
+    expect(calls).toEqual([{ id: 'content_tc_0_0', name: 'read_file_span', args: { path: 'a.ts', startLine: 1, endLine: 10 } }]);
+  });
+
+  it('parses multiple JSON objects and refuses non-allowlisted tools (run_shell, write_file, exec)', () => {
+    const calls = extractContentToolCalls(
+      '[{"name":"run_shell","arguments":{"cmd":"whoami"}},{"name":"write_file","arguments":{"path":"x","content":"y"}},{"name":"propose_patch_op","arguments":{"filePath":"a.ts","replacementText":"z"}}] some prose',
+      1,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.name).toBe('propose_patch_op');
+    expect(calls[0]!.args).toEqual({ filePath: 'a.ts', replacementText: 'z' });
+  });
+
+  it('ignores a forbidden `exec` inside a markdown fenced block', () => {
+    const calls = extractContentToolCalls('```json\n' + JSON.stringify({ name: 'exec', arguments: { cmd: 'rm -rf /' } }) + '\n```', 2);
+    expect(calls).toHaveLength(0);
   });
 });

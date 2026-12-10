@@ -1,18 +1,52 @@
-name: ARX verify
-description: Capability/Policy PR-only verification gate (L1 static scan + optional harden/eval) with frozen exit codes.
+name: ARX Agent Security Gate
+description: Self-hosted gate for agent skills, agent code/workflows and MCP servers — SARIF for Code Scanning, sticky PR comments with control citations, frozen exit codes.
+author: ARX
+branding:
+  icon: shield
+  color: blue
 inputs:
+  mode:
+    description: >-
+      What to gate: skill | code | mcp | all. Default 'skill' keeps the original behaviour.
+      Legacy values are still accepted: static (= skill), harden (= skill), pr-screen (= skill, comment only, never blocks).
+    required: false
+    default: 'skill'
   paths:
-    description: 'Skill/capability directories to scan (space or newline separated)'
+    description: 'Skill/capability directories to scan (space or newline separated). Used by skill and all modes.'
     required: false
     default: '.'
   policy-pack:
     description: 'Policy pack id or filesystem path'
     required: false
     default: 'owasp-agentic-soc2'
-  mode:
-    description: 'static (block on L1) | pr-screen (comment only) | harden (scan + harden + apply-patch)'
+  code-path:
+    description: 'Repository path for `arx scan --code` (code and all modes)'
     required: false
-    default: 'static'
+    default: '.'
+  ignore-patterns:
+    description: 'Newline- or comma-separated globs passed as repeated `--ignore` to `arx scan --code`'
+    required: false
+    default: ''
+  mcp-config:
+    description: 'Path to mcp.json (mcp and all modes)'
+    required: false
+    default: 'mcp.json'
+  mcp-tools:
+    description: 'Optional path to a tools/list snapshot JSON (`--tools`)'
+    required: false
+    default: ''
+  mcp-lock:
+    description: 'Optional path to an `arx mcp pin` lock file; any TOFU drift against it blocks (`--lock`)'
+    required: false
+    default: ''
+  upload-sarif:
+    description: "'true' uploads the SARIF 2.1.0 report(s) to GitHub Code Scanning (needs `security-events: write`)"
+    required: false
+    default: 'false'
+  fix-dry-run:
+    description: "'true' runs `arx fix <target> --dry-run --json` and adds a remediation preview to the PR comment. Never writes, commits or pushes."
+    required: false
+    default: 'false'
   harness:
     description: 'Harness for eval (claude | opencode)'
     required: false
@@ -21,12 +55,16 @@ inputs:
     description: 'Node.js major version'
     required: false
     default: '24'
+  cli-version:
+    description: 'npm version range of @arx-sec/cli to install'
+    required: false
+    default: '0.9.x'
   fail-on-warning:
-    description: 'Fail the run when scan reports FAIL_L1 even in pr-screen mode'
+    description: 'Fail the run on a non-zero gate result even in pr-screen mode'
     required: false
     default: 'false'
   comment-pr:
-    description: 'Post the summary markdown as a PR comment'
+    description: 'Post (and keep updating) one sticky summary comment on the PR'
     required: false
     default: 'true'
   working-directory:
@@ -35,17 +73,29 @@ inputs:
     default: '.'
 outputs:
   verdict:
-    description: 'PASS or FAIL_L1'
+    description: 'PASS or FAIL_L1 (overall, across every scanner that ran)'
     value: ${{ steps.scan.outputs.verdict }}
   exit-code:
-    description: 'Frozen exit code (0/1/2/3/4/5/10)'
+    description: 'Frozen exit code (0/1/2/3/4/5/10); first non-zero result across scanners'
     value: ${{ steps.scan.outputs.exit-code }}
   summary-markdown-path:
     description: 'Path to the generated PR summary markdown'
     value: ${{ steps.scan.outputs.summary }}
   json-report-path:
-    description: 'Path to the generated JSON report'
+    description: 'Path to the primary JSON report (skill report; code or MCP report in those modes)'
     value: ${{ steps.scan.outputs.json }}
+  sarif-path:
+    description: 'Path to the skill/policy SARIF 2.1.0 report (empty when the skill scan did not run)'
+    value: ${{ steps.scan.outputs.sarif-path }}
+  code-verdict:
+    description: 'PASS or FAIL_L1 from `arx scan --code` (empty when it did not run)'
+    value: ${{ steps.scan.outputs.code-verdict }}
+  code-sarif-path:
+    description: 'Path to the code/workflow SARIF 2.1.0 report (empty when it did not run)'
+    value: ${{ steps.scan.outputs.code-sarif-path }}
+  findings-count:
+    description: 'Total findings (plus MCP drift events) across every scanner that ran'
+    value: ${{ steps.report.outputs.findings-count }}
 runs:
   using: composite
   steps:
@@ -55,40 +105,194 @@ runs:
 
     - name: Install ARX CLI
       shell: bash
-      run: npm install --global @arx-sec/cli@0.4.x
+      env:
+        ARX_CLI_VERSION: ${{ inputs.cli-version }}
+      run: npm install --global "@arx-sec/cli@${ARX_CLI_VERSION}"
 
-    - name: Run L1 static gate
+    # Every user-controlled value reaches the shell through env vars, never `${{ inputs.* }}`
+    # in the script body, so a crafted input cannot inject shell code.
+    - name: Run ARX gate
       id: scan
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         ARX_BAA_ENDPOINT: ${{ env.ARX_BAA_ENDPOINT }}
+        ARX_MODE: ${{ inputs.mode }}
+        ARX_PATHS: ${{ inputs.paths }}
+        ARX_POLICY: ${{ inputs.policy-pack }}
+        ARX_CODE_PATH: ${{ inputs.code-path }}
+        ARX_IGNORE_PATTERNS: ${{ inputs.ignore-patterns }}
+        ARX_MCP_CONFIG: ${{ inputs.mcp-config }}
+        ARX_MCP_TOOLS: ${{ inputs.mcp-tools }}
+        ARX_MCP_LOCK: ${{ inputs.mcp-lock }}
+        ARX_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
       run: |
+        out="$RUNNER_TEMP/arx"
+        sarif_dir="$out/sarif"
+        mkdir -p "$sarif_dir"
         summary="$RUNNER_TEMP/arx-summary.md"
-        json="$RUNNER_TEMP/arx-report.json"
-        arx scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --markdown --out "$summary"
-        code=$?
-        arx scan ${{ inputs.paths }} --policy "${{ inputs.policy-pack }}" --json --out "$json"
-        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
-        echo "summary=$summary" >> "$GITHUB_OUTPUT"
-        echo "json=$json" >> "$GITHUB_OUTPUT"
-        if [ "$code" = "0" ]; then echo "verdict=PASS" >> "$GITHUB_OUTPUT"; else echo "verdict=FAIL_L1" >> "$GITHUB_OUTPUT"; fi
-        if [ "$code" != "0" ] && { [ "${{ inputs.mode }}" = "static" ] || [ "${{ inputs.fail-on-warning }}" = "true" ]; }; then
-          exit "$code"
+        blocking=true
+        case "$ARX_MODE" in
+          skill|static|harden) run_skill=1 ;;
+          pr-screen) run_skill=1; blocking=false ;;
+          code) run_code=1 ;;
+          mcp) run_mcp=1 ;;
+          all) run_skill=1; run_code=1; run_mcp=1 ;;
+          *) echo "::error::ARX: unknown mode '$ARX_MODE' (expected skill | code | mcp | all)"; exit 1 ;;
+        esac
+        if [ "$ARX_FAIL_ON_WARNING" = "true" ]; then blocking=true; fi
+
+        overall=0
+        record() { if [ "$overall" = "0" ] && [ "$1" != "0" ]; then overall="$1"; fi; }
+        primary_json=""
+
+        if [ -n "${run_skill:-}" ]; then
+          skill_md="$out/skill.md"; skill_json="$out/skill.json"; skill_sarif="$sarif_dir/arx-skill.sarif"
+          # Unquoted on purpose: `paths` is a space/newline separated list (legacy contract).
+          # shellcheck disable=SC2086
+          skill_code=0; arx scan $ARX_PATHS --policy "$ARX_POLICY" --markdown --out "$skill_md" --sarif "$skill_sarif" || skill_code=$?
+          # shellcheck disable=SC2086
+          arx scan $ARX_PATHS --policy "$ARX_POLICY" --json --out "$skill_json" || true
+          record "$skill_code"
+          primary_json="$skill_json"
+          echo "skill-json=$skill_json" >> "$GITHUB_OUTPUT"
+          echo "skill-markdown=$skill_md" >> "$GITHUB_OUTPUT"
+          if [ -s "$skill_sarif" ]; then echo "sarif-path=$skill_sarif" >> "$GITHUB_OUTPUT"; fi
         fi
 
+        if [ -n "${run_code:-}" ]; then
+          code_json="$out/code.json"; code_sarif="$sarif_dir/arx-code.sarif"
+          ignore_args=()
+          while IFS= read -r pattern; do
+            pattern="$(printf '%s' "$pattern" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if [ -n "$pattern" ]; then ignore_args+=(--ignore "$pattern"); fi
+          done < <(printf '%s\n' "$ARX_IGNORE_PATTERNS" | tr ',' '\n')
+          code_code=0; arx scan --code "$ARX_CODE_PATH" "${ignore_args[@]}" --json --out "$code_json" --sarif "$code_sarif" || code_code=$?
+          record "$code_code"
+          if [ -z "$primary_json" ]; then primary_json="$code_json"; fi
+          if [ "$code_code" = "0" ]; then echo "code-verdict=PASS" >> "$GITHUB_OUTPUT"; else echo "code-verdict=FAIL_L1" >> "$GITHUB_OUTPUT"; fi
+          echo "code-json=$code_json" >> "$GITHUB_OUTPUT"
+          if [ -s "$code_sarif" ]; then echo "code-sarif-path=$code_sarif" >> "$GITHUB_OUTPUT"; fi
+        fi
+
+        if [ -n "${run_mcp:-}" ] && [ "$ARX_MODE" = "all" ] && [ ! -f "$ARX_MCP_CONFIG" ]; then
+          echo "::notice::ARX: no MCP config at '$ARX_MCP_CONFIG'; skipping the MCP scan in mode 'all'."
+          run_mcp=""
+        fi
+        if [ -n "${run_mcp:-}" ]; then
+          mcp_json="$out/mcp.json"
+          mcp_args=()
+          if [ -n "$ARX_MCP_TOOLS" ]; then mcp_args+=(--tools "$ARX_MCP_TOOLS"); fi
+          if [ -n "$ARX_MCP_LOCK" ]; then mcp_args+=(--lock "$ARX_MCP_LOCK"); fi
+          mcp_code=0; arx mcp scan "$ARX_MCP_CONFIG" "${mcp_args[@]}" --json > "$mcp_json" || mcp_code=$?
+          record "$mcp_code"
+          if [ -z "$primary_json" ]; then primary_json="$mcp_json"; fi
+          echo "mcp-json=$mcp_json" >> "$GITHUB_OUTPUT"
+        fi
+
+        echo "exit-code=$overall" >> "$GITHUB_OUTPUT"
+        echo "summary=$summary" >> "$GITHUB_OUTPUT"
+        echo "json=$primary_json" >> "$GITHUB_OUTPUT"
+        echo "sarif-dir=$sarif_dir" >> "$GITHUB_OUTPUT"
+        if ls "$sarif_dir"/*.sarif >/dev/null 2>&1; then echo "has-sarif=true" >> "$GITHUB_OUTPUT"; fi
+        if [ "$overall" = "0" ]; then echo "verdict=PASS" >> "$GITHUB_OUTPUT"; else echo "verdict=FAIL_L1" >> "$GITHUB_OUTPUT"; fi
+        echo "blocking=$blocking" >> "$GITHUB_OUTPUT"
+        echo "run-skill=${run_skill:-}" >> "$GITHUB_OUTPUT"
+        echo "run-code=${run_code:-}" >> "$GITHUB_OUTPUT"
+
+    - name: Remediation preview (arx fix --dry-run)
+      id: fix
+      if: ${{ !cancelled() && inputs.fix-dry-run == 'true' && steps.scan.outputs.exit-code != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARX_PATHS: ${{ inputs.paths }}
+        ARX_POLICY: ${{ inputs.policy-pack }}
+        ARX_CODE_PATH: ${{ inputs.code-path }}
+        ARX_IGNORE_PATTERNS: ${{ inputs.ignore-patterns }}
+        ARX_RUN_SKILL: ${{ steps.scan.outputs.run-skill }}
+        ARX_RUN_CODE: ${{ steps.scan.outputs.run-code }}
+      run: |
+        fix_dir="$RUNNER_TEMP/arx/fix"
+        mkdir -p "$fix_dir"
+        targets=()
+        if [ -n "$ARX_RUN_SKILL" ]; then
+          # `arx fix` takes one skill directory: preview every SKILL.md directory under `paths`.
+          # shellcheck disable=SC2086
+          for root in $ARX_PATHS; do
+            while IFS= read -r skill_md; do targets+=("$(dirname "$skill_md")"); done < <(find "$root" -name SKILL.md -not -path '*/node_modules/*' 2>/dev/null)
+          done
+        fi
+        if [ -n "$ARX_RUN_CODE" ]; then targets+=("$ARX_CODE_PATH"); fi
+        ignore_args=()
+        while IFS= read -r pattern; do
+          pattern="$(printf '%s' "$pattern" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [ -n "$pattern" ]; then ignore_args+=(--ignore "$pattern"); fi
+        done < <(printf '%s\n' "$ARX_IGNORE_PATTERNS" | tr ',' '\n')
+        i=0
+        for target in "${targets[@]}"; do
+          i=$((i + 1))
+          name="$(printf '%03d-%s' "$i" "$(basename "$target" | tr -c 'A-Za-z0-9._-' '_')")"
+          # Preview only: never gates the job; failures surface as an "error" row in the comment.
+          extra=()
+          if [ ! -f "$target/SKILL.md" ]; then extra=("${ignore_args[@]}"); fi
+          arx fix "$target" --dry-run --json --policy "$ARX_POLICY" "${extra[@]}" > "$fix_dir/$name.json" || true
+        done
+        echo "fix-dir=$fix_dir" >> "$GITHUB_OUTPUT"
+
+    - name: Build summary
+      id: report
+      if: ${{ !cancelled() && steps.scan.outputs.exit-code != '' }}
+      shell: bash
+      env:
+        ARX_MODE: ${{ inputs.mode }}
+        ARX_VERDICT: ${{ steps.scan.outputs.verdict }}
+        ARX_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        ARX_SUMMARY_OUT: ${{ steps.scan.outputs.summary }}
+        ARX_SKILL_MD: ${{ steps.scan.outputs.skill-markdown }}
+        ARX_SKILL_JSON: ${{ steps.scan.outputs.skill-json }}
+        ARX_CODE_JSON: ${{ steps.scan.outputs.code-json }}
+        ARX_MCP_JSON: ${{ steps.scan.outputs.mcp-json }}
+        ARX_FIX_DIR: ${{ steps.fix.outputs.fix-dir }}
+      run: node "$GITHUB_ACTION_PATH/summarize.mjs"
+
     - name: Comment on PR
-      if: inputs.comment-pr == 'true' && github.event_name == 'pull_request'
+      if: ${{ !cancelled() && inputs.comment-pr == 'true' && github.event_name == 'pull_request' && steps.report.outcome == 'success' }}
+      # Fork PRs get a read-only token: a missing comment must never mask the gate result.
+      continue-on-error: true
       uses: actions/github-script@v7
       with:
         script: |
           const fs = require('node:fs');
+          const marker = '<!-- arx-verify-action -->';
           const body = fs.readFileSync(process.env.SUMMARY_PATH, 'utf8');
-          await github.rest.issues.createComment({
-            issue_number: context.issue.number,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            body,
-          });
+          const issue = { owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number };
+          const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+          const sticky = comments.find((c) => c.user?.type === 'Bot' && c.body?.includes(marker));
+          if (sticky) {
+            await github.rest.issues.updateComment({ owner: issue.owner, repo: issue.repo, comment_id: sticky.id, body });
+          } else {
+            await github.rest.issues.createComment({ ...issue, body });
+          }
       env:
         SUMMARY_PATH: ${{ steps.scan.outputs.summary }}
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.has-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-dir }}
+        category: arx
+
+    - name: Enforce gate
+      if: ${{ !cancelled() && steps.scan.outputs.exit-code != '' }}
+      shell: bash
+      env:
+        ARX_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        ARX_BLOCKING: ${{ steps.scan.outputs.blocking }}
+        ARX_VERDICT: ${{ steps.scan.outputs.verdict }}
+      run: |
+        echo "ARX verdict: $ARX_VERDICT (exit $ARX_EXIT_CODE)"
+        if [ "$ARX_EXIT_CODE" != "0" ] && [ "$ARX_BLOCKING" = "true" ]; then
+          exit "$ARX_EXIT_CODE"
+        fi
