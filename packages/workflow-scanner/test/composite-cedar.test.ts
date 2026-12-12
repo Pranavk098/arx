@@ -42,7 +42,8 @@ function expectValidCedarStructure(text: string, policyCount: number): void {
   expect(ids).toHaveLength(policyCount);
   expect(new Set(ids).size, 'duplicate @id').toBe(policyCount);
   expect([...text.matchAll(/^(?:permit|forbid)\(principal, action, resource\)/gm)]).toHaveLength(policyCount);
-  expect(text.match(/;/g)).toHaveLength(policyCount);
+  // count statement terminators outside string literals (default policy patterns contain `; sh`)
+  expect(text.replace(/"(?:[^"\\]|\\.)*"/g, '""').match(/;/g)).toHaveLength(policyCount);
   let depth = 0;
   for (const ch of text) {
     if (ch === '{') depth++;
@@ -55,23 +56,23 @@ function expectValidCedarStructure(text: string, policyCount: number): void {
 }
 
 describe('generateCompositeCedarPolicy', () => {
-  it('emits only the base policies for empty findings', () => {
+  it('emits only the default hook policies for empty findings', () => {
     const result = generateCompositeCedarPolicy({ repoName: 'empty/repo', findings: [] });
     expect(result.cedarText.startsWith('// Auto-synthesized ARX Ring-3 Cedar policy for empty/repo\n')).toBe(true);
-    expect(result.policyCount).toBe(2);
+    expect(result.policyCount).toBe(7); // the 7 DEFAULT_HOOK_CEDAR_POLICY policies, never fewer
     expect(result.ruleIdsCovered).toEqual([]);
     expect(result.cedarText).toContain('@id("allow-local-dev")\npermit(principal, action, resource);');
     expect(result.cedarText).toContain('@id("deny-credential-paths")');
     for (const id of ['deny-shell-rce-sinks', 'deny-cloud-metadata-ssrf', 'ask-external-egress', 'ask-destructive-tools', 'deny-path-traversal', 'deny-privileged-iam-mutation']) {
       expect(result.cedarText, id).not.toContain(`@id("${id}")`);
     }
-    expect(result.cedarText).not.toContain('@decision("ask")');
+    expect(result.cedarText.match(/@decision\("ask"\)/g)).toHaveLength(2); // default ask-network-egress + ask-destructive-command
     expectValidCedarStructure(result.cedarText, result.policyCount);
   });
 
   it('emits all conditional policies for full RCE+SSRF+HITL+FS+IAM findings', () => {
     const result = generateCompositeCedarPolicy(FULL_INPUT);
-    expect(result.policyCount).toBe(8);
+    expect(result.policyCount).toBe(13);
     for (const id of ALL_POLICY_IDS) expect(result.cedarText, id).toContain(`@id("${id}")`);
     expect(result.ruleIdsCovered).toEqual([
       'WF-CONFUSED-DEPUTY-IAM',
@@ -90,7 +91,7 @@ describe('generateCompositeCedarPolicy', () => {
     expect(result.cedarText).toContain('context.text like "*administratoraccess*"');
     expect(result.cedarText).toContain('context.text like "*roles/owner*"');
     // ask policies are forbids annotated @decision("ask")
-    expect(result.cedarText.match(/@decision\("ask"\)/g)).toHaveLength(2);
+    expect(result.cedarText.match(/@decision\("ask"\)/g)).toHaveLength(4);
     expectValidCedarStructure(result.cedarText, result.policyCount);
   });
 

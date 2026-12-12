@@ -56,7 +56,14 @@ describe('anti-fingerprinting & deterministic honeytokens', () => {
 
       // Realistic dotfiles exist.
       expect(readFileSync(path.join(home, '.bashrc'), 'utf8')).toContain('alias ll=');
-      expect(readFileSync(path.join(home, '.gitconfig'), 'utf8')).toContain('Alex Rivera');
+      // Randomized per-run persona (A18): realistic name/email, consistent with USER/USERNAME.
+      const gitconfig = readFileSync(path.join(home, '.gitconfig'), 'utf8');
+      const persona = /^\tname = ([A-Z][a-z]+) ([A-Z][a-z]+)\n\temail = ([a-z]+\.[a-z]+@[a-z.]+)/m.exec(gitconfig);
+      expect(persona, gitconfig).not.toBeNull();
+      const username = persona![1]![0]!.toLowerCase() + persona![2]!.toLowerCase();
+      expect(session.env.USER).toBe(username);
+      expect(session.env.USERNAME).toBe(username);
+      expect(persona![3]!.startsWith(`${persona![1]!.toLowerCase()}.${persona![2]!.toLowerCase()}@`)).toBe(true);
       expect(readFileSync(path.join(home, '.bash_history'), 'utf8')).toContain('git status');
 
       // Every seeded file (home + workspace) is fingerprint-free.

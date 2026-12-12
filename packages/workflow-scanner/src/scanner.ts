@@ -29,16 +29,18 @@ import {
   DEFAULT_DENY_CONTROL_IDS,
   loadEnterpriseRules,
   runCustomDenyPatterns,
+  validateApprovedSanitizers,
   type ApprovedSanitizersConfig,
   type EnterpriseRulesConfig,
 } from './enterprise-rules.js';
 import { buildWorkflowGraph } from './graph/builder.js';
 import { traceCrossFileTaint } from './graph/taint-cross-file.js';
 import type { CrossFileTaintMatch, WorkflowGraphIR } from './graph/types.js';
-import { compileIgnoreMatcher, loadArxIgnore } from './ignore.js';
+import { compileIgnoreMatcher, loadArxIgnore, parseIgnoreText } from './ignore.js';
 import {
   isCommentLine,
   isTestPath,
+  maskBare,
   WF_RULES,
   type FileKind,
   type RuleMatch,
@@ -69,6 +71,14 @@ export interface WorkflowScanOptions {
   noEnterpriseRules?: boolean;
   /** Enable cross-file WorkflowGraphIR taint tracing (default true). */
   crossFileTaint?: boolean;
+  /**
+   * Trust repo-local `arx.rules.yaml` / `.arxignore` (default `true` for local CLI backward
+   * compatibility). Set `false` in CI/PR on untrusted repos: repo-local config is ignored and
+   * its presence is surfaced in `warnings`; use `enterpriseRulesPath` / `arxIgnorePath` instead.
+   */
+  trustRepoConfig?: boolean;
+  /** Explicit trusted `.arxignore` path (outside the repo); overrides repo-local `.arxignore`. */
+  arxIgnorePath?: string;
 }
 
 export interface WorkflowFinding {
@@ -103,6 +113,8 @@ export interface WorkflowScanResult {
   elapsedMs: number;
   /** Cross-file workflow graph of the scanned JS/TS/Python files. */
   graph?: WorkflowGraphIR;
+  /** Non-blocking warnings (e.g. ignored repo-local config under `trustRepoConfig: false`). */
+  warnings: string[];
 }
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'coverage', '.arx']);
@@ -164,13 +176,33 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** True when any approved sanitizer for `ruleId` is called on a non-comment line of `file`. */
-function sanitizedByEnterprise(ruleId: string, file: ScanFile, cfg: EnterpriseRulesConfig | null): boolean {
+/** An approved sanitizer only neutralises a finding when it is called within this many lines of the sink. */
+const ENTERPRISE_SANITIZER_WINDOW = 15;
+
+/**
+ * Approve sanitizers only when actually CALLED (`name(`) in real code (comments and string
+ * contents masked out — a `'isAllowedHost('` string mention is not a call) within ±WINDOW lines
+ * of the sink, not merely mentioned anywhere in the file (A3).
+ */
+function sanitizedByEnterprise(ruleId: string, file: ScanFile, cfg: EnterpriseRulesConfig | null): (match: RuleMatch) => boolean {
   const key = V1_SANITIZER_KEYS[ruleId];
   const names = (key && cfg?.approvedSanitizers[key]?.filter((n) => n.trim() !== '')) || [];
-  if (names.length === 0) return false;
+  if (names.length === 0) return () => false;
   const call = new RegExp(`(?<![\\w$])(?:${names.map((n) => escapeRe(n.trim())).join('|')})\\s*\\(`);
-  return file.lines.some((l) => !isCommentLine(l, file.kind) && call.test(l));
+  const callLines = new Set<number>();
+  maskBare(file.text, file.kind)
+    .split('\n')
+    .forEach((line, i) => {
+      if (call.test(line)) callLines.add(i);
+    });
+  if (callLines.size === 0) return () => false;
+  return (match) => {
+    const idx = match.startLine - 1;
+    for (let i = Math.max(0, idx - ENTERPRISE_SANITIZER_WINDOW); i <= Math.min(file.lines.length - 1, idx + ENTERPRISE_SANITIZER_WINDOW); i++) {
+      if (callLines.has(i)) return true;
+    }
+    return false;
+  };
 }
 
 function customDenyRules(cfg: EnterpriseRulesConfig | null): ScanRule[] {
@@ -188,11 +220,16 @@ function customDenyRules(cfg: EnterpriseRulesConfig | null): ScanRule[] {
 
 function resolveEnterpriseRules(
   root: string,
-  opts: Pick<WorkflowScanOptions, 'enterpriseRules' | 'enterpriseRulesPath' | 'noEnterpriseRules'>,
+  opts: Pick<WorkflowScanOptions, 'enterpriseRules' | 'enterpriseRulesPath' | 'noEnterpriseRules' | 'trustRepoConfig'>,
 ): EnterpriseRulesConfig | null {
-  if (opts.enterpriseRules !== undefined) return opts.enterpriseRules;
+  if (opts.enterpriseRules !== undefined) {
+    if (opts.enterpriseRules) validateApprovedSanitizers(opts.enterpriseRules.approvedSanitizers, 'enterpriseRules');
+    return opts.enterpriseRules;
+  }
   if (opts.enterpriseRulesPath) return loadEnterpriseRules(root, opts.enterpriseRulesPath);
   if (opts.noEnterpriseRules) return null;
+  // Never auto-load policy packs supplied by the scanned repo when the repo is untrusted (A3).
+  if (opts.trustRepoConfig === false) return null;
   return loadEnterpriseRules(root);
 }
 
@@ -229,8 +266,11 @@ function collectHits(
     byPath.set(file.path, file);
     if (file.kind === 'js' || file.kind === 'py') codeTexts[file.path] = file.text;
     for (const rule of rules) {
-      if (sanitizedByEnterprise(rule.id, file, cfg)) continue;
-      for (const match of rule.detect(file)) hits.push({ rule, file, match });
+      const isSanitized = sanitizedByEnterprise(rule.id, file, cfg);
+      for (const match of rule.detect(file)) {
+        if (isSanitized(match)) continue;
+        hits.push({ rule, file, match });
+      }
     }
   }
 
@@ -249,14 +289,27 @@ function collectHits(
   return { hits, graph };
 }
 
-function ignoreMatcherFor(repoRoot: string, opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore'>): (relPath: string) => boolean {
-  return compileIgnoreMatcher(opts.ignorePatterns ?? [], opts.respectArxignore === false ? [] : loadArxIgnore(repoRoot));
+function loadArxIgnoreFromPath(repoRoot: string, p: string): ReturnType<typeof loadArxIgnore> {
+  const abs = path.isAbsolute(p) ? p : path.resolve(repoRoot, p);
+  if (!existsSync(abs)) throw new Error(`arxignore file not found: ${p}`);
+  return parseIgnoreText(readFileSync(abs, 'utf8'));
 }
 
-/** Lists scannable files (POSIX, relative to repoRoot), sorted, never following symlinks. */
-export function listWorkflowFiles(
+function ignoreMatcherFor(
   repoRoot: string,
-  opts: Pick<WorkflowScanOptions, 'includeTests' | 'ignorePatterns' | 'respectArxignore'> = {},
+  opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore' | 'trustRepoConfig' | 'arxIgnorePath'>,
+): (relPath: string) => boolean {
+  if (opts.arxIgnorePath) return compileIgnoreMatcher(opts.ignorePatterns ?? [], loadArxIgnoreFromPath(repoRoot, opts.arxIgnorePath));
+  if (opts.respectArxignore === false) return compileIgnoreMatcher(opts.ignorePatterns ?? []);
+  // Repo-local `.arxignore` is an attacker-controlled suppression in an untrusted repo (A3).
+  if (opts.trustRepoConfig === false) return compileIgnoreMatcher(opts.ignorePatterns ?? []);
+  return compileIgnoreMatcher(opts.ignorePatterns ?? [], loadArxIgnore(repoRoot));
+}
+
+/** Walks all scannable files (POSIX, relative to repoRoot), sorted, never following symlinks. */
+function walkWorkflowFiles(
+  repoRoot: string,
+  opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore' | 'trustRepoConfig' | 'arxIgnorePath'>,
 ): string[] {
   const isIgnored = ignoreMatcherFor(repoRoot, opts);
   const out: string[] = [];
@@ -268,8 +321,7 @@ export function listWorkflowFiles(
         if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), relPath);
       } else if (e.isFile() && fileKindOf(e.name) && !SKIP_FILES.has(e.name)) {
         // File-level filter (not directory pruning) so `!` negation can re-include nested files.
-        if (isIgnored(relPath)) continue;
-        if (opts.includeTests || !isTestPath(relPath)) out.push(relPath);
+        if (!isIgnored(relPath)) out.push(relPath);
       }
     }
   };
@@ -277,8 +329,49 @@ export function listWorkflowFiles(
   return out;
 }
 
+/** Lists scannable files (POSIX, relative to repoRoot), excluding test files unless `includeTests`. */
+export function listWorkflowFiles(
+  repoRoot: string,
+  opts: Pick<WorkflowScanOptions, 'includeTests' | 'ignorePatterns' | 'respectArxignore' | 'trustRepoConfig' | 'arxIgnorePath'> = {},
+): string[] {
+  const all = walkWorkflowFiles(repoRoot, opts);
+  return opts.includeTests ? all : all.filter((p) => !isTestPath(p));
+}
+
+/** Test-shaped paths imported by non-test code (import references checked across the repo). */
+function importedTestPaths(codeTexts: Record<string, string>): Set<string> {
+  const out = new Set<string>();
+  if (Object.keys(codeTexts).length === 0) return out;
+  for (const e of buildWorkflowGraph(codeTexts).imports) {
+    if (!isTestPath(e.fromFile) && isTestPath(e.toFile)) out.add(e.toFile);
+  }
+  return out;
+}
+
+/** Drops test files that no non-test code imports; keeps test files reachable from production code (A9). */
+function excludeUnimportedTests(root: string, relPaths: string[]): string[] {
+  const testPaths = relPaths.filter((p) => isTestPath(p));
+  if (testPaths.length === 0) return relPaths.filter((p) => !isTestPath(p));
+  const nonTest = relPaths.filter((p) => !isTestPath(p));
+  const codeTexts: Record<string, string> = {};
+  for (const rel of relPaths) {
+    const kind = fileKindOf(rel);
+    if (kind !== 'js' && kind !== 'py') continue;
+    const abs = path.join(root, rel);
+    if (statSync(abs).size > DEFAULT_MAX_FILE_BYTES) continue;
+    const decoded = decodeBlob(readFileSync(abs), rel);
+    if (decoded.binary) continue;
+    codeTexts[rel] = normalizeLf(decoded.text);
+  }
+  const imported = importedTestPaths(codeTexts);
+  return [...nonTest, ...testPaths.filter((p) => imported.has(p))].sort();
+}
+
 export function scanWorkflowRepo(repoRoot: string, opts: WorkflowScanOptions = {}): WorkflowScanResult {
-  return scanWorkflowFiles(repoRoot, listWorkflowFiles(repoRoot, opts), opts);
+  const root = path.resolve(repoRoot);
+  const all = walkWorkflowFiles(root, opts);
+  const relPaths = opts.includeTests ? all : excludeUnimportedTests(root, all);
+  return scanWorkflowFiles(root, relPaths, opts);
 }
 
 /** Scans the given repo-relative files under repoRoot. */
@@ -289,6 +382,18 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
   const lookup = opts.controlLookup ?? draftCatalogLookup();
   const maxBytes = opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const enterpriseConfig = resolveEnterpriseRules(root, opts);
+
+  const warnings: string[] = [];
+  if ((opts.trustRepoConfig ?? true) === false) {
+    if (opts.enterpriseRules === undefined && !opts.enterpriseRulesPath) {
+      for (const name of ['arx.rules.yaml', 'arx.rules.json'] as const) {
+        if (existsSync(path.join(root, name))) warnings.push(`repo-local ${name} ignored (trustRepoConfig=false)`);
+      }
+    }
+    if (!opts.arxIgnorePath && existsSync(path.join(root, '.arxignore'))) {
+      warnings.push('repo-local .arxignore ignored (trustRepoConfig=false)');
+    }
+  }
 
   const findings: WorkflowFinding[] = [];
   const findingProofs: FindingProof[] = [];
@@ -306,7 +411,7 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
     const decoded = decodeBlob(readFileSync(abs), relPath);
     if (decoded.binary) continue;
     const text = normalizeLf(decoded.text);
-    scanFiles.push({ path: relPath, text, lines: text.split('\n'), kind });
+    scanFiles.push({ path: relPath, text, lines: text.split('\n'), kind, forceScan: isTestPath(relPath) });
     shaByPath.set(relPath, sha256Hex(Buffer.from(text, 'utf8')));
   }
 
@@ -379,6 +484,7 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
     exitCode: blocking ? 2 : 0,
     elapsedMs: Math.round(performance.now() - started),
     graph,
+    warnings,
   };
 }
 
@@ -398,16 +504,26 @@ export function scanWorkflowContent(
   const seen = new Set<string>();
   const scanFiles: ScanFile[] = [];
 
+  // Import-aware test exclusion (A9): keep test-shaped files that non-test code imports.
+  const codeTexts: Record<string, string> = {};
+  for (const relRaw of Object.keys(files)) {
+    const relPath = relRaw.split(path.sep).join('/');
+    const kind = fileKindOf(relPath);
+    if (kind === 'js' || kind === 'py') codeTexts[relPath] = normalizeLf(files[relRaw] ?? '');
+  }
+  const importedTests = opts.includeTests ? null : importedTestPaths(codeTexts);
+
   for (const relRaw of Object.keys(files).sort()) {
     const relPath = relRaw.split(path.sep).join('/');
     const kind = fileKindOf(relPath);
     if (!kind || isIgnored(relPath)) continue;
-    if (!opts.includeTests && isTestPath(relPath)) continue;
+    if (!opts.includeTests && isTestPath(relPath) && !importedTests?.has(relPath)) continue;
     const text = normalizeLf(files[relRaw]!);
-    scanFiles.push({ path: relPath, text, lines: text.split('\n'), kind });
+    scanFiles.push({ path: relPath, text, lines: text.split('\n'), kind, forceScan: isTestPath(relPath) });
   }
 
   // In-memory scan has no repo root, so only an explicit `enterpriseRules` config applies.
+  if (opts.enterpriseRules) validateApprovedSanitizers(opts.enterpriseRules.approvedSanitizers, 'enterpriseRules');
   const { hits, graph } = collectHits(scanFiles, opts.enterpriseRules ?? null, opts);
   for (const { rule, file, match: m } of hits) {
     const relPath = file.path;
@@ -439,6 +555,7 @@ export function scanWorkflowContent(
     exitCode: blocking ? 2 : 0,
     elapsedMs: Math.round(performance.now() - started),
     graph,
+    warnings: [],
   };
 }
 

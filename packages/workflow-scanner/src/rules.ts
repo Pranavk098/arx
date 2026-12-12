@@ -45,6 +45,8 @@ export interface ScanFile {
   text: string;
   lines: string[];
   kind: FileKind;
+  /** The scanner force-included this test-shaped path (imported by non-test code); rules must not skip it. */
+  forceScan?: boolean;
 }
 
 export interface RuleMatch {
@@ -79,11 +81,72 @@ export function isTestPath(relPath: string): boolean {
   return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(base) || /^test_.*\.py$/.test(base) || /_test\.py$/.test(base);
 }
 
+/** A rule skips a test-shaped path only when the scanner did not force-include it. */
+export function skipsForTest(file: Pick<ScanFile, 'path' | 'forceScan'>): boolean {
+  return isTestPath(file.path) && !file.forceScan;
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function isCommentLine(line: string, kind: FileKind): boolean {
   const t = line.trimStart();
   if (kind === 'js') return t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
   if (kind === 'py' || kind === 'yaml') return t.startsWith('#');
   return false;
+}
+
+/**
+ * Blanks JS/Python comments and string contents, preserving length and newlines. The result
+ * contains only real code tokens, so `name(` inside a string or comment is no longer visible.
+ * Non-code kinds are returned unchanged.
+ */
+export function maskBare(text: string, kind: FileKind): string {
+  if (kind !== 'js' && kind !== 'py') return text;
+  const src = text.split('');
+  const n = src.length;
+  const blank = (from: number, to: number) => {
+    for (let k = Math.max(0, from); k < Math.min(to, n); k++) if (src[k] !== '\n') src[k] = ' ';
+  };
+  let i = 0;
+  while (i < n) {
+    const c = src[i] as string;
+    const d = src[i + 1];
+    if (kind === 'js' && c === '/' && d === '/') {
+      const j = text.indexOf('\n', i);
+      blank(i, j < 0 ? n : j);
+      i = j < 0 ? n : j;
+      continue;
+    }
+    if (kind === 'js' && c === '/' && d === '*') {
+      const j = text.indexOf('*/', i + 2);
+      blank(i, j < 0 ? n : j + 2);
+      i = j < 0 ? n : j + 2;
+      continue;
+    }
+    if (kind === 'py' && c === '#') {
+      const j = text.indexOf('\n', i);
+      blank(i, j < 0 ? n : j);
+      i = j < 0 ? n : j;
+      continue;
+    }
+    if (c === '"' || c === "'" || (kind === 'js' && c === '`')) {
+      const triple = kind === 'py' && text.startsWith(c.repeat(3), i);
+      const close = triple ? c.repeat(3) : c;
+      let j = i + close.length;
+      while (j < n && !text.startsWith(close, j)) {
+        if (text[j] === '\\') j++;
+        else if (text[j] === '\n' && !triple && c !== '`') break;
+        j++;
+      }
+      blank(i + close.length, Math.min(j, n));
+      i = j + close.length;
+      continue;
+    }
+    i++;
+  }
+  return src.join('');
 }
 
 function lineStarts(lines: readonly string[]): number[] {
@@ -105,8 +168,12 @@ interface LineHit {
 /** First match of any pattern on each line (optionally skipping comment-only lines). */
 function lineHits(file: ScanFile, patterns: readonly RegExp[], skipComments: boolean): LineHit[] {
   const hits: LineHit[] = [];
+  // Mask-based comment detection (A9): a line is skipped only if, after blanking comments and
+  // strings, only whitespace remains. This keeps `/**/ return execSync(...)` and a bare `*`
+  // prefix visible while still hiding multi-line `/* ... */` block comments.
+  const commentFlag = skipComments ? maskBare(file.text, file.kind).split('\n').map((l) => l.trim() === '') : null;
   file.lines.forEach((line, index) => {
-    if (skipComments && isCommentLine(line, file.kind)) return;
+    if (commentFlag?.[index]) return;
     let best: RegExpExecArray | null = null;
     for (const re of patterns) {
       const m = new RegExp(re.source, re.flags.replace('g', '')).exec(line);
@@ -150,21 +217,114 @@ function simple(file: ScanFile, patterns: readonly RegExp[], skipComments = true
 // 1. WF-RCE-SHELL
 // ---------------------------------------------------------------------------------------------
 const JS_EVAL = [/(?<![\w$.])eval\s*\(/, /\bnew\s+Function\s*\(/];
-const JS_CHILD_EXEC = /(?:\b(?:child_process|childProcess|cp)\.|(?<![\w$.]))(?:exec|execSync)\s*\(/;
-const PY_EXEC = [/\bos\.(?:system|popen)\s*\(/, /(?<![\w.])(?:eval|exec)\s*\(/];
+// `execSync` (and `cp.`/`child_process.`-qualified `exec`/`execSync`) is unambiguous, so it is
+// always detected; a bare `exec(` is only detected when the file mentions child_process (to keep
+// `RegExp.exec` and unrelated `exec(` calls clean).
+const JS_EXEC_SYNC = /(?<![\\w$.])execSync\s*\(|\b(?:child_process|childProcess|cp)\.(?:exec|execSync)\s*\(/;
+const JS_BARE_EXEC = /(?<![\w$.])exec\s*\(/;
+const JS_REQUIRE_CP_EXEC = /require\s*\(\s*['"](?:node:)?child_process['"]\s*\)\s*\.\s*(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/;
+const JS_EXECA = /\bexeca(?:Sync|Command|CommandSync)?(?:\.command)?\s*\(/;
+const PY_EXEC = [
+  /(?<![\w.])eval\s*\(/,
+  /(?<![\w.])exec\s*\(/,
+  /\bbuiltins\.(?:exec|eval)\s*\(/,
+  /\bos\.(?:system|popen|exec\w*)\s*\(/,
+  /\bpty\.spawn\s*\(/,
+];
 const SANDBOX_MARKER = /\b(?:sandbox\w*|docker|e2b)\b/i;
 const CREWAI_CODE_EXEC = [/\ballow_code_execution\s*=\s*True\b/, /\bCodeInterpreterTool\s*\(/];
+const SHELL_NAME_RE = /['"`](?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:ba|z|d|k)?sh['"`]/;
+const DASH_C_RE = /['"`]-c['"`]/;
+
+/** Local names imported from `child_process` that map to a dangerous executor. */
+function jsChildProcessAliases(file: ScanFile): { always: string[]; shellOnly: string[] } {
+  const always = new Set<string>();
+  const shellOnly = new Set<string>();
+  const add = (orig: string, local: string) => {
+    // Unrenamed imports (`spawn`, `execFile`, `exec`, `execSync`) are already covered by the
+    // generic sink patterns; track only renames so they are not flagged twice.
+    if (local === orig) return;
+    if (orig === 'exec' || orig === 'execSync') always.add(local);
+    else if (orig === 'execFile' || orig === 'execFileSync' || orig === 'spawn' || orig === 'spawnSync') shellOnly.add(local);
+  };
+  for (const m of file.text.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"](?:node:)?child_process['"]/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+      if (pm?.[1]) add(pm[1], pm[2] ?? pm[1]);
+    }
+  }
+  for (const m of file.text.matchAll(/\b(?:const|let|var)\s+\{([^}]*)\}\s*=\s*require\s*\(\s*['"](?:node:)?child_process['"]\s*\)/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s*:\s*([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+      if (pm?.[1]) add(pm[1], pm[2] ?? pm[1]);
+    }
+  }
+  return { always: [...always], shellOnly: [...shellOnly] };
+}
+
+/** `from os import system`/`popen`/`exec*` aliases that turn a bare call into a shell sink. */
+function pyOsAliases(file: ScanFile): string[] {
+  const out = new Set<string>();
+  for (const m of file.text.matchAll(/\bfrom\s+os\s+import\s+([^\n;]+)/g)) {
+    for (const part of (m[1] ?? '').replace(/[()]/g, '').split(',')) {
+      const pm = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(part);
+      if (pm?.[1] && /^(?:system|popen|exec\w*|spawn\w*)$/.test(pm[1])) out.add(pm[2] ?? pm[1]);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Calls matching `callRe` whose argument span (within 6 lines) executes a shell: either
+ * `shell: true` / `shell=True`, or a shell name together with `-c` (e.g. `spawn('sh', ['-c', x])`).
+ */
+function shellExecCalls(file: ScanFile, callRe: RegExp): RuleMatch[] {
+  const starts = lineStarts(file.lines);
+  const out: RuleMatch[] = [];
+  for (const hit of lineHits(file, [callRe], true)) {
+    let found = false;
+    let end = hit.index;
+    for (let j = hit.index; j < Math.min(file.lines.length, hit.index + 6); j++) {
+      const line = file.lines[j] ?? '';
+      if (isCommentLine(line, file.kind)) continue;
+      if (/shell\s*[:=]\s*true\b/i.test(line) || (SHELL_NAME_RE.test(line) && DASH_C_RE.test(line))) {
+        found = true;
+        end = j;
+        break;
+      }
+    }
+    if (found) out.push(toMatch(file, starts, hit, end));
+  }
+  return out;
+}
 
 function detectRce(file: ScanFile): RuleMatch[] {
-  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (!CODE_KINDS.has(file.kind) || skipsForTest(file)) return [];
   if (file.kind === 'js') {
-    const patterns = /child_process/.test(file.text) ? [...JS_EVAL, JS_CHILD_EXEC] : JS_EVAL;
-    return [...simple(file, patterns), ...callWithFlag(file, /\bspawn(?:Sync)?\s*\(/, /\bshell\s*:\s*true\b/), ...detectIndirectCommandWrappers(file)];
+    const { always, shellOnly } = jsChildProcessAliases(file);
+    const alwaysPat = always.length > 0 ? new RegExp(`(?<![\\w$.])(?:${always.map(escapeRe).join('|')})\\s*\\(`) : null;
+    const shellPat = shellOnly.length > 0 ? new RegExp(`(?<![\\w$.])(?:${shellOnly.map(escapeRe).join('|')})\\s*\\(`) : null;
+    const patterns = [
+      ...JS_EVAL,
+      JS_EXEC_SYNC,
+      ...(/child_process/.test(file.text) ? [JS_BARE_EXEC] : []),
+      JS_REQUIRE_CP_EXEC,
+      JS_EXECA,
+      ...(alwaysPat ? [alwaysPat] : []),
+    ];
+    return [
+      ...simple(file, patterns),
+      ...shellExecCalls(file, /\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(/),
+      ...(shellPat ? shellExecCalls(file, shellPat) : []),
+      ...detectIndirectCommandWrappers(file),
+    ].sort((a, b) => a.startLine - b.startLine);
   }
   const starts = lineStarts(file.lines);
+  const pyAliases = pyOsAliases(file);
+  const pyAliasPat = pyAliases.length > 0 ? new RegExp(`(?<![\\w.])(?:${pyAliases.map(escapeRe).join('|')})\\s*\\(`) : null;
   const out = [
-    ...simple(file, PY_EXEC),
-    ...callWithFlag(file, /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/, /\bshell\s*=\s*True\b/),
+    ...simple(file, [...PY_EXEC, ...(pyAliasPat ? [pyAliasPat] : [])]),
+    ...shellExecCalls(file, /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/),
     ...simple(file, [/\bpickle\.loads\s*\(/]),
     ...detectIndirectCommandWrappers(file),
   ];
@@ -404,7 +564,7 @@ const TRANSPORT_PATTERNS = [
 const AUTH_GUARD = /\b(?:authorization|authenticate\w*|verifyToken|bearer|jwt|api_?key|oauth|x-api-key)\b/i;
 
 function detectUnsafeTransport(file: ScanFile): RuleMatch[] {
-  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (!CODE_KINDS.has(file.kind) || skipsForTest(file)) return [];
   if (file.lines.some((l) => !isCommentLine(l, file.kind) && AUTH_GUARD.test(l))) return [];
   return simple(file, TRANSPORT_PATTERNS);
 }
@@ -424,7 +584,7 @@ const LOOP_BODY_CALL = /\.invoke\s*\(|\.run\s*\(|\btool_use\b/;
 const LOOP_BODY_SPAN = 10;
 
 function detectUnboundedLoop(file: ScanFile): RuleMatch[] {
-  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (!CODE_KINDS.has(file.kind) || skipsForTest(file)) return [];
   if (file.lines.some((l) => !isCommentLine(l, file.kind) && LOOP_CAP.test(l))) return [];
   const starts = lineStarts(file.lines);
   const out = simple(file, AGENT_LOOP_CALLS);

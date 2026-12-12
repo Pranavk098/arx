@@ -1,4 +1,6 @@
 export * from './store.js';
+export * from './pg-store.js';
+export * from './store-factory.js';
 export * from './auth.js';
 export * from './approvals.js';
 export * from './drift-monitor.js';

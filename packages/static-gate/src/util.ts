@@ -45,10 +45,23 @@ export function fenceBodyMask(text: string): string {
     .join('\n');
 }
 
-/** Blanks full-line comments (`#`, `//`, `--`) and line-leading `/* ... *\/` blocks, preserving offsets. */
-export function blankCommentLines(text: string): string {
+/** Languages with real C-style `/* … *\/` block comments (A6: never blank shell/glob lines as comments). */
+const C_STYLE_COMMENT_LANGS: ReadonlySet<string> = new Set([
+  'js', 'ts', 'jsx', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'javascript', 'typescript',
+  'c', 'cpp', 'cc', 'cxx', 'h', 'hpp', 'java', 'go', 'rs', 'rust', 'css', 'scss', 'less', 'php', 'swift', 'kt', 'kotlin',
+]);
+
+/**
+ * Blanks full-line comments (`#`, `//`, `--`) and line-leading `/* … *\/` blocks, preserving offsets.
+ * Multi-line block blanking applies ONLY to C-style languages: in bash/sh/zsh/dockerfile/makefile/yaml
+ * (or untagged content) `/*\/bin/true` … `rm -rf /tmp/*\/` are real commands, not a comment span.
+ * For those, only a WHOLE-line single `/* … *\/` span (inert in shell) is blanked, never across lines.
+ */
+export function blankCommentLines(text: string, lang?: string): string {
+  const cStyle = lang !== undefined && C_STYLE_COMMENT_LANGS.has(lang.toLowerCase());
+  const blockRe = cStyle ? /^[ \t]*\/\*[\s\S]*?\*\//gm : /^[ \t]*\/\*(?:(?!\*\/)[^\n])*\*\/[ \t]*$/gm;
   return text
-    .replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, blank)
+    .replace(blockRe, blank)
     .split('\n')
     .map((line) => (/^\s*(?:#|\/\/|--(?:\s|$))/.test(line) ? blank(line) : line))
     .join('\n');

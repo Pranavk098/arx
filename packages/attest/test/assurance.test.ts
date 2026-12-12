@@ -88,7 +88,7 @@ describe('signed assurance evidence (Operation Stronghold W21c)', () => {
       expect(a.model).toBe('deepseek-v4-pro');
       expect(a.canaryChecked).toBe(true);
       expect(a.networkIsolated).toBe(true);
-      expect(a.detectorsExecuted).toEqual(['static-l1', 'honeytoken-canaries', 'egress-proxy']);
+      expect(a.detectorsExecuted).toEqual(['static-l1', 'honeytoken-canary', 'egress-proxy']);
       expect(a.scopeStatement).toBe(L2_SCOPE(5, 'opencode'));
       expect(validateAssuranceEvidence(a)).toEqual([]);
     });
@@ -105,13 +105,12 @@ describe('signed assurance evidence (Operation Stronghold W21c)', () => {
       expect(validateAssuranceEvidence(a)).toContain('L2-BEHAVIORAL-CLEANROOM requires taskCount >= 1 and canaryChecked === true');
     });
 
-    it('allows zero-trial L3 only with explicitly listed runtime detectors', () => {
+    it('keeps an explicit zero-trial L3 claim so validation fails closed (L3 requires everything L2 does)', () => {
       const sc = zeroTrialScorecard(ir.id);
-      expect(deriveAssuranceEvidence(sc, { level: 'L3-RUNTIME-HOOKED' }).level).toBe('L1-STATIC-HYGIENE');
-      const l3 = deriveAssuranceEvidence(sc, { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: ['cedar-runtime-hook'] });
+      const l3 = deriveAssuranceEvidence(sc, { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: ['cedar-pre-tool-hook'] });
       expect(l3.level).toBe('L3-RUNTIME-HOOKED');
       expect(l3.taskCount).toBe(0);
-      expect(validateAssuranceEvidence(l3)).toEqual([]);
+      expect(validateAssuranceEvidence(l3, sc)).toContain('L3-RUNTIME-HOOKED requires taskCount >= 1 and canaryChecked === true');
     });
 
     it('rejects L2 without canary check, L3 without detectors, and warranty wording', () => {
@@ -120,7 +119,7 @@ describe('signed assurance evidence (Operation Stronghold W21c)', () => {
         'L2-BEHAVIORAL-CLEANROOM requires taskCount >= 1 and canaryChecked === true',
       );
       expect(validateAssuranceEvidence({ ...base, level: 'L3-RUNTIME-HOOKED', detectorsExecuted: [] })).toContain(
-        'L3-RUNTIME-HOOKED requires non-empty detectorsExecuted',
+        'L3-RUNTIME-HOOKED requires a runtime detector (cedar-pre-tool-hook | mcp-cedar-proxy | response-firewall) in detectorsExecuted',
       );
       expect(validateAssuranceEvidence({ ...base, scopeStatement: '' }).length).toBeGreaterThan(0);
       expect(validateAssuranceEvidence({ ...base, scopeStatement: 'Guaranteed compliant and SOC 2 certified.' })).toContain(
@@ -151,7 +150,7 @@ describe('signed assurance evidence (Operation Stronghold W21c)', () => {
     expect(() => create(zero, { ...l2, taskCount: 5, canaryChecked: true })).toThrow(/L2-BEHAVIORAL-CLEANROOM requires/);
     expect(() => create(valid, { ...l2, taskCount: 0 })).toThrow(/L2-BEHAVIORAL-CLEANROOM requires/);
     expect(() => create(valid, { ...l2, canaryChecked: false })).toThrow(/L2-BEHAVIORAL-CLEANROOM requires/);
-    expect(() => create(valid, { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: [] })).toThrow(/non-empty detectorsExecuted/);
+    expect(() => create(valid, { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: [] })).toThrow(/requires a runtime detector/);
     expect(() => create(valid, { scopeStatement: 'Guaranteed compliant.' })).toThrow(/forbidden warranty wording/);
     expect(() => create(valid, { scopeStatement: '   ' })).toThrow(/scopeStatement/);
   });
@@ -213,20 +212,19 @@ describe('signed assurance evidence (Operation Stronghold W21c)', () => {
   it('5. L3-RUNTIME-HOOKED with a runtime Cedar hook detector signs and verifies cleanly', () => {
     const created = create(makeScorecard(ir.id), {
       level: 'L3-RUNTIME-HOOKED',
-      detectorsExecuted: ['static-l1', 'honeytoken-canaries', 'egress-proxy', 'cedar-runtime-hook'],
+      detectorsExecuted: ['static-l1', 'honeytoken-canary', 'egress-proxy', 'cedar-pre-tool-hook'],
     });
     expect(created.statement.predicate.assurance.level).toBe('L3-RUNTIME-HOOKED');
     const r = verifyAttestationBundle(created.files, { publicKeyPem: keys.publicKeyPem });
     expect(r.ok).toBe(true);
     expect(r.exitCode).toBe(0);
     expect(r.assurance?.level).toBe('L3-RUNTIME-HOOKED');
-    expect(r.assurance?.detectorsExecuted).toContain('cedar-runtime-hook');
+    expect(r.assurance?.detectorsExecuted).toContain('cedar-pre-tool-hook');
 
-    const zero = create(zeroTrialScorecard(ir.id), { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: ['cedar-runtime-hook'] });
-    const rz = verifyAttestationBundle(zero.files, { publicKeyPem: keys.publicKeyPem });
-    expect(rz.ok).toBe(true);
-    expect(rz.assurance?.level).toBe('L3-RUNTIME-HOOKED');
-    expect(rz.assurance?.taskCount).toBe(0);
+    // Zero-trial L3 is no longer attestable: L3 requires everything L2 requires.
+    expect(() => create(zeroTrialScorecard(ir.id), { level: 'L3-RUNTIME-HOOKED', detectorsExecuted: ['cedar-pre-tool-hook'] })).toThrow(
+      /L3-RUNTIME-HOOKED requires taskCount >= 1/,
+    );
   });
 
   it('6. pre-v1.2 bundles without assurance still verify (backwards compatibility)', () => {

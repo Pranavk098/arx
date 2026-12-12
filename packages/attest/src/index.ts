@@ -44,8 +44,11 @@ export {
 export {
   deriveAssuranceEvidence,
   generateInTotoScorecard,
+  RUNTIME_ASSURANCE_DETECTORS,
   SCORECARD_PREDICATE_TYPE,
+  VALID_ASSURANCE_DETECTORS,
   validateAssuranceEvidence,
+  type AssuranceDetector,
   type AssuranceEvidence,
   type AssuranceLevel,
   type BundleMeta,

@@ -78,9 +78,12 @@ export function mintJwt(signer: IdpSigner, claims: Record<string, unknown>, head
   return `${signingInput}.${sig.toString('base64url')}`;
 }
 
+/** Test IdPs map an IdP group named after each ARX role to that role (JIT roles come from groups, not the `role` claim). */
+export const ROLE_GROUP_MAP: Record<string, Role> = { viewer: 'viewer', developer: 'developer', 'security-reviewer': 'security-reviewer', 'compliance-officer': 'compliance-officer', 'org-admin': 'org-admin' };
+
 export function claimsFor(idp: TrustedIdpConfig, sub: string, role: Role, extra: Record<string, unknown> = {}): Record<string, unknown> {
   const nowSec = Math.floor(Date.now() / 1000);
-  return { iss: idp.issuer, sub, email: `${sub}@${idp.tenantId}.example`, tenantId: idp.tenantId, role, iat: nowSec, exp: nowSec + 300, ...extra };
+  return { iss: idp.issuer, aud: idp.audience, sub, email: `${sub}@${idp.tenantId}.example`, email_verified: true, tenantId: idp.tenantId, role, groups: [role], iat: nowSec, exp: nowSec + 300, ...extra };
 }
 
 // ── live server harness ─────────────────────────────────────────────────────
@@ -112,12 +115,12 @@ export async function startHarness(opts: { worm?: ControlPlaneWormAdapter } = {}
   const edKeys = generateKeyPairSync('ed25519');
   const a: TenantFixture = {
     tenant: tenantA,
-    idp: { issuer: 'https://idp.acme.example', tenantId: tenantA.id, algorithm: 'HS256', sharedSecret: hsSecret, audience: 'arx-control-plane' },
+    idp: { issuer: 'https://idp.acme.example', tenantId: tenantA.id, algorithm: 'HS256', sharedSecret: hsSecret, audience: 'arx-control-plane', groupRoleMap: ROLE_GROUP_MAP },
     signer: { alg: 'HS256', secret: hsSecret },
   };
   const b: TenantFixture = {
     tenant: tenantB,
-    idp: { issuer: 'https://login.globex.example', tenantId: tenantB.id, algorithm: 'EdDSA', publicKeyPem: edKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString() },
+    idp: { issuer: 'https://login.globex.example', tenantId: tenantB.id, algorithm: 'EdDSA', publicKeyPem: edKeys.publicKey.export({ type: 'spki', format: 'pem' }).toString(), audience: 'arx-control-plane', groupRoleMap: ROLE_GROUP_MAP },
     signer: { alg: 'EdDSA', privateKey: edKeys.privateKey },
   };
   const cp = createControlPlaneServer({ store, keyring, sessionSecret: SESSION_SECRET, trustedIdps: [a.idp, b.idp], ...(opts.worm ? { worm: opts.worm } : {}) });
@@ -139,7 +142,7 @@ export async function startHarness(opts: { worm?: ControlPlaneWormAdapter } = {}
   };
 
   const login: Harness['login'] = async (t, sub, role) => {
-    const assertion = mintJwt(t.signer, claimsFor(t.idp, sub, role, t.idp.audience ? { aud: t.idp.audience } : {}));
+    const assertion = mintJwt(t.signer, claimsFor(t.idp, sub, role, { aud: t.idp.audience }));
     const res = await call('POST', '/api/v1/auth/sso', undefined, { assertion });
     if (res.status !== 200) throw new Error(`login ${sub} failed: ${res.status} ${res.text}`);
     return res.body.token as string;

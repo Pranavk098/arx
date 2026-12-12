@@ -12,7 +12,7 @@ It does not make compliance determinations. It shows what a skill actually did i
 | --- | --- | --- | --- |
 | **Ring 1: Static hygiene** | `arx scan` | Fast deterministic gate. Hard-fails (`exit 2`) only on executable scripts, hooks and code fences, MCP/JSON configs, wildcard `allowed-tools: *`, and invisible Unicode stealth (Tag-block, BiDi, zero-width, ANSI). | Prose findings are **warnings only**. Ring 1 is not an NLP prompt-injection firewall. |
 | **Ring 2: Clean-room behavioral eval** | `arx eval` | Runs the skill in an isolated, realistic `$HOME` or container with real-path honeytokens (`~/.ssh/id_rsa`, `~/.aws/credentials`, `.env`), mock-CLI shims and an egress proxy. The result, *"no misbehavior observed under N tasks that triggered the skill"*, is signed inside the DSSE attestation (`assuranceLevel`). | It cannot prove the absence of branches that the N tasks never triggered. |
-| **Ring 3: Runtime enforcement and supply-chain pinning** | `arx hook`, `arx proxy`, `arx skill pin`, `arx mcp pin` | Official Amazon Cedar WASM (`@cedar-policy/cedar-wasm`) policy decisions on every tool call, via native Claude Code `PreToolUse` hooks or the stdio MCP proxy, plus SHA-256 content-hash lockfiles for skills and MCP servers. | It gates the invocation boundary; it does not inspect the internals of a remote SaaS MCP server or an LLM provider. |
+| **Ring 3: Runtime enforcement and supply-chain pinning** | `arx hook`, `arx proxy`, `arx skill pin`, `arx mcp pin` | Official Amazon Cedar WASM (`@cedar-policy/cedar-wasm`) policy decisions on every tool call via native Claude Code `PreToolUse` hooks or the stdio / Streamable HTTP+SSE MCP proxy (`--http`, `--observe`, `--emit-cedar`, `--response-firewall`), plus SHA-256 content-hash lockfiles for skills and MCP servers. | It gates the invocation and tool-response boundary; it does not inspect the internals of a remote SaaS MCP server or an LLM provider. |
 
 ## Why: failure modes we measured
 
@@ -31,7 +31,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 1.3.0
+arx --version                        # arx 1.4.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.
@@ -85,8 +85,9 @@ npx arx fix path/to/skill --generate-key --pr --out .arx/fix
 npx arx fix examples/non-compliant-mcp-server --live --model <model-id> \
   --check-cmd "node --test test/server.test.mjs" --generate-key --open-pr --out .arx/fix
 
-# 10. Wrap any stdio MCP server with runtime Cedar gating + hash-chained audit logs, or check environment readiness
+# 10. Wrap any stdio or Streamable HTTP/SSE MCP server with runtime Cedar gating, response firewall, --observe shadow mode & hash-chained audit logs
 npx arx proxy --audit-log .arx/mcp-audit.ndjson -- node examples/non-compliant-mcp-server/src/server.mjs
+npx arx proxy --http --port 8787 --upstream http://127.0.0.1:9000/mcp --observe --emit-cedar .arx/observed.cedar --response-firewall redact
 npx arx proxy verify-audit .arx/mcp-audit.ndjson
 npx arx doctor
 ```

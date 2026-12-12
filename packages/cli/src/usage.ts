@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -62,9 +62,15 @@ Commands:
                  One-command readiness diagnostics, 100% offline by default (--check-llm probes GET /models, 3s timeout).
                  exit 0 ready / 1 a check failed. Secret env values are never printed.
   proxy        [--policy <policy.json>] [--audit-log <audit.ndjson>] [--hitl-secret-env <VAR>] [--tenant <id>]
-                 [--server-slug <slug>] [--principal <id>] [--role <role>] [--input-file <req.ndjson>] -- <cmd> [args...]
-                 Runtime MCP stdio gateway: Cedar-gates every tools/call (deny -32003 / HITL required -32004),
-                 spawns <cmd> without a shell, and appends a hash-chained NDJSON audit log.
+                 [--server-slug <slug>] [--principal <id>] [--role <role>] [--input-file <req.ndjson>]
+                 [--observe] [--emit-cedar <out.cedar>] [--response-firewall <redact|block|off>]
+                 [--http --upstream <url> [--port <n>]] -- <cmd> [args...]
+                 Runtime MCP gateway: Cedar-gates every tools/call (deny -32003 / HITL required -32004)
+                 and appends a hash-chained NDJSON audit log. Default stdio mode spawns <cmd> without a shell.
+                 --http starts a Streamable HTTP/SSE reverse proxy for --upstream <url> on --port (default 8787).
+                 --observe is shadow mode: forward everything while collecting observed tools/resources/hosts.
+                 --emit-cedar writes a synthesized least-privilege Cedar policy from observed traffic on shutdown.
+                 --response-firewall inspects tool responses: redact (default) / block / off.
   proxy verify-audit <audit.ndjson> [--json]
                  Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
   hook         <init|eval> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]

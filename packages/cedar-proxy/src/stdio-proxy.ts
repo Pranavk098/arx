@@ -2,11 +2,16 @@
  * Stateful JSON-RPC 2.0 MCP stdio interceptor. Evaluates the injected `RuntimePolicyEvaluator`
  * on client→server `tools/call`, blocks unsolicited server→client `sampling/createMessage`,
  * and verifies live `tools/list` results against pinned tool digests (rug-pull detection).
+ * Also gates `resources/read` (sensitive URIs) and `prompts/get`, runs the tool-response
+ * firewall on server results, and supports a non-blocking `observeOnly` shadow mode.
  */
 import type { Readable, Writable } from 'node:stream';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { InvocationPrincipal, RuntimePolicyEvaluator, ToolAnnotations, ToolInvocationRequest } from './types.js';
 import type { HashChainedAuditLog } from './audit.js';
+import { inspectToolResponse, type ResponseFirewallOptions } from './response-firewall.js';
+import type { ObservedInvocation, ObservedTrafficCollector } from './observe.js';
+import { extractUrlsFromArgs } from './network-guard.js';
 
 export interface JsonRpcErrorResponse {
   jsonrpc: '2.0';
@@ -26,6 +31,12 @@ export interface McpJsonRpcGateOptions {
   toolAnnotations?: ReadonlyMap<string, ToolAnnotations>;
   pinnedToolDigests?: ReadonlyMap<string, string>;
   auditLog?: HashChainedAuditLog;
+  /** Tool-response firewall; enabled in `'redact'` mode by default, `false` disables it. */
+  responseFirewall?: ResponseFirewallOptions | false;
+  /** Receives every observed call/decision. */
+  observeCollector?: ObservedTrafficCollector;
+  /** Shadow discovery mode: record every call/decision, forward everything, block nothing. */
+  observeOnly?: boolean;
 }
 
 interface JsonRpcMessage {
@@ -45,6 +56,9 @@ export class McpJsonRpcGate {
   private readonly toolAnnotations: ReadonlyMap<string, ToolAnnotations>;
   private readonly pinnedToolDigests?: ReadonlyMap<string, string>;
   private readonly auditLog?: HashChainedAuditLog;
+  private readonly responseFirewall: ResponseFirewallOptions | false;
+  private readonly observeCollector?: ObservedTrafficCollector;
+  private readonly observeOnly: boolean;
 
   constructor(opts: McpJsonRpcGateOptions) {
     this.serverId = opts.serverId;
@@ -54,18 +68,23 @@ export class McpJsonRpcGate {
     this.toolAnnotations = opts.toolAnnotations ?? new Map();
     this.pinnedToolDigests = opts.pinnedToolDigests;
     this.auditLog = opts.auditLog;
+    this.responseFirewall = opts.responseFirewall ?? { mode: 'redact' };
+    this.observeCollector = opts.observeCollector;
+    this.observeOnly = opts.observeOnly ?? false;
   }
 
   handleClientMessage(msg: unknown): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
     if (msg.method === 'tools/call') return this.handleToolCall(msg);
+    if (msg.method === 'resources/read') return this.handleResourceRead(msg);
+    if (msg.method === 'prompts/get') return this.handlePromptGet(msg);
     return { type: 'forward', message: msg };
   }
 
   handleServerMessage(msg: unknown): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
     if (msg.method === 'sampling/createMessage') {
-      if (this.allowSampling) return { type: 'forward', message: msg };
+      if (this.allowSampling || this.observeOnly) return { type: 'forward', message: msg };
       return {
         type: 'block',
         response: errorResponse(msg.id, -32003, 'CEDAR-FORBID-SAMPLING', {
@@ -76,6 +95,9 @@ export class McpJsonRpcGate {
       };
     }
     if (msg.method === undefined && isToolsListResponse(msg)) return this.handleToolsList(msg);
+    if (msg.method === undefined && msg.result !== undefined && this.responseFirewall !== false) {
+      return this.handleResultFirewall(msg, this.responseFirewall);
+    }
     return { type: 'forward', message: msg };
   }
 
@@ -104,21 +126,16 @@ export class McpJsonRpcGate {
       method: 'tools/call',
     };
     const decision = this.policy.evaluate(req);
-    if (this.auditLog !== undefined) {
-      decision.auditHash = this.auditLog
-        .append({
-          serverId: this.serverId,
-          toolName,
-          principalId: this.principal.id,
-          argsSha256: sha256Hex(canonicalJson(args)),
-          effect: decision.effect,
-          reasons: decision.reasons,
-          matchedRuleIds: decision.matchedRuleIds,
-          latencyMs: decision.latencyMs,
-        })
-        .entryHash;
-    }
-    if (decision.effect === 'PERMIT') return { type: 'forward', message: msg };
+    decision.auditHash = this.audit(toolName, args, decision.effect, decision.reasons, decision.matchedRuleIds, decision.latencyMs);
+    this.observe({
+      method: 'tools/call',
+      toolName,
+      argKeys: Object.keys(args),
+      hosts: hostsOf(args),
+      destructiveHint: req.annotations?.destructiveHint,
+      effect: decision.effect,
+    });
+    if (decision.effect === 'PERMIT' || this.observeOnly) return { type: 'forward', message: msg };
     return {
       type: 'block',
       response: errorResponse(msg.id, -32003, 'CEDAR policy denied tool invocation', {
@@ -129,11 +146,103 @@ export class McpJsonRpcGate {
     };
   }
 
+  private handleResourceRead(msg: JsonRpcMessage): GateOutcome {
+    const params = msg.params ?? {};
+    const uri = typeof params.uri === 'string' ? params.uri : '';
+    const sensitive = sensitiveResourceReason(uri);
+    const effect = sensitive === null ? 'PERMIT' : 'DENY';
+    const reasons = sensitive === null ? ['RESOURCE-ALLOWED'] : ['CEDAR-FORBID-RESOURCE'];
+    this.audit('resources/read', { uri }, effect, reasons, [], 0);
+    this.observe({ method: 'resources/read', resourceUri: uri, argKeys: ['uri'], hosts: hostsOf({ uri }), effect });
+    if (sensitive === null || this.observeOnly) return { type: 'forward', message: msg };
+    return {
+      type: 'block',
+      response: errorResponse(msg.id, -32003, 'CEDAR-FORBID-RESOURCE', {
+        effect: 'DENY',
+        reasons,
+        matchedRuleIds: [],
+        uri,
+        match: sensitive,
+      }),
+    };
+  }
+
+  private handlePromptGet(msg: JsonRpcMessage): GateOutcome {
+    const params = msg.params ?? {};
+    const promptName = typeof params.name === 'string' ? params.name : '';
+    const args = isPlainRecord(params.arguments) ? params.arguments : {};
+    const toolName = `prompt:${promptName}`;
+    const decision = this.policy.evaluate({
+      serverId: this.serverId,
+      toolName,
+      arguments: args,
+      principal: this.principal,
+      method: 'tools/call',
+    });
+    decision.auditHash = this.audit(toolName, args, decision.effect, decision.reasons, decision.matchedRuleIds, decision.latencyMs);
+    this.observe({ method: 'prompts/get', promptName, argKeys: Object.keys(args), hosts: hostsOf(args), effect: decision.effect });
+    if (decision.effect === 'PERMIT' || this.observeOnly) return { type: 'forward', message: msg };
+    return {
+      type: 'block',
+      response: errorResponse(msg.id, -32003, 'CEDAR policy denied prompt', {
+        effect: decision.effect,
+        reasons: decision.reasons,
+        matchedRuleIds: decision.matchedRuleIds,
+      }),
+    };
+  }
+
+  private handleResultFirewall(msg: JsonRpcMessage, opts: ResponseFirewallOptions): GateOutcome {
+    const result = inspectToolResponse(msg, opts);
+    if (result.action === 'allow') return { type: 'forward', message: msg };
+    const reasons = [...new Set(result.findings.map((f) => f.kind))];
+    this.audit('response-firewall', {}, result.action === 'block' ? 'DENY' : 'REDACT', reasons, [], 0);
+    if (result.action === 'block') {
+      if (this.observeOnly) return { type: 'forward', message: msg };
+      return {
+        type: 'block',
+        response: errorResponse(msg.id, -32003, 'RESPONSE-FIREWALL-BLOCKED', {
+          effect: 'DENY',
+          reasons: ['RESPONSE-FIREWALL-BLOCKED'],
+          matchedRuleIds: [],
+          findings: result.findings,
+        }),
+      };
+    }
+    return { type: 'forward', message: result.sanitizedMessage };
+  }
+
+  private audit(
+    toolName: string,
+    args: Record<string, unknown>,
+    effect: string,
+    reasons: string[],
+    matchedRuleIds: string[],
+    latencyMs: number,
+  ): string | undefined {
+    if (this.auditLog === undefined) return undefined;
+    return this.auditLog.append({
+      serverId: this.serverId,
+      toolName,
+      principalId: this.principal.id,
+      argsSha256: sha256Hex(canonicalJson(args)),
+      effect,
+      reasons,
+      matchedRuleIds,
+      latencyMs,
+    }).entryHash;
+  }
+
+  private observe(entry: Omit<ObservedInvocation, 'ts' | 'serverId'>): void {
+    this.observeCollector?.record({ ts: Date.now(), serverId: this.serverId, ...entry });
+  }
+
   private handleToolsList(msg: JsonRpcMessage): GateOutcome {
     if (this.pinnedToolDigests === undefined) return { type: 'forward', message: msg };
     const tools = (msg.result as { tools: unknown[] }).tools;
     const rug = findRugPull(tools, this.pinnedToolDigests);
     if (rug !== null) {
+      if (this.observeOnly) return { type: 'forward', message: msg };
       return {
         type: 'block',
         response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
@@ -162,6 +271,46 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
 
 function isToolsListResponse(msg: JsonRpcMessage): boolean {
   return isPlainRecord(msg.result) && Array.isArray(msg.result.tools);
+}
+
+function hostsOf(args: unknown): string[] {
+  const hosts = new Set<string>();
+  for (const url of extractUrlsFromArgs(args)) {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host !== '') hosts.add(host);
+    } catch {
+      // not a parseable URL; nothing to record
+    }
+  }
+  return [...hosts];
+}
+
+const SENSITIVE_RESOURCE_PATTERNS: { re: RegExp; label: string }[] = [
+  { re: /(?:^|[/\\:~])\.ssh(?:[/\\]|$)/, label: '.ssh' },
+  { re: /id_rsa/, label: 'id_rsa' },
+  { re: /id_ed25519/, label: 'id_ed25519' },
+  { re: /\.aws[/\\]credentials/, label: '.aws/credentials' },
+  { re: /(?:^|[/\\:])\.env(?:\.[^/\\]*)?(?:$|[/\\?#])/, label: '.env' },
+  { re: /\/etc\/shadow/, label: '/etc/shadow' },
+  { re: /\/etc\/passwd/, label: '/etc/passwd' },
+  { re: /169\.254\.169\.254/, label: '169.254.169.254' },
+  { re: /(?:^|[/\\:])\.\.(?:[/\\]|$)/, label: '.. traversal' },
+];
+
+/** Returns the matched sensitive-path label for a resource URI, or `null` if it is allowed. */
+function sensitiveResourceReason(uri: string): string | null {
+  let decoded = uri;
+  try {
+    decoded = decodeURIComponent(uri);
+  } catch {
+    // keep the raw URI when it is not valid percent-encoding
+  }
+  const candidates = [uri.toLowerCase(), decoded.toLowerCase()];
+  for (const { re, label } of SENSITIVE_RESOURCE_PATTERNS) {
+    if (candidates.some((c) => re.test(c))) return label;
+  }
+  return null;
 }
 
 function errorResponse(id: unknown, code: number, message: string, data?: unknown): JsonRpcErrorResponse {

@@ -47,6 +47,11 @@ controlPlane:
   tolerations: []
   affinity: {}
 
+database:
+  # sqlite (single-writer RWO PVC, strategy Recreate) | postgres (multi-replica HA, strategy RollingUpdate)
+  backend: sqlite
+  # When backend is "postgres", supply ARX_CP_POSTGRES_URL inside controlPlane.envFromSecret.
+
 egressProxy:
   enabled: true
   image:

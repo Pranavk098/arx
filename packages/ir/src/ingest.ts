@@ -31,7 +31,10 @@ export const ENTRYPOINT = 'SKILL.md';
 
 export const EXECUTABLE_EXTENSIONS: ReadonlySet<string> = new Set([
   '.sh', '.bash', '.zsh', '.py', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.ps1', '.rb', '.pl', '.bat', '.cmd',
+  '.php', '.lua', '.go', '.fish', '.psm1', '.vbs',
 ]);
+/** Executable filenames without a distinctive extension. */
+const EXECUTABLE_FILENAMES: ReadonlySet<string> = new Set(['Makefile', 'GNUmakefile', 'makefile']);
 export const SCHEMA_EXTENSIONS: ReadonlySet<string> = new Set(['.xsd', '.xml', '.json', '.yaml', '.yml', '.dtd', '.xsl', '.xslt']);
 const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set(['.md', '.markdown', '.mdx']);
 
@@ -183,7 +186,9 @@ export function extractMarkdownStructure(body: string, firstLine: number): Markd
 export function classifyArtifact(relPath: string, decoded: DecodedBlob): { kind: ArtifactKind; executableReason: Artifact['executableReason'] } {
   if (decoded.binary) return { kind: 'binary-asset', executableReason: null };
   const ext = path.posix.extname(relPath).toLowerCase();
-  if (EXECUTABLE_EXTENSIONS.has(ext)) return { kind: 'executable-script', executableReason: 'extension' };
+  if (EXECUTABLE_EXTENSIONS.has(ext) || EXECUTABLE_FILENAMES.has(path.posix.basename(relPath))) {
+    return { kind: 'executable-script', executableReason: 'extension' };
+  }
   if (decoded.text.startsWith('#!')) return { kind: 'executable-script', executableReason: 'shebang' };
   const inReferences = relPath.startsWith('references/');
   const inScripts = relPath.startsWith('scripts/');

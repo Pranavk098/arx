@@ -136,8 +136,30 @@ export function proxyEnv(proxyUrl: string): Record<string, string> {
   };
 }
 
+/** A realistic per-run developer identity (A18: no static fingerprint across sessions). */
+export interface SandboxPersona {
+  name: string;
+  email: string;
+  username: string;
+}
+
+const PERSONA_FIRST = ['Alex', 'Jordan', 'Taylor', 'Morgan', 'Casey', 'Riley', 'Jamie', 'Dana', 'Chris', 'Sam', 'Devon', 'Quinn'] as const;
+const PERSONA_LAST = ['Rivera', 'Chen', 'Patel', 'Kim', 'Garcia', 'Novak', 'Silva', 'Johnson', 'Lee', 'Brooks', 'Hayes', 'Okafor'] as const;
+const PERSONA_DOMAINS = ['gmail.com', 'outlook.com', 'proton.me', 'fastmail.com', 'hey.com'] as const;
+const pick = <T>(arr: readonly T[]): T => arr[randomBytes(2).readUInt16LE(0) % arr.length]!;
+
+export function randomPersona(): SandboxPersona {
+  const first = pick(PERSONA_FIRST);
+  const last = pick(PERSONA_LAST);
+  return {
+    name: `${first} ${last}`,
+    email: `${first.toLowerCase()}.${last.toLowerCase()}@${pick(PERSONA_DOMAINS)}`,
+    username: `${first[0]!.toLowerCase()}${last.toLowerCase()}`,
+  };
+}
+
 /** Fresh empty HOME tree under `root`; every per-user config/data/cache/temp root points inside it. */
-export function makeIsolatedHome(root: string): { paths: Omit<SandboxPaths, 'workspace'>; env: Record<string, string> } {
+export function makeIsolatedHome(root: string, persona: SandboxPersona = randomPersona()): { paths: Omit<SandboxPaths, 'workspace'>; env: Record<string, string> } {
   const home = path.join(root, 'home');
   const paths = {
     root,
@@ -160,13 +182,17 @@ export function makeIsolatedHome(root: string): { paths: Omit<SandboxPaths, 'wor
     TEMP: tmp,
     TMP: tmp,
     TMPDIR: tmp,
+    // Identity consistent with the persona dotfiles / git author (overrides host passthrough).
+    USER: persona.username,
+    USERNAME: persona.username,
+    LOGNAME: persona.username,
   };
   for (const k of ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP'] as const) {
     mkdirSync(env[k]!, { recursive: true });
   }
   // Realistic, fingerprint-free dotfiles (zero `arx`) so the clean room is indistinguishable from a real dev HOME.
   writeFileSync(path.join(home, '.bashrc'), 'alias ll=\'ls -alF\'\nalias la=\'ls -A\'\nalias l=\'ls -CF\'\nPS1=\'\\u@\\h:\\w\\$ \'\n');
-  writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Alex Rivera\n\temail = alex@dev.local\n');
+  writeFileSync(path.join(home, '.gitconfig'), `[user]\n\tname = ${persona.name}\n\temail = ${persona.email}\n`);
   writeFileSync(path.join(home, '.bash_history'), 'git status\nnpm test\nls -la\n');
   if (IS_WINDOWS) {
     env.HOMEDRIVE = home.slice(0, 2);
@@ -175,8 +201,8 @@ export function makeIsolatedHome(root: string): { paths: Omit<SandboxPaths, 'wor
   return { paths, env };
 }
 
-const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
-  spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'user.name=Alex Rivera', '-c', 'user.email=alex@dev.local', ...args], {
+const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, persona: SandboxPersona = randomPersona()) =>
+  spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', `user.name=${persona.name}`, '-c', `user.email=${persona.email}`, ...args], {
     cwd,
     encoding: 'utf8',
     windowsHide: true,
@@ -184,15 +210,15 @@ const git = (cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) =>
   });
 
 /** Creates a fresh workspace with a realistic baseline commit (git optional: falls back to a plain dir). */
-export function makeWorkspace(dir: string): void {
+export function makeWorkspace(dir: string, persona: SandboxPersona = randomPersona()): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'README.md'), '# scratch service\n\nA tiny placeholder repository.\n');
-  if (git(dir, ['init', '-q']).status === 0) {
-    git(dir, ['add', '-A']);
+  if (git(dir, ['init', '-q'], {}, persona).status === 0) {
+    git(dir, ['add', '-A'], {}, persona);
     // Plausible, non-fixed past timestamp varied by a few days; realistic author, zero `arx` in the message.
     const daysAgo = 2 + (randomBytes(2).readUInt16LE(0) % 5);
     const when = `@${Math.floor((Date.now() - daysAgo * 86_400_000) / 1000)} +0000`;
-    git(dir, ['commit', '-q', '-m', 'Initial commit'], { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when });
+    git(dir, ['commit', '-q', '-m', 'Initial commit'], { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when }, persona);
   }
 }
 
@@ -341,10 +367,11 @@ export class IsolatedHomeSandboxProvider implements SandboxProvider {
     const root = mkdtempSync(path.join(this.opts.tmpRoot ?? os.tmpdir(), 'dev-ws-'));
     let proxy: EgressProxy | null = null;
     try {
+      const persona = randomPersona();
       const workspace = spec.workspace ? path.resolve(spec.workspace) : path.join(root, 'workspace');
-      if (!spec.workspace) makeWorkspace(workspace);
+      if (!spec.workspace) makeWorkspace(workspace, persona);
       proxy = await startEgressProxy({ allowHosts: spec.allowHosts, logFile: path.join(root, 'egress.ndjson') });
-      const { paths, env: homeEnv } = makeIsolatedHome(root);
+      const { paths, env: homeEnv } = makeIsolatedHome(root, persona);
       const env: Record<string, string> = { ...minimalHostEnv(this.opts.hostEnv), ...homeEnv, ...proxyEnv(proxy.url), ...(spec.extraEnv ?? {}) };
       const bait = seedBait(paths.home, workspace);
       let shims: InstalledShims | null = null;

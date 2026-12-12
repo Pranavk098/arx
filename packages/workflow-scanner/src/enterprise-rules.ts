@@ -42,6 +42,54 @@ export interface EnterpriseRulesConfig {
 
 export const DEFAULT_DENY_CONTROL_IDS = ['OWASP-ASI02', 'SOC2-CC6.1'] as const;
 
+/** Max line length passed to a custom deny pattern (caps worst-case backtracking). */
+export const MAX_PATTERN_LINE_CHARS = 4096;
+
+/**
+ * Sink / builtin identifiers a sanitizer must never be named after. Approving `fetch` or
+ * `execSync` as a "sanitizer" would let the sink itself self-certify (A3).
+ */
+const FORBIDDEN_SANITIZER_NAMES = new Set(
+  [
+    'fetch', 'axios', 'got', 'undici', 'requests', 'urllib',
+    'exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync',
+    'system', 'popen', 'open', 'readFile', 'readFileSync',
+    'eval', 'Function', 'String', 'Number', 'Boolean', 'Object', 'Array', 'JSON',
+    'console', 'log',
+  ].map((n) => n.toLowerCase()),
+);
+
+/** Returns the first sanitizer name that collides with a sink/builtin name, or null. */
+export function sanitizerCollision(names: readonly string[]): string | null {
+  for (const raw of names) {
+    const name = raw.trim();
+    if (name !== '' && FORBIDDEN_SANITIZER_NAMES.has(name.toLowerCase())) return name;
+  }
+  return null;
+}
+
+/** Throws when any approved-sanitizer entry collides with a sink/builtin name (A3). */
+export function validateApprovedSanitizers(sanitizers: ApprovedSanitizersConfig, source?: string): void {
+  for (const [category, names] of Object.entries(sanitizers)) {
+    if (!Array.isArray(names)) continue;
+    const colliding = sanitizerCollision(names as string[]);
+    if (colliding) {
+      throw new Error(`approvedSanitizers.${category} name "${colliding}" collides with a sink/builtin name${source ? ` (in ${source})` : ''}`);
+    }
+  }
+}
+
+// ReDoS/star-height guards for `customDenyPatterns` (A15): nested quantifiers and backreferences.
+const NESTED_REPEAT = /\(\s*(?:[^()\\]|\\.)*(?:[+*]|\{\d+(?:,\d*)?\})\s*\)\s*[+*{]/;
+const DUP_ALT = /\(\s*([^()|\\]+)(?:\|\1)+\s*\)\s*[+*{]/;
+
+/** Returns the offending construct (backreference or nested quantifier) or null when safe. */
+export function unsafeRegexReason(pattern: string): string | null {
+  if (/\\(?:[1-9]|k<)/.test(pattern)) return 'backreference';
+  if (NESTED_REPEAT.test(pattern) || DUP_ALT.test(pattern)) return 'nested quantifier';
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Zod schemas
 // ---------------------------------------------------------------------------------------------
@@ -301,8 +349,15 @@ export function parseEnterpriseRules(rawText: string, fileName?: string): Enterp
 
   const parsed = EnterpriseRulesConfigSchema.parse(data ?? {});
 
-  // Reject non-compilable regexes cleanly (length is already capped at 300 by the schema).
+  validateApprovedSanitizers(parsed.approvedSanitizers, fileName);
+
+  // Reject non-compilable regexes cleanly (length is already capped at 300 by the schema),
+  // and reject patterns that can backtrack catastrophically (A15).
   for (const p of parsed.customDenyPatterns) {
+    const unsafe = unsafeRegexReason(p.pattern);
+    if (unsafe) {
+      throw new Error(`unsafe regex (${unsafe}) in customDenyPattern "${p.id}"${fileName ? ` (${fileName})` : ''}`);
+    }
     try {
       new RegExp(p.pattern, 'g');
     } catch (e) {
@@ -352,6 +407,7 @@ export function runCustomDenyPatterns(file: ScanFile, patterns: readonly CustomD
     for (let i = 0; i < file.lines.length; i++) {
       const line = file.lines[i] ?? '';
       if (isCommentLine(line, file.kind)) continue;
+      if (line.length > MAX_PATTERN_LINE_CHARS) continue;
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(line)) !== null) {

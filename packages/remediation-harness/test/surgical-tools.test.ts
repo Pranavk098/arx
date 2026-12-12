@@ -167,7 +167,7 @@ describe('get_symbol_outline', () => {
       value: {
         path: 'lib/tool.py',
         totalLines: 12,
-        exports: ['Runner', 'fetch_data'],
+        exports: ['Runner', 'fetch_data', 'run'],
         symbols: [
           { name: 'fetch_data', kind: 'function', line: 3, exported: true },
           { name: '_private', kind: 'function', line: 6, exported: false },

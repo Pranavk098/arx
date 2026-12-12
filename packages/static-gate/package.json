@@ -1,6 +1,6 @@
 {
   "name": "@arx-sec/static-gate",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Deterministic Layer-1 supply-chain, security and SKILLCLASH static gate consuming CapabilityIR via declarative PolicyPacks.",
   "private": false,
   "type": "module",
@@ -29,7 +29,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@arx-sec/ir": "1.3.0"
+    "@arx-sec/ir": "1.4.0"
   },
   "engines": {
     "node": ">=24"

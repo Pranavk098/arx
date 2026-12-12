@@ -215,6 +215,8 @@ export interface VerifyAttestationBundleResult {
   bundle?: AttestationBundle;
   /** The verified signature-bound assurance tier (v1.2+ bundles; absent on older fixtures or failed verification). */
   assurance?: AssuranceEvidence;
+  /** The signed scorecard's verdict (e.g. PASS, INSUFFICIENT_EVIDENCE), whenever the signed statement was readable. */
+  scorecardVerdict?: string;
 }
 
 export interface VerifyAttestationBundleOptions {
@@ -242,12 +244,14 @@ export function verifyAttestationBundle(
     checks.push(detail === undefined ? { name, ok } : { name, ok, detail });
     return ok;
   };
+  let scorecardVerdict: string | undefined;
   const finish = (bundle?: AttestationBundle, assurance?: AssuranceEvidence): VerifyAttestationBundleResult => {
     const errors = checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name}: ${c.detail}` : c.name));
     const ok = errors.length === 0;
     const res: VerifyAttestationBundleResult = { ok, exitCode: ok ? 0 : ATTEST_FAILURE_EXIT_CODE, checks, errors };
     if (bundle) res.bundle = bundle;
     if (ok && assurance) res.assurance = assurance;
+    if (scorecardVerdict !== undefined) res.scorecardVerdict = scorecardVerdict;
     return res;
   };
 
@@ -300,6 +304,7 @@ export function verifyAttestationBundle(
 
   const statement = parseJson(sig.payload.toString('utf8')) as InTotoScorecardStatement | undefined;
   const p = statement?.predicate;
+  if (typeof p?.scorecard?.verdict === 'string') scorecardVerdict = p.scorecard.verdict;
   check('statement-type', statement?._type === IN_TOTO_STATEMENT_TYPE && statement.predicateType === bundle.scorecardStatement.predicateType);
   check('subject-ir-binding', !!statement?.subject?.some((s) => s?.digest?.sha256 === bundle.subject.irId), `irId ${bundle.subject.irId}`);
   const signedPatch = p?.patch?.patchDigestSha256 ?? null;
@@ -334,16 +339,24 @@ export function verifyAttestationBundle(
   let verifiedAssurance: AssuranceEvidence | undefined;
   const assurance = p?.assurance;
   if (assurance !== undefined) {
-    const assuranceErrors = validateAssuranceEvidence(assurance);
+    // Cross-checked against the signed scorecard: detectors, L3 ⊇ L2, canary/isolation evidence, harness/model, verdict.
+    const assuranceErrors = validateAssuranceEvidence(assurance, p?.scorecard ?? {});
     check('assurance-valid', assuranceErrors.length === 0, assuranceErrors.length > 0 ? assuranceErrors.join('; ') : undefined);
     const validTrials = p?.scorecard?.validity?.validTrials ?? 0;
+    const behavioralClaim = assurance.level === 'L2-BEHAVIORAL-CLEANROOM' || assurance.level === 'L3-RUNTIME-HOOKED';
+    const verdictOk = !behavioralClaim || (scorecardVerdict !== 'INSUFFICIENT_EVIDENCE' && validTrials > 0);
+    check(
+      'assurance-scorecard-verdict',
+      verdictOk,
+      verdictOk ? undefined : `${assurance.level} claimed over scorecard verdict ${String(scorecardVerdict)} with validTrials ${validTrials}`,
+    );
     const countOk = assurance.taskCount <= validTrials;
     check(
       'assurance-task-count',
       countOk,
       countOk ? undefined : `assurance.taskCount ${assurance.taskCount} exceeds scorecard validity.validTrials ${validTrials}`,
     );
-    if (assuranceErrors.length === 0 && countOk) verifiedAssurance = assurance;
+    if (assuranceErrors.length === 0 && countOk && verdictOk) verifiedAssurance = assurance;
   }
 
   return finish(bundle, verifiedAssurance);

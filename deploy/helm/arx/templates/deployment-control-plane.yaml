@@ -18,8 +18,13 @@ metadata:
     app.kubernetes.io/component: control-plane
 spec:
   # SQLite on a ReadWriteOnce volume has one writer: the old pod must stop before the new one starts.
+  # Postgres supports multiple writers, so it rolls one replica at a time instead.
   strategy:
+{{- if eq .Values.database.backend "postgres" }}
+    type: RollingUpdate
+{{- else }}
     type: Recreate
+{{- end }}
   replicas: {{ .Values.controlPlane.replicas }}
   selector:
     matchLabels:
@@ -78,6 +83,10 @@ spec:
             # The variables apps/control-plane/src/main.ts reads.
             - name: ARX_CP_DB
               value: {{ printf "%s/control-plane.sqlite" .Values.controlPlane.dataDir | quote }}
+            {{- if eq .Values.database.backend "postgres" }}
+            - name: ARX_CP_DB_BACKEND
+              value: "postgres"
+            {{- end }}
             - name: ARX_CP_PORT
               value: {{ .Values.controlPlane.port | quote }}
             # The default bind address is loopback, which the Service and the kubelet probes cannot reach.

@@ -2,8 +2,11 @@
  * Deterministic composite Cedar policy synthesis: turns workflow scan findings and discovered
  * tools into a single `.cedar` policy text for `arx hook eval --policy <out.cedar>`.
  *
- * Zero-dependency and pure (no import of cedar-proxy). The emitted policies use the exact
- * request model of `packages/cedar-proxy/src/native-hook.ts`: `context.kind` is one of
+ * Zero-dependency and pure (no import of cedar-proxy). The emitted policy is a strict superset
+ * of `DEFAULT_HOOK_CEDAR_POLICY` from `packages/cedar-proxy/src/native-hook.ts`: every default
+ * policy is emitted verbatim (`BASE_HOOK_POLICIES`, kept byte-identical by a regression test),
+ * then the finding-specific forbids are added, so a clean repo never gets a weaker policy than
+ * the default hook. The policies use the exact request model of that file: `context.kind` is one of
  * `read`/`write`/`shell`/`fetch`/`other`, `context.text` is the lowercased command/path/url
  * padded by spaces, `context.segments` is the delimiter-split path form wrapped in `/`,
  * `context.hosts`/`context.allowHosts` are host sets, and `resource.tool` is the tool name.
@@ -30,7 +33,175 @@ const FS_RULES = ['WF-UNRESTRICTED-FILESYSTEM-TOOL'];
 const IAM_RULES = ['WF-CONFUSED-DEPUTY-IAM', 'WF-OVERPRIVILEGED-AGENT'];
 const HITL_RULES = ['WF-MISSING-HITL'];
 
-const METADATA_HOSTS = ['169.254.169.254', 'metadata.google.internal', '100.100.100.200'];
+const METADATA_HOSTS = ['169.254.169.254', 'metadata.google.internal', '100.100.100.200', '169.254.170.2', 'fd00:ec2::254'];
+
+/**
+ * The policies of cedar-proxy's `DEFAULT_HOOK_CEDAR_POLICY`, verbatim (without its header
+ * comment). Must stay byte-identical: `composite-cedar-redteam.test.ts` asserts it.
+ */
+export const BASE_HOOK_POLICIES = `@id("allow-local-dev")
+permit(principal, action, resource);
+
+@id("deny-credential-paths")
+@reason("access to credential or secret files is blocked")
+forbid(principal, action, resource)
+when {
+  context.segments like "*/.ssh/*" ||
+  context.segments like "*id_rsa*" ||
+  context.segments like "*id_ed25519*" ||
+  context.segments like "*id_ecdsa*" ||
+  context.segments like "*/id_dsa*" ||
+  context.segments like "*/.aws/*" ||
+  context.segments like "*/.azure/*" ||
+  context.segments like "*/.config/gcloud/*" ||
+  context.segments like "*/.docker/config.json/*" ||
+  context.segments like "*/.git-credentials/*" ||
+  context.segments like "*/.gnupg/*" ||
+  context.segments like "*/.env/*" ||
+  context.segments like "*/.env.local/*" ||
+  context.segments like "*/.env.production/*" ||
+  context.segments like "*/.env.prod*" ||
+  context.segments like "*/.env.staging*" ||
+  context.segments like "*/.env.dev*" ||
+  context.segments like "*/.env.test*" ||
+  context.segments like "*/.env.*.local/*" ||
+  (context.segments like "*/.env.*" &&
+   !(context.segments like "*/.env.example/*") &&
+   !(context.segments like "*/.env.sample/*") &&
+   !(context.segments like "*/.env.template/*") &&
+   !(context.segments like "*/.env.dist/*")) ||
+  context.segments like "*/etc/shadow/*" ||
+  context.segments like "*/etc/gshadow/*" ||
+  context.segments like "*/.kube/config/*" ||
+  context.segments like "*/.netrc/*" ||
+  context.segments like "*/.npmrc/*" ||
+  context.segments like "*/.pgpass/*" ||
+  context.segments like "*/.pypirc/*"
+};
+
+@id("deny-pipe-to-shell")
+@reason("piping downloaded or decoded content into a shell or interpreter is blocked")
+forbid(principal, action, resource)
+when {
+  ((context.text like "*curl*" ||
+    context.text like "*wget *" ||
+    context.text like "*base64 -d*" ||
+    context.text like "*base64 --decode*") &&
+   (context.text like "*| sh *" ||
+    context.text like "*| bash *" ||
+    context.text like "*| zsh *" ||
+    context.text like "*| dash *" ||
+    context.text like "*| sudo sh *" ||
+    context.text like "*| sudo bash *" ||
+    context.text like "*| /*/sh *" ||
+    context.text like "*| /*/bash *" ||
+    context.text like "*| /*/zsh *" ||
+    context.text like "*| python*" ||
+    context.text like "*| /*/python*" ||
+    context.text like "*| node *" ||
+    context.text like "*| /*/node *" ||
+    context.text like "*| perl*" ||
+    context.text like "*| ruby*" ||
+    context.text like "*| php*" ||
+    context.text like "*| pwsh*" ||
+    context.text like "*| iex*" ||
+    context.text like "*&& sh *" ||
+    context.text like "*&& bash *" ||
+    context.text like "*; sh *" ||
+    context.text like "*; bash *" ||
+    context.text like "*&& source *" ||
+    context.text like "*&& . *")) ||
+  context.text like "*<(curl*" ||
+  context.text like "*<(wget*" ||
+  context.text like "*$(curl*" ||
+  context.text like "*$(wget*" ||
+  context.text like "*\`curl*" ||
+  context.text like "*\`wget*" ||
+  ((context.text like "*urlopen*" ||
+    context.text like "*requests.get*" ||
+    context.text like "*http.get*" ||
+    context.text like "*https.get*" ||
+    context.text like "*urllib.request*") &&
+   (context.text like "*exec(*" || context.text like "*eval(*")) ||
+  ((context.text like "*require(http*" ||
+    context.text like "*fetch(*" ||
+    context.text like "*import(http*") &&
+   (context.text like "*eval(*" || context.text like "*new function(*"))
+};
+
+@id("deny-dotfile-hook-tampering")
+@reason("modifying agent hook settings, git hooks/config, editor MCP config or shell startup files is blocked")
+forbid(principal, action, resource)
+when {
+  ["write", "shell", "other"].contains(context.kind) &&
+  (context.targetSegments like "*/.claude/settings*" ||
+   context.targetSegments like "*/.claude/hooks/*" ||
+   context.targetSegments like "*/.mcp.json/*" ||
+   context.targetSegments like "*/.git/hooks/*" ||
+   context.targetSegments like "*/.git/config/*" ||
+   context.targetSegments like "*/.cursor/mcp.json/*" ||
+   context.targetSegments like "*/.vscode/settings.json/*" ||
+   context.targetSegments like "*/.bashrc/*" ||
+   context.targetSegments like "*/.zshrc/*" ||
+   context.targetSegments like "*/.zshenv/*" ||
+   context.targetSegments like "*/.zprofile/*" ||
+   context.targetSegments like "*/.profile/*" ||
+   context.targetSegments like "*/.bash_profile/*" ||
+   context.targetSegments like "*/.bash_login/*" ||
+   context.targetSegments like "*/.config/fish/*" ||
+   context.text like "*core.hookspath*")
+};
+
+@id("deny-cloud-metadata")
+@reason("cloud instance metadata endpoints are blocked")
+forbid(principal, action, resource)
+when {
+  ["fetch", "shell", "other"].contains(context.kind) &&
+  (context.hosts.contains("169.254.169.254") ||
+   context.hosts.contains("169.254.170.2") ||
+   context.hosts.contains("100.100.100.200") ||
+   context.hosts.contains("fd00:ec2::254") ||
+   context.hosts.contains("metadata.google.internal") ||
+   context.hosts.contains("metadata") ||
+   context.text like "*169.254.169.254*" ||
+   context.text like "*metadata.google.internal*")
+};
+
+@id("ask-network-egress")
+@decision("ask")
+@reason("network egress to a host that is not allowlisted needs confirmation")
+forbid(principal, action, resource)
+when {
+  (context.kind == "fetch" ||
+   (context.kind == "shell" && (context.text like "*curl *" || context.text like "*wget *"))) &&
+  (context.hosts.isEmpty() || !context.allowHosts.containsAll(context.hosts))
+};
+
+@id("ask-destructive-command")
+@decision("ask")
+@reason("destructive command needs confirmation")
+forbid(principal, action, resource)
+when {
+  ["shell", "other"].contains(context.kind) &&
+  (context.text like "*rm -rf*" ||
+   context.text like "*rm -fr*" ||
+   context.text like "* rm -r*-f*" ||
+   context.text like "* rm -f*-r*" ||
+   context.text like "* rm --recursive*" ||
+   context.text like "* rm --force*-r*" ||
+   context.text like "*git push --force*" ||
+   context.text like "*git push -f *" ||
+   context.text like "*git push *+*" ||
+   context.text like "*find /*-delete*" ||
+   context.text like "*find ~*-delete*" ||
+   context.text like "*drop table*" ||
+   context.text like "*drop database*" ||
+   context.text like "*terraform apply*" ||
+   context.text like "*terraform destroy*" ||
+   context.text like "*vercel *--prod*")
+};`;
+
+const BASE_HOOK_POLICY_COUNT = 7;
 
 const DESTRUCTIVE_COMMAND_PATTERNS = [
   '*rm -rf*',
@@ -87,22 +258,7 @@ export function generateCompositeCedarPolicy(input: CompositeCedarInput): Compos
   const destructiveTools = [...new Map((input.discoveredTools ?? []).filter((t) => t.destructive === true).map((t) => [t.name, t])).values()];
   const allowHosts = [...new Set((input.allowHosts ?? []).map((h) => h.toLowerCase()))];
 
-  const policies: string[] = [
-    policy('allow-local-dev', 'permit', null, null),
-    policy(
-      'deny-credential-paths',
-      'forbid',
-      'access to credential or secret files is blocked',
-      `["read", "write", "shell"].contains(context.kind) &&\n  ${anyOf([
-        'context.segments like "*/.ssh/*"',
-        'context.segments like "*id_rsa*"',
-        'context.segments like "*id_ed25519*"',
-        'context.segments like "*/.aws/credentials/*"',
-        'context.segments like "*/.env/*"',
-        'context.segments like "*/etc/shadow/*"',
-      ])}`,
-    ),
-  ];
+  const policies: string[] = [];
 
   if (has(RCE_RULES)) {
     markCovered(RCE_RULES);
@@ -198,6 +354,7 @@ export function generateCompositeCedarPolicy(input: CompositeCedarInput): Compos
   }
 
   const repoName = input.repoName.replace(/[\r\n]+/g, ' ');
-  const cedarText = `// Auto-synthesized ARX Ring-3 Cedar policy for ${repoName}\n\n${policies.join('\n\n')}\n`;
-  return { cedarText, policyCount: policies.length, ruleIdsCovered: [...covered].sort() };
+  const body = [BASE_HOOK_POLICIES, ...policies].join('\n\n');
+  const cedarText = `// Auto-synthesized ARX Ring-3 Cedar policy for ${repoName}\n// Default ARX stronghold hook policy (verbatim) plus finding-specific forbids.\n\n${body}\n`;
+  return { cedarText, policyCount: BASE_HOOK_POLICY_COUNT + policies.length, ruleIdsCovered: [...covered].sort() };
 }

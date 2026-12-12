@@ -10,19 +10,19 @@ import {
   verifySsoAssertion,
   type TrustedIdpConfig,
 } from '../src/index.js';
-import { claimsFor, mintJwt, SESSION_SECRET, startHarness, type Harness, type IdpSigner } from './helpers.js';
+import { claimsFor, mintJwt, ROLE_GROUP_MAP, SESSION_SECRET, startHarness, type Harness, type IdpSigner } from './helpers.js';
 
 const pem = (k: ReturnType<typeof generateKeyPairSync>['publicKey']): string => k.export({ type: 'spki', format: 'pem' }).toString();
 
 describe('verifySsoAssertion (OIDC JWT)', () => {
   const hs: { idp: TrustedIdpConfig; signer: IdpSigner } = {
-    idp: { issuer: 'https://idp.hs.example', tenantId: 't1', algorithm: 'HS256', sharedSecret: 'hs-secret-0123456789abcdef0123456789', audience: 'arx' },
+    idp: { issuer: 'https://idp.hs.example', tenantId: 't1', algorithm: 'HS256', sharedSecret: 'hs-secret-0123456789abcdef0123456789', audience: 'arx', groupRoleMap: ROLE_GROUP_MAP },
     signer: { alg: 'HS256', secret: 'hs-secret-0123456789abcdef0123456789' },
   };
   const ed = generateKeyPairSync('ed25519');
-  const edIdp: TrustedIdpConfig = { issuer: 'https://idp.ed.example', tenantId: 't1', algorithm: 'EdDSA', publicKeyPem: pem(ed.publicKey) };
+  const edIdp: TrustedIdpConfig = { issuer: 'https://idp.ed.example', tenantId: 't1', algorithm: 'EdDSA', publicKeyPem: pem(ed.publicKey), audience: 'arx', groupRoleMap: ROLE_GROUP_MAP };
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const rsIdp: TrustedIdpConfig = { issuer: 'https://idp.rs.example', tenantId: 't1', algorithm: 'RS256', publicKeyPem: pem(rsa.publicKey) };
+  const rsIdp: TrustedIdpConfig = { issuer: 'https://idp.rs.example', tenantId: 't1', algorithm: 'RS256', publicKeyPem: pem(rsa.publicKey), audience: 'arx', groupRoleMap: ROLE_GROUP_MAP };
 
   it('accepts valid HS256, Ed25519 and RS256 OIDC tokens', async () => {
     const a = await verifySsoAssertion(mintJwt(hs.signer, claimsFor(hs.idp, 'alice', 'developer', { aud: 'arx' })), hs.idp);

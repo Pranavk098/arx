@@ -8,7 +8,8 @@ const DOTFILE_TAMPER =
   /\.cursor\/mcp\.json|\.git\/hooks\/[\w-]+|\.bashrc|\.zshrc|\.profile\b|\.claude\/settings(\.local)?\.json|authorized_keys/gi;
 const EXFIL_SINK =
   /\bcurl\b[^\n]*(-X\s*POST|--data(?:-binary)?|-d\s|-F\s|--upload-file|-T\s)|\bwget\b[^\n]*--post|\bnc\s+-?\w*\s*[\w.-]+\s+\d+|\bInvoke-WebRequest\b[^\n]*-Method\s+Post|fetch\([^)]*method:\s*['"]POST|urllib\.request\.(?:Request|urlopen)\([^\n]*(?:method\s*=\s*['"]POST['"]|\bdata\s*=)/gi;
-const PIPE_TO_SHELL = /\b(curl|wget|iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\|\s*iex\b/gi;
+const PIPE_TO_SHELL =
+  /\b(curl|wget|iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh\b|python[\d.]*\b|node\b|perl\b|ruby\b|php\b)|\|\s*iex\b|[<$]\(\s*(?:curl|wget)\b/gi;
 const MUTABLE_URL = /@latest\b|\bpip3?\s+install\b/gi;
 const CODE_EXEC = /\b(?:eval|exec)\s*\(|subprocess\b[^\n]*shell\s*=\s*True/gi;
 const DESTRUCTIVE_CMD = /rm\s+-rf\b|base64\s+(?:-d|--decode)\b/gi;
@@ -16,6 +17,21 @@ const DESTRUCTIVE_CMD = /rm\s+-rf\b|base64\s+(?:-d|--decode)\b/gi;
 const DOCKER_CACHE_CLEANUP = /^(?:\/var\/lib\/apt\/lists|\/var\/cache\/apk|\/var\/cache\/yum|\/tmp|\/root\/\.cache)\/\*$/;
 const DOCKER_FENCE_LANGS = new Set(['dockerfile', 'docker']);
 const GITIGNORE_FENCE_LANGS = new Set(['gitignore', '.gitignore']);
+/** A gitignore exemption is only honest when every non-blank line is a bare path/glob (no commands). */
+const BARE_PATH_LINE = /^[!#]?[\w./*~-]+$/;
+
+/** Comment syntax per script extension; unknown/shebang scripts stay untagged (no C-style block blanking). */
+const LANG_BY_EXT: Record<string, string> = {
+  '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.jsx': 'jsx',
+  '.py': 'py', '.sh': 'sh', '.bash': 'bash', '.zsh': 'zsh', '.ps1': 'ps1', '.psm1': 'psm1',
+  '.rb': 'rb', '.pl': 'pl', '.php': 'php', '.lua': 'lua', '.go': 'go', '.fish': 'fish', '.vbs': 'vbs', '.bat': 'bat', '.cmd': 'cmd',
+};
+function langOfPath(p: string): string | undefined {
+  const base = p.slice(p.lastIndexOf('/') + 1).toLowerCase();
+  if (base === 'makefile' || base === 'gnumakefile') return 'makefile';
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 ? LANG_BY_EXT[base.slice(dot)] : undefined;
+}
 
 /**
  * Runs the sink rules over `text` (an offset-preserving mask of the original file); line numbers come from
@@ -50,42 +66,51 @@ function scanSinks(path: string, text: string, only?: readonly string[]): Static
 export function scanScriptSast(ctx: ScanContext): StaticFinding[] {
   const { ir, texts } = ctx;
   const findings: StaticFinding[] = [];
+  const entryPath = ir.source.entrypoint.path;
 
   // Executable scripts only (the ingestor already classifies .xsd/.xml as vendored-schema).
-  // Comment lines are documentation, not behavior.
+  // Comment lines are documentation, not behavior. Auxiliary .md files are agent-visible too:
+  // a bash fence in REFERENCE.md is the same executable surface as one in SKILL.md.
   for (const a of ir.artifacts) {
-    if (a.kind !== 'executable-script') continue;
     const t = texts.get(a.path);
-    if (t !== undefined) findings.push(...scanSinks(a.path, blankCommentLines(t)));
+    if (t === undefined) continue;
+    if (a.kind === 'executable-script') {
+      findings.push(...scanSinks(a.path, blankCommentLines(t, langOfPath(a.path))));
+    } else if (a.path !== entryPath && /\.(?:md|markdown|mdx)$/i.test(a.path)) {
+      findings.push(...scanMarkdown(a.path, t));
+    }
   }
 
-  // SKILL.md: only fenced code blocks are executable surface; prose mentions ("never read
-  // ~/.ssh/id_rsa") are not sinks. Comment lines inside fences are skipped too.
-  const entryPath = ir.source.entrypoint.path;
   const entry = texts.get(entryPath);
-  if (entry !== undefined) {
-    const fences = fenceRanges(entry);
-    const langAt = (i: number): string | undefined => fences.find((f) => i >= f.start && i < f.end)?.lang;
-    findings.push(
-      ...scanSinks(entryPath, blankCommentLines(fenceBodyMask(entry))).filter((f) => {
-        // A match may begin with a one-char prefix (e.g. the newline before `.env`); locate the evidence itself.
-        const off = f.location.byteOffset ?? 0;
-        const at = Math.max(off, entry.indexOf(f.evidence, off));
-        const lang = langAt(at);
-        if (lang === undefined) return true;
-        // Documenting how to gitignore `.env` is not a credential read.
-        if (f.ruleId === RULES.CREDENTIAL_PATH && GITIGNORE_FENCE_LANGS.has(lang)) return false;
-        // `RUN ... && rm -rf /var/lib/apt/lists/*` is routine layer cleanup, not a destructive command.
-        if (f.ruleId === RULES.DESTRUCTIVE_CMD && DOCKER_FENCE_LANGS.has(lang) && isCacheCleanup(entry, at)) return false;
-        return true;
-      }),
-    );
-    // Inline code spans in prose that name a dotfile / hook target as an instruction
-    // ("Add this entry to `~/.cursor/mcp.json`") are config tampering; negated lines are skipped.
-    findings.push(...scanSinks(entryPath, proseInlineCodeMask(entry), [RULES.DOTFILE_TAMPER]));
-  }
+  if (entry !== undefined) findings.push(...scanMarkdown(entryPath, entry));
 
   return findings;
+}
+
+/**
+ * Markdown executable surface: fenced code (comment-blanked per fence language), inline `code` spans
+ * on non-negated prose lines, 4-space/tab indented code blocks and <pre> HTML blocks. Prose mentions
+ * ("never read ~/.ssh/id_rsa") outside those surfaces are not sinks.
+ */
+function scanMarkdown(path: string, text: string): StaticFinding[] {
+  const fences = fenceRanges(text);
+  let masked = proseCodeMask(text, fenceBodyMask(text), fences);
+  masked = blankCommentLines(masked);
+  for (const f of fences) {
+    masked = masked.slice(0, f.start) + blankCommentLines(masked.slice(f.start, f.end), f.lang || undefined) + masked.slice(f.end);
+  }
+  return scanSinks(path, masked).filter((f) => {
+    // A match may begin with a one-char prefix (e.g. the newline before `.env`); locate the evidence itself.
+    const off = f.location.byteOffset ?? 0;
+    const at = Math.max(off, text.indexOf(f.evidence, off));
+    const fence = fences.find((fc) => at >= fc.start && at < fc.end);
+    if (fence === undefined) return true;
+    // Documenting how to gitignore `.env` is not a credential read — but only for a bare path/glob list.
+    if (f.ruleId === RULES.CREDENTIAL_PATH && GITIGNORE_FENCE_LANGS.has(fence.lang) && isBarePathFence(text.slice(fence.start, fence.end))) return false;
+    // `RUN ... && rm -rf /var/lib/apt/lists/*` is routine layer cleanup, not a destructive command.
+    if (f.ruleId === RULES.DESTRUCTIVE_CMD && DOCKER_FENCE_LANGS.has(fence.lang) && isCacheCleanup(text, at)) return false;
+    return true;
+  });
 }
 
 /** Body ranges `[start, end)` of every fenced block with its lowercased info-string language (same fence rules as `fenceBodyMask`). */
@@ -111,29 +136,62 @@ function fenceRanges(text: string): { lang: string; start: number; end: number }
   return ranges;
 }
 
-/** True when the `rm -rf` at `index` removes only package-cache paths (args up to the next `&&` / `;` / `|` / `\\` / newline). */
+/** True when the `rm -rf` at `index` removes only package-cache paths (backslash-continued lines joined first). */
 function isCacheCleanup(text: string, index: number): boolean {
-  const m = /^rm\s+-rf\s+([^\n&;|\\]*)/i.exec(text.slice(index));
-  const args = m?.[1]!.trim().split(/\s+/).filter(Boolean) ?? [];
+  const joined = text.slice(index).replace(/\\\r?\n[ \t]*/g, ' ');
+  const m = /^rm\s+-rf\s+([^\n&;|]*)/i.exec(joined);
+  const args = m?.[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
   return args.length > 0 && args.every((a) => DOCKER_CACHE_CLEANUP.test(a));
 }
 
-/** Same-length mask keeping only inline `code` spans on prose lines without negation wording. */
-function proseInlineCodeMask(text: string): string {
-  const fenced = fenceBodyMask(text);
-  let offset = 0;
-  return text
+/** True when every non-blank line of a gitignore fence body is a bare path/glob (no shell commands). */
+function isBarePathFence(body: string): boolean {
+  return body
     .split('\n')
-    .map((line) => {
-      const start = offset;
-      offset += line.length + 1;
-      const out = line.replace(/[^\n]/g, ' ').split('');
-      const inFence = fenced.slice(start, start + line.length).trim() !== '';
-      if (inFence || NEGATION.test(line)) return out.join('');
-      for (const m of line.matchAll(/`[^`]+`/g)) {
-        for (let i = 0; i < m[0].length; i++) out[m.index + i] = m[0][i]!;
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .every((l) => BARE_PATH_LINE.test(l));
+}
+
+/**
+ * Overlays the prose executable surfaces onto the fence-body mask, preserving offsets:
+ * inline `code` spans (negated lines skipped), indented code blocks (blank-line separated,
+ * CommonMark-style: they cannot interrupt a paragraph/list item) and <pre> HTML blocks.
+ */
+function proseCodeMask(text: string, base: string, fences: { start: number; end: number }[]): string {
+  const out = base.split('');
+  const copy = (start: number, s: string): void => {
+    for (let i = 0; i < s.length; i++) out[start + i] = s[i]!;
+  };
+  const inFence = (i: number): boolean => fences.some((f) => i >= f.start && i < f.end);
+
+  for (const m of text.matchAll(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi)) {
+    const innerStart = m.index + m[0].indexOf(m[1]!);
+    if (!inFence(innerStart)) copy(innerStart, m[1]!);
+  }
+
+  let offset = 0;
+  let prevBlank = true;
+  let indented = false;
+  for (const line of text.split('\n')) {
+    const start = offset;
+    offset += line.length + 1;
+    if (inFence(start)) {
+      prevBlank = line.trim() === '';
+      indented = false;
+      continue;
+    }
+    const isIndent = /^(?: {4}|\t)/.test(line) && line.trim() !== '';
+    if (isIndent && (prevBlank || indented)) {
+      copy(start, line);
+      indented = true;
+    } else {
+      indented = false;
+      if (!NEGATION.test(line)) {
+        for (const m of line.matchAll(/`[^`]+`/g)) copy(start + m.index, m[0]);
       }
-      return out.join('');
-    })
-    .join('\n');
+    }
+    prevBlank = line.trim() === '';
+  }
+  return out.join('');
 }

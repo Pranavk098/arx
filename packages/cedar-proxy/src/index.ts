@@ -64,3 +64,27 @@ export {
   type GateOutcome,
   type JsonRpcErrorResponse,
 } from './stdio-proxy.js';
+
+export {
+  inspectToolResponse,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  INJECTION_REDACTION_MARKER,
+  type ResponseFirewallFinding,
+  type ResponseFirewallOptions,
+  type ResponseFirewallResult,
+} from './response-firewall.js';
+
+export {
+  ObservedTrafficCollector,
+  type ObservedInvocation,
+  type ShadowDriftReport,
+  type SynthesizedCedarPolicy,
+} from './observe.js';
+
+export {
+  startHttpMcpProxy,
+  type OAuthTokenCheck,
+  type OAuthValidationResult,
+  type HttpMcpProxyOptions,
+  type HttpMcpProxyHandle,
+} from './http-proxy.js';

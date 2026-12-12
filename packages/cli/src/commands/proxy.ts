@@ -1,11 +1,14 @@
 /**
- * `arx proxy` — runtime MCP stdio gateway. Wraps any stdio MCP server (spawned shell-free) and
- * runs every client `tools/call` through `@arx-sec/cedar-proxy` before it reaches the server:
- * DENY → JSON-RPC -32003, REQUIRE_HITL → -32004, both answered without forwarding. Decisions go
- * to a hash-chained NDJSON audit log; `arx proxy verify-audit` re-verifies it offline (exit 0 / 5).
+ * `arx proxy` — runtime MCP gateway. Default: stdio wrapper around any stdio MCP server (spawned
+ * shell-free); `--http`: Streamable HTTP/SSE reverse proxy for `--upstream <url>`. Every client
+ * `tools/call` runs through `@arx-sec/cedar-proxy` before it reaches the server: DENY → JSON-RPC
+ * -32003, REQUIRE_HITL → -32004, both answered without forwarding. `--observe` is shadow mode
+ * (forward everything, collect observed traffic) and `--emit-cedar` writes a synthesized
+ * least-privilege Cedar policy on shutdown. Decisions go to a hash-chained NDJSON audit log;
+ * `arx proxy verify-audit` re-verifies it offline (exit 0 / 5).
  */
 import { spawn } from 'node:child_process';
-import { appendFileSync, createReadStream, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
@@ -15,11 +18,14 @@ import {
   HashChainedAuditLog,
   HitlTokenAuthority,
   McpJsonRpcGate,
+  ObservedTrafficCollector,
+  startHttpMcpProxy,
   verifyAuditChain,
   type AuditEntry,
   type AuditRecord,
   type ForbidRule,
   type GateOutcome,
+  type McpJsonRpcGateOptions,
   type PermitRule,
   type ToolAnnotations,
 } from '@arx-sec/cedar-proxy';
@@ -138,10 +144,8 @@ export async function proxyCommand(args: string[], io: CliIo): Promise<ExitCode>
 
   const sep = args.indexOf('--');
   const cmd = sep >= 0 ? args.slice(sep + 1) : [];
-  if (cmd.length === 0) return fail(io, 'proxy requires a server command after --: arx proxy [options] -- <cmd> [args...]');
-
   const { values, positionals } = parseArgs({
-    args: args.slice(0, sep),
+    args: sep >= 0 ? args.slice(0, sep) : args,
     options: {
       policy: { type: 'string' },
       'audit-log': { type: 'string' },
@@ -151,10 +155,28 @@ export async function proxyCommand(args: string[], io: CliIo): Promise<ExitCode>
       principal: { type: 'string' },
       role: { type: 'string' },
       'input-file': { type: 'string' },
+      http: { type: 'boolean' },
+      port: { type: 'string' },
+      upstream: { type: 'string' },
+      observe: { type: 'boolean' },
+      'emit-cedar': { type: 'string' },
+      'response-firewall': { type: 'string' },
     },
     allowPositionals: true,
   });
   if (positionals.length > 0) return fail(io, `unexpected argument "${positionals[0]}" (put the server command after --)`);
+  if (values.http !== true && cmd.length === 0) return fail(io, 'proxy requires a server command after --: arx proxy [options] -- <cmd> [args...]');
+  if (values.http === true && values.upstream === undefined) return fail(io, '--http requires --upstream <url> (the upstream Streamable HTTP/SSE MCP server)');
+
+  const firewallMode = values['response-firewall'] ?? 'redact';
+  if (firewallMode !== 'redact' && firewallMode !== 'block' && firewallMode !== 'off') {
+    return fail(io, `invalid --response-firewall "${firewallMode}" (expected redact|block|off)`);
+  }
+  let port = 8787;
+  if (values.port !== undefined) {
+    port = Number(values.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) return fail(io, `invalid --port "${values.port}"`);
+  }
 
   const policyFile = values.policy ? loadPolicyFile(resolvePath(io.cwd, values.policy)) : {};
 
@@ -185,15 +207,58 @@ export async function proxyCommand(args: string[], io: CliIo): Promise<ExitCode>
     allowSampling: policyFile.allowSampling,
     hitlAuthority,
   });
-  const gate = new McpJsonRpcGate({
+  const collector = values.observe === true || values['emit-cedar'] !== undefined ? new ObservedTrafficCollector() : undefined;
+  const gateOptions: McpJsonRpcGateOptions = {
     serverId: values['server-slug'] ?? 'mcp-server',
     principal: { id: values.principal ?? 'arx-proxy-client', role: values.role ?? 'agent', tenantId: values.tenant },
     policy,
     allowSampling: policyFile.allowSampling,
     toolAnnotations: buildAnnotations(policyFile),
     auditLog,
-  });
+    responseFirewall: firewallMode === 'off' ? false : { mode: firewallMode },
+    observeCollector: collector,
+    observeOnly: values.observe === true,
+  };
 
+  /** Flush the synthesized least-privilege Cedar policy from observed traffic (shutdown/flush). */
+  const emitCedar = (): ExitCode => {
+    if (values['emit-cedar'] === undefined || collector === undefined) return 0;
+    const synthesized = collector.synthesizeCedarPolicy();
+    const out = resolvePath(io.cwd, values['emit-cedar']);
+    writeFileSync(out, synthesized.cedarText);
+    io.stdout.write(`wrote synthesized Cedar policy (${synthesized.toolCount} observed tool(s), ${collector.entries().length} invocation(s)) -> ${out}\n`);
+    if (!synthesized.valid) {
+      io.stderr.write('error: synthesized Cedar policy failed validation:\n');
+      for (const err of synthesized.errors) io.stderr.write(`  - ${err}\n`);
+      return 5;
+    }
+    return 0;
+  };
+
+  if (values.http === true) {
+    const handle = await startHttpMcpProxy({ upstreamUrl: values.upstream!, port, gate: gateOptions });
+    io.stdout.write(
+      `arx proxy listening on ${handle.url}/mcp (upstream ${values.upstream}, mode ${values.observe === true ? 'observe' : 'enforce'}, response-firewall ${firewallMode})\n`,
+    );
+    // Run until SIGINT/SIGTERM, or until stdin closes (a supervising parent can flush + stop us cross-platform).
+    await new Promise<void>((resolve) => {
+      const done = (): void => {
+        process.off('SIGINT', done);
+        process.off('SIGTERM', done);
+        process.stdin.off('end', done);
+        process.stdin.pause();
+        resolve();
+      };
+      process.once('SIGINT', done);
+      process.once('SIGTERM', done);
+      process.stdin.once('end', done);
+      process.stdin.resume();
+    });
+    await handle.close();
+    return emitCedar();
+  }
+
+  const gate = new McpJsonRpcGate(gateOptions);
   const child = spawn(cmd[0]!, cmd.slice(1), { cwd: io.cwd, env: io.env, shell: false, stdio: ['pipe', 'pipe', 'inherit'] });
   const exited = new Promise<{ code: number | null; error?: Error }>((resolveExit) => {
     child.once('error', (error) => resolveExit({ code: null, error }));
@@ -242,5 +307,5 @@ export async function proxyCommand(args: string[], io: CliIo): Promise<ExitCode>
   const { code, error } = await exited;
   if (error) return fail(io, `failed to start MCP server "${cmd[0]}": ${error.message}`);
   if (code !== 0) return fail(io, `MCP server "${cmd[0]}" exited with code ${code}`);
-  return 0;
+  return emitCedar();
 }

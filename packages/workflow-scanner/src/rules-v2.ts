@@ -44,6 +44,13 @@ function wordAlt(base: readonly string[], extra?: readonly string[]): RegExp | n
   return new RegExp(`\\b(?:${tokens.map(escapeRe).join('|')})\\b`);
 }
 
+/** Call-required alternation: any token followed by `(`, or null when empty. */
+function callAlt(names: readonly string[]): RegExp | null {
+  const tokens = [...new Set(names.map((t) => t.trim()).filter(Boolean))];
+  if (tokens.length === 0) return null;
+  return new RegExp(`(?<![\\w$])(?:${tokens.map(escapeRe).join('|')})\\s*\\(`);
+}
+
 function lineStarts(lines: readonly string[]): number[] {
   const out: number[] = [];
   let n = 0;
@@ -98,7 +105,7 @@ function sortUniq(matches: RuleMatch[]): RuleMatch[] {
 // ---------------------------------------------------------------------------------------------
 // 1. WF-PII-TO-LLM-SINK
 // ---------------------------------------------------------------------------------------------
-const BASE_PII = ['ssn', 'dob', 'mrn', 'patient_id', 'patientId', 'card_number', 'cardNumber', 'cvv', 'tax_id', 'medical_record'];
+const BASE_PII = ['ssn', 'dob', 'mrn', 'patient_id', 'patientId', 'card_number', 'cardNumber', 'cvv', 'tax_id', 'medical_record', 'socialSecurityNumber'];
 const PII_REDACTORS = ['redactPii', 'redactPhi', 'maskPii', 'anonymize'];
 const LLM_OR_LOG_SINK = [
   /completions\.create\s*\(/,
@@ -106,28 +113,50 @@ const LLM_OR_LOG_SINK = [
   /generateContent\s*\(/,
   /\.invoke\s*\(/,
   /console\.log\s*\(/,
-  /print\s*\(/,
+  /\bprint\s*\(/,
   /logger\.(?:info|debug)\s*\(/,
 ];
 
+const PII_WINDOW = 25;
+
 function detectPiiToLlm(file: ScanFile, cfg: EnterpriseRulesConfig): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind)) return [];
-  const redactor = wordAlt(PII_REDACTORS, cfg.approvedSanitizers.piiRedactor);
-  if (redactor && file.lines.some((l) => !isCommentLine(l, file.kind) && redactor.test(l))) return [];
+  // A redactor only counts when actually CALLED — `anonymize = false` or a bare mention is not a redaction (A11).
+  const redactor = callAlt([...PII_REDACTORS, ...(cfg.approvedSanitizers.piiRedactor ?? [])]);
   const fields = [...BASE_PII, ...cfg.protectedDataClasses.map(escapeRe)].sort((a, b) => b.length - a.length);
   const pii = new RegExp(`\\b(?:${fields.join('|')})\\b`);
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
   for (const sink of lineHits(file, LLM_OR_LOG_SINK)) {
-    for (let j = Math.max(0, sink.index - 5); j < Math.min(file.lines.length, sink.index + 6); j++) {
+    const lo = Math.max(0, sink.index - PII_WINDOW);
+    const hi = Math.min(file.lines.length, sink.index + PII_WINDOW + 1);
+    let piiIndex = -1;
+    let piiCol = 0;
+    let piiToken = '';
+    for (let j = lo; j < hi; j++) {
       const line = file.lines[j] ?? '';
       if (isCommentLine(line, file.kind)) continue;
       const m = pii.exec(line);
       if (m) {
-        out.push(toMatch(file, starts, j, m.index, `PII field "${m[0]}" flows to an LLM/log sink`));
+        piiIndex = j;
+        piiCol = m.index;
+        piiToken = m[0] ?? '';
         break;
       }
     }
+    if (piiIndex < 0) continue;
+    // Redaction must happen near the sink (same function), not anywhere in the file.
+    let redacted = false;
+    for (let j = lo; j < hi; j++) {
+      const line = file.lines[j] ?? '';
+      if (isCommentLine(line, file.kind)) continue;
+      if (redactor?.test(line)) {
+        redacted = true;
+        break;
+      }
+    }
+    if (redacted) continue;
+    out.push(toMatch(file, starts, piiIndex, piiCol, `PII field "${piiToken}" flows to an LLM/log sink`));
   }
   return sortUniq(out);
 }
@@ -137,18 +166,26 @@ function detectPiiToLlm(file: ScanFile, cfg: EnterpriseRulesConfig): RuleMatch[]
 // ---------------------------------------------------------------------------------------------
 const DIRECT_RAG = /similarity_search|similaritySearch|pinecone|qdrant|weaviate|chroma/;
 const VECTOR_CTX = /\b(?:vector|index|embedding|collection)\b/i;
-const TENANT_ISOLATION = ['tenant_id', 'tenantId', 'org_id', 'orgId', 'namespace', 'filter'];
+// Real tenant isolation: the marker is passed INTO the query (`tenant_id:`, `filter=`, `namespace:`) —
+// a bare `filter` / `namespace` token elsewhere in the file is not isolation (A11).
+const TENANT_USED = /\b(?:tenant_id|tenantId|org_id|orgId|namespace)\s*[:=]|\bfilter\s*[=:]/;
+const RAG_WINDOW = 10;
 
 function detectRagCrossTenant(file: ScanFile, cfg: EnterpriseRulesConfig): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind)) return [];
-  const tenant = wordAlt(TENANT_ISOLATION, cfg.approvedSanitizers.tenantFilter);
-  if (tenant && file.lines.some((l) => !isCommentLine(l, file.kind) && tenant.test(l))) return [];
+  const custom = wordAlt(cfg.approvedSanitizers.tenantFilter ?? []);
   const starts = lineStarts(file.lines);
-  const out: RuleMatch[] = lineHits(file, [DIRECT_RAG]).map((h) => toMatch(file, starts, h.index, h.column, 'RAG/vector search without tenant isolation'));
-  // `.query(...)` counts only near vector/index context.
+  const hits: LineHit[] = [...lineHits(file, [DIRECT_RAG])];
   for (const hit of lineHits(file, [/\.query\s*\(/])) {
     const win = file.lines.slice(Math.max(0, hit.index - 8), Math.min(file.lines.length, hit.index + 9)).join('\n');
-    if (VECTOR_CTX.test(win)) out.push(toMatch(file, starts, hit.index, hit.column, 'vector `.query()` without tenant isolation'));
+    if (VECTOR_CTX.test(win)) hits.push(hit);
+  }
+  const out: RuleMatch[] = [];
+  for (const hit of hits) {
+    const win = file.lines.slice(Math.max(0, hit.index - RAG_WINDOW), Math.min(file.lines.length, hit.index + RAG_WINDOW + 1));
+    const isolated = win.some((l) => !isCommentLine(l, file.kind) && (TENANT_USED.test(l) || (custom?.test(l) ?? false)));
+    if (isolated) continue;
+    out.push(toMatch(file, starts, hit.index, hit.column, 'RAG/vector search without tenant isolation'));
   }
   return sortUniq(out);
 }
@@ -211,9 +248,15 @@ const CONFUSED_DEPUTY = [
   /\bAdministratorAccess\b/,
   /\broles\/owner\b/,
   /\bSUPABASE_SERVICE_ROLE_KEY\b/,
-  /\bservice_role\b/,
+  /['"]SUPABASE_['"]\s*\+\s*['"]SERVICE_ROLE_KEY['"]/,
   /arn:aws:iam::aws:policy\/AdministratorAccess/,
   /\bPowerUserAccess\b/,
+  // `service_role` only as a credential value / env key read — never an equality comparison (A16a).
+  /\b(?:["']\s*)?service_role\s*["']?\s*[:=]\s*["']/,
+  /\b(?:process\.env|environ|getenv)\s*(?:\.\s*|\[\s*["']|\(\s*['"])service_role\b/,
+  // IAM confused-deputy: wildcard Action+Resource or action iam:* (A11).
+  /["']Action["']\s*:\s*["']\*["']\s*,\s*["']Resource["']\s*:\s*["']\*["']/,
+  /["']Action["']\s*:\s*["']iam:\*["']/,
 ];
 
 function detectConfusedDeputy(file: ScanFile): RuleMatch[] {
@@ -224,7 +267,7 @@ function detectConfusedDeputy(file: ScanFile): RuleMatch[] {
 // ---------------------------------------------------------------------------------------------
 // 5. WF-UNPINNED-MODEL-ENDPOINT
 // ---------------------------------------------------------------------------------------------
-const UNPINNED_MODEL = /gpt-4o-latest|gpt-4-turbo-preview|claude-3-5-sonnet-latest|claude-sonnet-latest|gemini-pro|gemini-flash-latest/;
+const UNPINNED_MODEL = /gpt-4o-latest|gpt-4-turbo-preview|claude-3-5-sonnet-latest|claude-sonnet-latest|gemini-pro(?![\w.-])|gemini-flash-latest/;
 const HTTP_BASEURL_ANCHOR = /\b(?:baseURL|base_url|endpoint)\b/i;
 
 function detectUnpinnedModel(file: ScanFile): RuleMatch[] {
@@ -248,18 +291,24 @@ function detectUnpinnedModel(file: ScanFile): RuleMatch[] {
 // ---------------------------------------------------------------------------------------------
 const RAW_LLM_OUT = /choices\[0\]|response\.text|completion\.content|message\.content/;
 const JSON_PARSE = /JSON\.parse\s*\(|json\.loads\s*\(/;
-const SCHEMA_VALIDATOR = /\bzod\b|(?<!JSON)\.parse\s*\(|\.safeParse\s*\(|\bpydantic\b|\bBaseModel\b|model_validate|\bajv\b|\bjsonschema\b/;
+// Real schema validators only — `path.parse` / `URL.parse` / `JSON.parse` are not validators (A11).
+const SCHEMA_VALIDATOR = /\bzod\b|\.safeParse\s*\(|\bpydantic\b|\bBaseModel\b|model_validate|\bajv\b|\bjsonschema\b/;
+const OUT_VALIDATION_WINDOW = 10;
 
 function detectMissingOutputValidation(file: ScanFile, cfg: EnterpriseRulesConfig): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind)) return [];
   const custom = wordAlt([], cfg.approvedSanitizers.outputValidator);
   const hasValidator = (l: string) => SCHEMA_VALIDATOR.test(l) || (custom?.test(l) ?? false);
-  if (file.lines.some((l) => !isCommentLine(l, file.kind) && hasValidator(l))) return [];
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
   for (const hit of lineHits(file, [JSON_PARSE])) {
     const win = file.lines.slice(Math.max(0, hit.index - 2), hit.index + 1).join('\n');
-    if (RAW_LLM_OUT.test(win)) out.push(toMatch(file, starts, hit.index, hit.column, 'raw LLM output parsed without schema validation'));
+    if (!RAW_LLM_OUT.test(win)) continue;
+    // Validation must be applied near the raw-output parse, not on some distant line (A11).
+    const nearby = file.lines.slice(Math.max(0, hit.index - OUT_VALIDATION_WINDOW), Math.min(file.lines.length, hit.index + OUT_VALIDATION_WINDOW + 1));
+    const validated = nearby.some((l) => !isCommentLine(l, file.kind) && hasValidator(l));
+    if (validated) continue;
+    out.push(toMatch(file, starts, hit.index, hit.column, 'raw LLM output parsed without schema validation'));
   }
   return out;
 }
@@ -267,23 +316,53 @@ function detectMissingOutputValidation(file: ScanFile, cfg: EnterpriseRulesConfi
 // ---------------------------------------------------------------------------------------------
 // 7. WF-UNRESTRICTED-FILESYSTEM-TOOL
 // ---------------------------------------------------------------------------------------------
-const JS_FS = /fs\.readFileSync\s*\(|fs\.writeFileSync\s*\(|fs\.promises\.readFile\s*\(|fs\.promises\.writeFile\s*\(/;
 const PY_FS = /\bopen\s*\(/;
-const DYNAMIC_PATH = /(?:args|input|params)\.[A-Za-z_]\w*|\b(?:file_path|filePath)\b/;
-const PATH_CONFINE_TOKENS = ['confineRelPath', 'startsWith', 'is_relative_to', 'commonpath'];
+const PATH_CONFINE_TOKENS = ['confineRelPath', 'is_relative_to', 'commonpath'];
 const TOOL_MARKER = /\bargs\.|\bparams\.|\binput\.|@mcp\.tool\b|@tool\b|@function_tool\b|server\.tool\s*\(/;
+const FS_WINDOW = 10;
+
+/** `readFile`/`writeFile` family imported directly from `fs` / `node:fs` / `fs/promises`. */
+function fsImportAliases(file: ScanFile): string[] {
+  const out = new Set<string>();
+  for (const m of file.text.matchAll(/import\s+\{([^}]*)\}\s*from\s*['"](?:node:)?fs(?:\/promises)?['"]/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+      if (pm?.[1] && /^(?:readFile|readFileSync|writeFile|writeFileSync)$/.test(pm[1])) out.add(pm[2] ?? pm[1]);
+    }
+  }
+  return [...out];
+}
 
 function detectUnrestrictedFs(file: ScanFile, cfg: EnterpriseRulesConfig): RuleMatch[] {
   if (!CODE_KINDS.has(file.kind)) return [];
-  const confine = wordAlt(PATH_CONFINE_TOKENS, cfg.approvedSanitizers.pathConfinement);
-  if (confine && file.lines.some((l) => !isCommentLine(l, file.kind) && confine.test(l))) return [];
+  const confine = callAlt([...PATH_CONFINE_TOKENS, ...(cfg.approvedSanitizers.pathConfinement ?? [])]);
   if (!file.lines.some((l) => !isCommentLine(l, file.kind) && TOOL_MARKER.test(l))) return [];
-  const fsRe = file.kind === 'js' ? JS_FS : PY_FS;
+  // Dynamic path identifiers: args/input/params members, path-ish field names, and destructured
+  // parameter aliases (`async ({ path: p }) => fs.readFileSync(p)`).
+  const dynWords = new Set(['file_path', 'filePath']);
+  for (const m of file.text.matchAll(/\{\s*([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?:[},])/g)) {
+    const key = (m[1] ?? '').toLowerCase();
+    if (['path', 'file', 'filename', 'filepath', 'file_path', 'dir', 'name', 'folder'].includes(key)) {
+      dynWords.add(m[2] ?? m[1] ?? '');
+    }
+  }
+  const dyn = new RegExp(`\\b(?:args|input|params)\\s*\\.\\s*[A-Za-z_$][\\w$]*|\\b(?:${[...dynWords].map(escapeRe).join('|')})\\b`);
+  const fsAliases = fsImportAliases(file);
+  const aliasPat = fsAliases.length > 0 ? `|(?<![\\w$.])(?:${fsAliases.map(escapeRe).join('|')})\\s*\\(` : '';
+  const fsRe =
+    file.kind === 'js'
+      ? new RegExp(`fs\\.promises\\.(?:readFile|writeFile)\\s*\\(|fs\\.(?:readFileSync|writeFileSync)\\s*\\(${aliasPat}`)
+      : PY_FS;
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
   for (const hit of lineHits(file, [fsRe])) {
     const line = file.lines[hit.index] ?? '';
-    if (DYNAMIC_PATH.test(line)) out.push(toMatch(file, starts, hit.index, hit.column, 'filesystem call with a dynamic path, no confinement'));
+    if (!dyn.test(line)) continue;
+    // Confinement must guard the FS path near this sink, not `process.version.startsWith` (A11).
+    const nearby = file.lines.slice(Math.max(0, hit.index - FS_WINDOW), Math.min(file.lines.length, hit.index + FS_WINDOW + 1));
+    const confined = nearby.some((l) => !isCommentLine(l, file.kind) && (confine?.test(l) ?? false));
+    if (confined) continue;
+    out.push(toMatch(file, starts, hit.index, hit.column, 'filesystem call with a dynamic path, no confinement'));
   }
   return sortUniq(out);
 }

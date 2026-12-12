@@ -62,7 +62,7 @@ describe('WF-RCE-SHELL', () => {
     expect(detect(R.RCE_SHELL, 'agent/tools.py', SAFE_PY_AGENT)).toEqual([]);
     expect(detect(R.RCE_SHELL, 'src/re.ts', 'const m = /x/.exec(s); const n = pattern.exec(s);')).toEqual([]);
     expect(detect(R.RCE_SHELL, 'test/server.test.ts', VULN_TS_SERVER)).toEqual([]);
-    expect(detect(R.RCE_SHELL, 'src/a.ts', lines("import cp from 'node:child_process';", '/* execSync(cmd) */', ' * eval(x)'))).toEqual([]);
+    expect(detect(R.RCE_SHELL, 'src/a.ts', lines("import cp from 'node:child_process';", '/* execSync(cmd) */', '/* * eval(x) */'))).toEqual([]);
   });
 });
 

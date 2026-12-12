@@ -166,6 +166,8 @@ interface FileInfo {
   starExports: string[];
   defaultExport: string | null;
   rawNodes: RawNode[];
+  /** Local names imported/required from `child_process` -> `exec` (always dangerous) or `shell` (shell-context). */
+  cpAliases: Map<string, 'exec' | 'shell'>;
 }
 
 function detectFramework(code: string): Framework {
@@ -314,6 +316,27 @@ function parseImports(info: FileInfo, keys: ReadonlySet<string>, edges: Workflow
       if (!pm?.[1]) continue;
       const toFile = resolvePyModule(from, pm[1], keys);
       if (toFile) add(toFile, '*', pm[2] ?? pm[1], offset);
+    }
+  }
+}
+
+/** Records `child_process` destructured/aliased imports so renamed calls (`run(...)`) are sinks. */
+function collectJsCpAliases(info: FileInfo): void {
+  const src = info.masked.code;
+  const add = (orig: string, local: string) => {
+    if (orig === 'exec' || orig === 'execSync') info.cpAliases.set(local, 'exec');
+    else if (orig === 'execFile' || orig === 'execFileSync' || orig === 'spawn' || orig === 'spawnSync') info.cpAliases.set(local, 'shell');
+  };
+  for (const m of src.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"](?:node:)?child_process['"]/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+      if (pm?.[1]) add(pm[1], pm[2] ?? pm[1]);
+    }
+  }
+  for (const m of src.matchAll(/\b(?:const|let|var)\s+\{([^}]*)\}\s*=\s*require\s*\(\s*['"](?:node:)?child_process['"]\s*\)/g)) {
+    for (const part of (m[1] ?? '').split(',')) {
+      const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s*:\s*([A-Za-z_$][\w$]*))?\s*$/.exec(part);
+      if (pm?.[1]) add(pm[1], pm[2] ?? pm[1]);
     }
   }
 }
@@ -544,16 +567,26 @@ interface SinkPattern {
   args?: RegExp;
 }
 
+/** `shell: true` / `shell=True`, or a shell name together with `-c` in the call arguments. */
+const SHELL_EXEC_ARGS =
+  /\bshell\s*[:=]\s*true\b|['"`](?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:ba|z|d|k)?sh['"`][\s\S]*?['"`]-c['"`]|['"`]-c['"`][\s\S]*?['"`](?:\/(?:usr\/)?(?:local\/)?bin\/)?(?:ba|z|d|k)?sh['"`]/i;
+
 const SINKS: readonly SinkPattern[] = [
   { kind: 'shell-rce', re: /\bexecSync\s*\(/ },
   { kind: 'shell-rce', re: /(?:(?<![\w$.])|\b(?:child_process|childProcess|cp)\.)exec\s*\(/ },
-  { kind: 'shell-rce', re: /\bspawn(?:Sync)?\s*\(/, args: /\bshell\s*:\s*true\b/ },
-  { kind: 'shell-rce', re: /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/, args: /\bshell\s*=\s*True\b/ },
-  { kind: 'shell-rce', re: /\bos\.(?:system|popen)\s*\(/ },
+  { kind: 'shell-rce', re: /\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(/, args: SHELL_EXEC_ARGS },
+  { kind: 'shell-rce', re: /\bexeca(?:Sync|Command|CommandSync)?(?:\.command)?\s*\(/ },
+  { kind: 'shell-rce', re: /\bvm\.(?:run\w*|compileFunction|Script)\s*\(/ },
+  { kind: 'shell-rce', re: /\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\(/, args: SHELL_EXEC_ARGS },
+  { kind: 'shell-rce', re: /\bos\.(?:system|popen|exec\w*)\s*\(/ },
+  { kind: 'shell-rce', re: /\basyncio\.create_subprocess_shell\s*\(/ },
   { kind: 'shell-rce', re: /(?<![\w$.])eval\s*\(/ },
   { kind: 'shell-rce', re: /\bnew\s+Function\s*\(/ },
   { kind: 'http-ssrf', re: /(?<![\w$.])fetch\s*\(/ },
   { kind: 'http-ssrf', re: /\baxios(?:\.\w+)?\s*\(/ },
+  { kind: 'http-ssrf', re: /(?<![\w$.])got\s*\(/ },
+  { kind: 'http-ssrf', re: /\bundici\.request\s*\(/ },
+  { kind: 'http-ssrf', re: /\bhttps?\.(?:get|request)\s*\(/ },
   { kind: 'http-ssrf', re: /\brequests\.(?:get|post|put|patch|delete|head|request)\s*\(/ },
   { kind: 'http-ssrf', re: /\bhttpx\.\w+\s*\(/ },
   { kind: 'http-ssrf', re: /\b(?:urllib\.request\.)?urlopen\s*\(/ },
@@ -566,14 +599,32 @@ const SINKS: readonly SinkPattern[] = [
   { kind: 'rag-retrieve', re: /\b(?:pinecone|qdrant|chroma|weaviate)\w*\b/i },
 ];
 
+// `require('child_process').exec` / `.execSync`, `require('undici').request` and
+// `require('node-fetch')(...)`: these name the module in a string literal, so they must be
+// matched on `masked.code` (string contents kept) rather than `masked.bare` (A10). To avoid
+// firing on a string that merely *contains* such text, the `require` keyword's column must
+// survive in `masked.bare` (i.e. it is real code, not string content).
+const REQUIRE_SINKS: readonly { kind: WorkflowSinkKind; re: RegExp }[] = [
+  { kind: 'shell-rce', re: /\brequire\s*\(\s*['"](?:node:)?child_process['"]\s*\)\s*\.\s*(?:exec|execSync)\s*\(/g },
+  { kind: 'http-ssrf', re: /\brequire\s*\(\s*['"]undici['"]\s*\)\s*\.\s*request\s*\(/g },
+  { kind: 'http-ssrf', re: /\brequire\s*\(\s*['"]node-fetch['"]\s*\)\s*\(/g },
+];
+
+// Guards must be a real CALL (a function name followed by `(`) or a real marker *usage*
+// (`in ALLOWED_HOSTS`, `ALLOWED_HOSTS.has(...)`, `tenant_id:`), never a bare token or a string
+// mention. They are matched against `masked.bare`, so string contents are already blanked (A10).
 const GUARDS: readonly { kind: WorkflowGuardKind; re: RegExp; alias: string }[] = [
-  { kind: 'ssrf-guard', re: /\b(?:isAllowedHost|checkDomainAndSsrf|ALLOWED_HOSTS|isPrivateIp|assertSafeUrl)\b/, alias: 'ssrf' },
-  { kind: 'hitl-guard', re: /\b(?:requireApproval|confirmAction|hitlToken|verifyHitl)\b/, alias: 'hitl' },
-  { kind: 'audit-log', re: /\b(?:auditLog|recordAudit|appendAudit)\b/, alias: 'audit' },
-  { kind: 'pii-redactor', re: /\b(?:redactPii|redactPhi|anonymize|maskPii)\b/, alias: 'piiRedactor' },
-  { kind: 'path-confinement', re: /\b(?:confineRelPath|is_relative_to)\b/, alias: 'pathConfinement' },
-  { kind: 'schema-validation', re: /\b(?:safeParse|validateSchema|model_validate)\b/, alias: 'schemaValidation' },
-  { kind: 'tenant-filter', re: /\b(?:tenant_id|tenantId|org_id|namespace)\b/, alias: 'tenantFilter' },
+  {
+    kind: 'ssrf-guard',
+    re: /\b(?:isAllowedHost|checkDomainAndSsrf|isPrivateIp|assertSafeUrl)\s*\(|\bALLOWED_HOSTS\b\s*\.\s*(?:has|includes|some|find)\s*\(|\bin\s+ALLOWED_HOSTS\b/,
+    alias: 'ssrf',
+  },
+  { kind: 'hitl-guard', re: /\b(?:requireApproval|confirmAction|hitlToken|verifyHitl)\s*\(/, alias: 'hitl' },
+  { kind: 'audit-log', re: /\b(?:auditLog|recordAudit|appendAudit)\s*\(/, alias: 'audit' },
+  { kind: 'pii-redactor', re: /\b(?:redactPii|redactPhi|anonymize|maskPii)\s*\(/, alias: 'piiRedactor' },
+  { kind: 'path-confinement', re: /\b(?:confineRelPath|is_relative_to)\s*\(/, alias: 'pathConfinement' },
+  { kind: 'schema-validation', re: /\b(?:safeParse|validateSchema|model_validate)\s*\(/, alias: 'schemaValidation' },
+  { kind: 'tenant-filter', re: /\b(?:tenant_id|tenantId|org_id)\s*:|\bnamespace\s*:|\bfilter\s*=/, alias: 'tenantFilter' },
 ];
 
 function escapeRe(s: string): string {
@@ -586,16 +637,16 @@ function customGuardRes(approved: ApprovedSanitizers | undefined): Map<WorkflowG
   const table = approved as Record<string, readonly string[] | undefined>;
   for (const g of GUARDS) {
     const names = [...(table[g.kind] ?? []), ...(table[g.alias] ?? [])].filter((n) => n.trim() !== '');
-    if (names.length > 0) out.set(g.kind, new RegExp(`(?<![\\w$])(?:${names.map(escapeRe).join('|')})(?![\\w$])`));
+    if (names.length > 0) out.set(g.kind, new RegExp(`(?<![\\w$])(?:${names.map(escapeRe).join('|')})\\s*\\(`));
   }
   return out;
 }
 
-function detectGuards(code: string, custom: Map<WorkflowGuardKind, RegExp>): WorkflowGuardKind[] {
+function detectGuards(bare: string, custom: Map<WorkflowGuardKind, RegExp>): WorkflowGuardKind[] {
   const out: WorkflowGuardKind[] = [];
   for (const g of GUARDS) {
-    let hit = g.re.test(code) || (custom.get(g.kind)?.test(code) ?? false);
-    if (!hit && g.kind === 'path-confinement') hit = /\.startsWith\s*\(/.test(code) && /\bpath\.resolve\s*\(/.test(code);
+    let hit = g.re.test(bare) || (custom.get(g.kind)?.test(bare) ?? false);
+    if (!hit && g.kind === 'path-confinement') hit = /\.startsWith\s*\(/.test(bare) && /\bpath\.resolve\s*\(/.test(bare);
     if (hit) out.push(g.kind);
   }
   return out;
@@ -615,6 +666,35 @@ function detectSinks(info: FileInfo, from: number, to: number): WorkflowGraphNod
         const open = bare.indexOf('(', at);
         if (!p.args.test(info.masked.code.slice(open, matchBracket(bare, open)))) continue;
       }
+      const line = lineIndexOf(info.starts, at) + 1;
+      const key = `${p.kind}:${line}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: p.kind, line, evidence: (lines[line - 1] ?? '').trim().slice(0, 200) });
+    }
+  }
+  // Renamed `child_process` imports: `import { exec as run } ...; run(x)` is a sink too (A10).
+  for (const [alias, shellKind] of info.cpAliases) {
+    const re = new RegExp(`(?<![\\w$.])${escapeRe(alias)}\\s*\\(`, 'g');
+    for (const m of body.matchAll(re)) {
+      const at = from + (m.index ?? 0);
+      if (shellKind === 'shell') {
+        const open = bare.indexOf('(', at);
+        if (!SHELL_EXEC_ARGS.test(info.masked.code.slice(open, matchBracket(bare, open)))) continue;
+      }
+      const line = lineIndexOf(info.starts, at) + 1;
+      const key = `shell-rce:${line}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: 'shell-rce', line, evidence: (lines[line - 1] ?? '').trim().slice(0, 200) });
+    }
+  }
+  // `require('child_process').exec` & co: string-literal module name, so match on `code` and only
+  // accept when the `require` keyword survives `bare` (i.e. it is code, not a mention in a string).
+  for (const p of REQUIRE_SINKS) {
+    for (const m of info.masked.code.slice(from, to).matchAll(p.re)) {
+      const at = from + (m.index ?? 0);
+      if (info.masked.bare.slice(at, at + 7) !== 'require') continue;
       const line = lineIndexOf(info.starts, at) + 1;
       const key = `${p.kind}:${line}`;
       if (seen.has(key)) continue;
@@ -664,6 +744,7 @@ export function buildWorkflowGraph(
       starExports: [],
       defaultExport: null,
       rawNodes: [],
+      cpAliases: new Map(),
     });
   }
   const keys = new Set(infos.keys());
@@ -673,8 +754,10 @@ export function buildWorkflowGraph(
   for (const p of paths) {
     const info = infos.get(p) as FileInfo;
     parseImports(info, keys, imports);
-    if (info.lang === 'js') extractJsNodes(info);
-    else extractPyNodes(info);
+    if (info.lang === 'js') {
+      collectJsCpAliases(info);
+      extractJsNodes(info);
+    } else extractPyNodes(info);
   }
 
   // Materialize nodes (sinks, guards, kind) with stable unique ids.
@@ -692,19 +775,19 @@ export function buildWorkflowGraph(
         id = `${p}::${symbolName}`;
       }
       const sinks = detectSinks(info, raw.startOff, raw.endOff);
-      const code = info.masked.code.slice(raw.startOff, raw.endOff);
+      const bareBody = info.masked.bare.slice(raw.startOff, raw.endOff);
       nodes.set(id, {
         id,
         filePath: p,
         symbolName,
-        kind: classify(raw, sinks, info.masked.bare.slice(raw.startOff, raw.endOff), info.lang),
+        kind: classify(raw, sinks, bareBody, info.lang),
         language: info.lang,
         startLine,
         endLine: lineIndexOf(info.starts, Math.max(raw.endOff - 1, raw.startOff)) + 1,
         exported: raw.exported,
         framework: info.framework,
         sinks,
-        guards: detectGuards(code, custom),
+        guards: detectGuards(bareBody, custom),
         callees: [],
       });
       rawById.set(id, { raw, info });

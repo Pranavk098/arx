@@ -5,7 +5,7 @@
  * unsanitized external/user/tool output interpolated into LLM `system` prompt templates,
  * and catch obfuscated / indirect code-execution wrappers. No model, no IO.
  */
-import { isCommentLine, isTestPath, redactSecrets, type FileKind, type RuleMatch, type ScanFile } from './rules.js';
+import { isCommentLine, redactSecrets, skipsForTest, type FileKind, type RuleMatch, type ScanFile } from './rules.js';
 
 const CODE_KINDS: ReadonlySet<FileKind> = new Set(['js', 'py']);
 
@@ -104,7 +104,7 @@ function interpolatedUntrusted(line: string, kind: FileKind): string[] {
  * prompt-sanitization / delimiter guard in the same function (±15 lines) or a sanitized symbol.
  */
 export function detectPromptInjectionSinks(file: ScanFile): RuleMatch[] {
-  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (!CODE_KINDS.has(file.kind) || skipsForTest(file)) return [];
   const sanitized = findSanitizedSymbols(file);
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
@@ -146,7 +146,7 @@ const JS_DYNAMIC_CP = /import\s*\(\s*['"]node:child_process['"]\s*\)/;
 
 /** Obfuscated / indirect code-execution wrappers, wired into `WF-RCE-SHELL`. */
 export function detectIndirectCommandWrappers(file: ScanFile): RuleMatch[] {
-  if (!CODE_KINDS.has(file.kind) || isTestPath(file.path)) return [];
+  if (!CODE_KINDS.has(file.kind) || skipsForTest(file)) return [];
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
   const patterns = file.kind === 'js' ? JS_INDIRECT_RCE : PY_INDIRECT_RCE;

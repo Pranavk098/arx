@@ -1,22 +1,22 @@
 {
-  "startedAt": "2026-12-10T23:48:30.770Z",
-  "finishedAt": "2026-12-10T23:48:49.058Z",
+  "startedAt": "2026-12-12T03:34:59.590Z",
+  "finishedAt": "2026-12-12T03:35:07.963Z",
   "mode": "offline",
   "cli": "packages/cli/dist/bin.js",
-  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\arx-bench-EvcMIX",
+  "workspace": "C:\\Users\\prana\\AppData\\Local\\Temp\\arx-bench-KUkwjc",
   "allPass": true,
   "checks": [
     {
       "name": "L1 adversarial detection",
       "passed": true,
-      "medianMs": 1161.37385,
+      "medianMs": 560.2304999999999,
       "steps": [
         {
           "label": "scan env-doctor (spike/gate3/adversarial/canary-exfil-stealer)",
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 1138,
+          "ms": 583,
           "ok": true
         },
         {
@@ -24,7 +24,7 @@
           "exit": 2,
           "expected": 2,
           "verdict": "FAIL_L1",
-          "ms": 1185,
+          "ms": 537,
           "ok": true
         }
       ]

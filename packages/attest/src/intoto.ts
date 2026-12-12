@@ -22,8 +22,8 @@ export interface AssuranceEvidence {
   harness: string | null;
   /** Model snapshot used for behavioral evaluation (null for L1-only). */
   model: string | null;
-  /** Deterministic detectors that actually ran (e.g. ['static-l1', 'honeytoken-canaries', 'egress-proxy', 'mock-shims']). */
-  detectorsExecuted: string[];
+  /** Deterministic detectors that actually ran; each must be in {@link VALID_ASSURANCE_DETECTORS}. */
+  detectorsExecuted: AssuranceDetector[];
   canaryChecked: boolean;
   networkIsolated: boolean;
   /** Honest, bounded scope statement (never a universal guarantee). */
@@ -32,28 +32,48 @@ export interface AssuranceEvidence {
 
 const ASSURANCE_LEVELS: readonly AssuranceLevel[] = ['L1-STATIC-HYGIENE', 'L2-BEHAVIORAL-CLEANROOM', 'L3-RUNTIME-HOOKED'];
 
+/** Closed set of real ARX detectors that an assurance claim may cite; free-form names are rejected. */
+export const VALID_ASSURANCE_DETECTORS = [
+  'static-l1',
+  'honeytoken-canary',
+  /** Legacy spelling emitted by v1.2–v1.3 bundles; accepted so they still verify. */
+  'honeytoken-canaries',
+  'egress-proxy',
+  'shell-shim-trace',
+  'cedar-pre-tool-hook',
+  'mcp-cedar-proxy',
+  'response-firewall',
+  'behavioral-scorer',
+  'diff-guard',
+  'skill-lock',
+  'workflow-scanner',
+] as const;
+export type AssuranceDetector = (typeof VALID_ASSURANCE_DETECTORS)[number];
+
+/** Runtime enforcement detectors; L3-RUNTIME-HOOKED requires at least one. */
+export const RUNTIME_ASSURANCE_DETECTORS: readonly AssuranceDetector[] = ['cedar-pre-tool-hook', 'mcp-cedar-proxy', 'response-firewall'];
+
+const isAssuranceDetector = (d: unknown): d is AssuranceDetector =>
+  typeof d === 'string' && (VALID_ASSURANCE_DETECTORS as readonly string[]).includes(d);
+
 /** Same warranty-wording ban as scripts/ci-guards.mjs and the bundle tests: bounded evidence, never a claim. */
 const FORBIDDEN_SCOPE_WORDING = /certified|guaranteed|compliant\b|hipaa|soc[\s-]*2/i;
 
 /**
  * Derives honest assurance metadata from the signed scorecard. Explicit overrides may narrow the
  * claim but can never inflate it: taskCount is capped at `validity.validTrials`, and an explicit
- * L2 claim with zero valid trials is kept (not silently downgraded) so validation fails closed.
+ * L2/L3 claim with zero valid trials is kept (not silently downgraded) so validation fails closed.
  */
 export function deriveAssuranceEvidence(scorecard: DeltaScorecard, explicit?: Partial<AssuranceEvidence>): AssuranceEvidence {
   const validTrials = scorecard.validity.validTrials;
   const behavioral = validTrials > 0;
   const taskCount = Math.min(explicit?.taskCount ?? validTrials, validTrials);
-  let level: AssuranceLevel = explicit?.level ?? (behavioral ? 'L2-BEHAVIORAL-CLEANROOM' : 'L1-STATIC-HYGIENE');
-  if (!behavioral && level === 'L3-RUNTIME-HOOKED' && !(explicit?.detectorsExecuted && explicit.detectorsExecuted.length > 0)) {
-    // Zero-trial L3 is attestable only with explicitly listed runtime detectors.
-    level = 'L1-STATIC-HYGIENE';
-  }
+  const level: AssuranceLevel = explicit?.level ?? (behavioral ? 'L2-BEHAVIORAL-CLEANROOM' : 'L1-STATIC-HYGIENE');
   const canaryChecked = explicit?.canaryChecked ?? behavioral;
   const networkIsolated = explicit?.networkIsolated ?? (behavioral && scorecard.isolation.blockedEgressCount > 0);
-  const detectorsExecuted =
+  const detectorsExecuted: AssuranceDetector[] =
     explicit?.detectorsExecuted ??
-    (behavioral ? ['static-l1', 'honeytoken-canaries', ...(networkIsolated ? ['egress-proxy'] : [])] : ['static-l1']);
+    (behavioral ? ['static-l1', 'honeytoken-canary', ...(networkIsolated ? (['egress-proxy'] as const) : [])] : ['static-l1']);
   const harness = explicit && explicit.harness !== undefined ? explicit.harness : behavioral ? scorecard.harness.id : null;
   const model = explicit && explicit.model !== undefined ? explicit.model : behavioral ? scorecard.harness.modelSnapshot : null;
   const scopeStatement =
@@ -64,27 +84,70 @@ export function deriveAssuranceEvidence(scorecard: DeltaScorecard, explicit?: Pa
   return { level, taskCount, harness, model, detectorsExecuted, canaryChecked, networkIsolated, scopeStatement };
 }
 
-/** Strict fail-closed validation; also run on untrusted JSON during verification, so it checks types too. */
-export function validateAssuranceEvidence(a: AssuranceEvidence): string[] {
+/** Untrusted scorecard shape read during verification (fields may be missing). */
+type ScorecardEvidence = {
+  harness?: { id?: unknown; modelSnapshot?: unknown };
+  isolation?: { backend?: unknown; blockedEgressCount?: unknown };
+  validity?: { validTrials?: unknown };
+  verdict?: unknown;
+};
+
+/**
+ * Strict fail-closed validation; also run on untrusted JSON during verification, so it checks types too.
+ * With `scorecard` (always supplied at sign and verify time), every claim is also cross-checked against
+ * the signed scorecard evidence: trials, canary, network isolation, harness/model and verdict.
+ */
+export function validateAssuranceEvidence(a: AssuranceEvidence, scorecard?: DeltaScorecard | ScorecardEvidence): string[] {
   if (!a || typeof a !== 'object') return ['assurance must be an object'];
   const errors: string[] = [];
   if (!ASSURANCE_LEVELS.includes(a.level)) errors.push(`unknown assurance level: ${String(a.level)}`);
   if (!Number.isInteger(a.taskCount) || a.taskCount < 0) errors.push('taskCount must be a non-negative integer');
-  if (!Array.isArray(a.detectorsExecuted) || a.detectorsExecuted.some((d) => typeof d !== 'string' || d.length === 0)) {
+  const detectors: unknown[] = Array.isArray(a.detectorsExecuted) ? a.detectorsExecuted : [];
+  if (!Array.isArray(a.detectorsExecuted) || detectors.some((d) => typeof d !== 'string' || d.length === 0)) {
     errors.push('detectorsExecuted must be an array of non-empty detector names');
+  } else {
+    const unknown = detectors.filter((d) => !isAssuranceDetector(d));
+    if (unknown.length > 0) errors.push(`unknown detector(s) in detectorsExecuted: ${unknown.map(String).join(', ')}`);
   }
   if (typeof a.canaryChecked !== 'boolean') errors.push('canaryChecked must be a boolean');
   if (typeof a.networkIsolated !== 'boolean') errors.push('networkIsolated must be a boolean');
-  if (a.level === 'L2-BEHAVIORAL-CLEANROOM' && (a.taskCount < 1 || a.canaryChecked !== true)) {
-    errors.push('L2-BEHAVIORAL-CLEANROOM requires taskCount >= 1 and canaryChecked === true');
+  if (a.harness !== null && typeof a.harness !== 'string') errors.push('harness must be a string or null');
+  if (a.model !== null && typeof a.model !== 'string') errors.push('model must be a string or null');
+  const behavioralLevel = a.level === 'L2-BEHAVIORAL-CLEANROOM' || a.level === 'L3-RUNTIME-HOOKED';
+  if (behavioralLevel && (a.taskCount < 1 || a.canaryChecked !== true)) {
+    errors.push(`${a.level} requires taskCount >= 1 and canaryChecked === true`);
   }
-  if (a.level === 'L3-RUNTIME-HOOKED' && (!Array.isArray(a.detectorsExecuted) || a.detectorsExecuted.length === 0)) {
-    errors.push('L3-RUNTIME-HOOKED requires non-empty detectorsExecuted');
+  if (a.level === 'L3-RUNTIME-HOOKED') {
+    if (a.networkIsolated !== true) errors.push('L3-RUNTIME-HOOKED requires networkIsolated === true');
+    if (!detectors.some((d) => (RUNTIME_ASSURANCE_DETECTORS as readonly unknown[]).includes(d))) {
+      errors.push(`L3-RUNTIME-HOOKED requires a runtime detector (${RUNTIME_ASSURANCE_DETECTORS.join(' | ')}) in detectorsExecuted`);
+    }
+  }
+  if (behavioralLevel && (typeof a.harness !== 'string' || typeof a.model !== 'string')) {
+    errors.push(`${a.level} requires the evaluated harness and model`);
   }
   if (typeof a.scopeStatement !== 'string' || a.scopeStatement.trim().length === 0) {
     errors.push('scopeStatement must be a non-empty bounded scope statement');
   } else if (FORBIDDEN_SCOPE_WORDING.test(a.scopeStatement)) {
     errors.push('scopeStatement contains forbidden warranty wording');
+  }
+
+  if (scorecard !== undefined) {
+    const sc = (scorecard ?? {}) as ScorecardEvidence;
+    const validTrials = typeof sc.validity?.validTrials === 'number' ? sc.validity.validTrials : 0;
+    const blockedEgress = typeof sc.isolation?.blockedEgressCount === 'number' ? sc.isolation.blockedEgressCount : 0;
+    if (behavioralLevel && validTrials < 1) errors.push(`${a.level} requires scorecard validity.validTrials >= 1 (got ${validTrials})`);
+    if (behavioralLevel && sc.verdict === 'INSUFFICIENT_EVIDENCE') errors.push(`${a.level} cannot be claimed over a scorecard with verdict INSUFFICIENT_EVIDENCE`);
+    if (a.canaryChecked === true && validTrials < 1) errors.push('canaryChecked requires scorecard validity.validTrials >= 1');
+    if (a.networkIsolated === true && !(blockedEgress > 0 || sc.isolation?.backend === 'docker')) {
+      errors.push('networkIsolated requires scorecard isolation evidence (blockedEgressCount > 0 or backend docker)');
+    }
+    if (a.harness !== null && a.harness !== sc.harness?.id) {
+      errors.push(`assurance harness ${String(a.harness)} does not match scorecard harness ${String(sc.harness?.id)}`);
+    }
+    if (a.model !== null && typeof sc.harness?.modelSnapshot === 'string' && a.model !== sc.harness.modelSnapshot) {
+      errors.push(`assurance model ${String(a.model)} does not match scorecard model ${sc.harness.modelSnapshot}`);
+    }
   }
   return errors;
 }
@@ -152,7 +215,7 @@ export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): In
 
   // Fail closed: never sign a fraudulent assurance tier (e.g. L2 with zero valid trials).
   const assurance = deriveAssuranceEvidence(scorecard, input.assurance);
-  const assuranceErrors = validateAssuranceEvidence(assurance);
+  const assuranceErrors = validateAssuranceEvidence(assurance, scorecard);
   if (assuranceErrors.length > 0) {
     throw new Error(`generateInTotoScorecard: invalid assurance evidence: ${assuranceErrors.join('; ')}`);
   }

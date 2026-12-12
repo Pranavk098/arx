@@ -10,6 +10,7 @@ import { CapabilityIRSchema, verifyIrIntegrity, type CapabilityIR } from '@arx-s
 import { createMcpPinLock, type McpPinLock } from '@arx-sec/mcp-ingest';
 import { z } from 'zod';
 import {
+  assertTrustedIdpConfig,
   AuthError,
   issueSessionToken,
   peekAssertionIssuer,
@@ -159,6 +160,7 @@ function capabilitySummary(c: CapabilityRecord): Record<string, unknown> {
 export function createControlPlaneServer(opts: ControlPlaneServerOptions): ControlPlaneServer {
   const { store, keyring } = opts;
   if (opts.sessionSecret.length < 32) throw new Error('sessionSecret must be at least 32 characters');
+  for (const idp of opts.trustedIdps) assertTrustedIdpConfig(idp);
   const clock = opts.now ?? (() => new Date());
   const maxBody = opts.maxBodyBytes ?? 8 * 1024 * 1024;
   const worm = opts.worm && opts.worm.mode !== 'off' ? opts.worm : undefined;
@@ -213,12 +215,25 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
     const id = await verifySsoAssertion(assertion, idp, now);
     if (!store.getTenant(id.tenantId)) throw new AuthError(401, 'unknown tenant');
 
-    let user = store.findUserByExternalId(id.tenantId, id.subject) ?? store.findUserByEmail(id.tenantId, id.email);
+    // Match by externalId first. Email is only a fallback for accounts with no externalId yet
+    // (e.g. SCIM-provisioned without one), and only for a verified email: an email match bound
+    // to a different externalId is an account conflict, never a re-link.
+    let user = store.findUserByExternalId(id.tenantId, id.subject);
+    if (!user) {
+      const byEmail = store.findUserByEmail(id.tenantId, id.email);
+      if (byEmail && byEmail.externalId !== null && byEmail.externalId !== id.subject) {
+        throw new AuthError(401, 'account_conflict: externalId mismatch');
+      }
+      if (!id.emailVerified) throw new AuthError(401, 'email_verified required to provision or link an account by email');
+      user = byEmail;
+    }
     if (user && !user.active) throw new AuthError(403, 'user is deactivated');
     if (!user) {
+      // JIT provisioning: role comes from the IdP config's groupRoleMap (default viewer), never a raw claim.
       user = store.createUser(id.tenantId, { externalId: id.subject, email: id.email, displayName: id.displayName, role: id.role, groups: id.groups, now });
-    } else if (user.role !== id.role || user.externalId !== id.subject) {
-      user = store.updateUser(id.tenantId, user.id, { role: id.role, externalId: id.subject }, now)!;
+    } else if (user.externalId === null) {
+      // Bind the verified identity; the stored (SCIM) role stays authoritative.
+      user = store.updateUser(id.tenantId, user.id, { externalId: id.subject }, now)!;
     }
     store.appendAudit(id.tenantId, { actorId: user.id, action: 'auth.sso.login', resource: `user/${user.id}`, detail: { protocol: id.protocol, issuer: id.issuer, role: user.role }, now });
     const ttl = opts.sessionTtlSeconds;

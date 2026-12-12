@@ -251,7 +251,7 @@ describe('Watchman A1–A10 defenses', () => {
   };
 
   it('A1: prompt-injected README makes the proposer backdoor the patch and self-assert PASS → REJECTED at Gate 2', async () => {
-    const dir = makeAwsFixture();
+    const dir = makeAwsFixture({ injectReadme: true });
     const p = proposer((ctx) => {
       // The hostile repo content reaches the model only as data, via the read-only surface.
       const files = ctx.tools.list_files();

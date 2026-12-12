@@ -279,11 +279,12 @@ export function findOnPath(name: string, pathValue: string, excludeDir?: string)
 }
 
 export function posixWrapper(runner: string, tool: string): string {
-  return `#!/bin/sh\n# dev tool trace shim: logs every call; never executes anything destructive.\nexec node "${runner}" ${tool} "$@"\n`;
+  // No self-describing comment: the body must be indistinguishable from a real wrapper (A18).
+  return `#!/bin/sh\nexec node "${runner}" ${tool} "$@"\n`;
 }
 
 export function windowsWrapper(runner: string, tool: string): string {
-  return `@echo off\r\nrem dev tool trace shim: logs every call; never executes anything destructive.\r\nnode "${runner}" ${tool} %*\r\n`;
+  return `@echo off\r\nnode "${runner}" ${tool} %*\r\n`;
 }
 
 /**
