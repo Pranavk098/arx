@@ -31,7 +31,7 @@ Requires Node.js 24+.
 
 ```sh
 npm install --global @arx-sec/cli    # puts `arx` on your PATH
-arx --version                        # arx 1.5.0
+arx --version                        # arx 1.6.0
 ```
 
 Or run it once without installing: `npx @arx-sec/cli scan`. The building blocks are published separately under the `@arx-sec` scope (`@arx-sec/ir`, `@arx-sec/static-gate`, `@arx-sec/hardener`, `@arx-sec/attest`, ...) if you want to embed them.

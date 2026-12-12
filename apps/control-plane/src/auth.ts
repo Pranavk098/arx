@@ -9,7 +9,7 @@
  * carrying the HTTP status the server should return (401 authentication / 403
  * authorization).
  */
-import { createRemoteJWKSet, decodeJwt, errors, importSPKI, jwtVerify, type JWTVerifyGetKey, type KeyInput } from 'jose';
+import { createRemoteJWKSet, decodeJwt, errors, importSPKI, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyInput } from 'jose';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { canonicalJson } from '@arx-sec/ir';
 import { isRole, type Role, type User } from './store.js';
@@ -32,6 +32,12 @@ export type SsoAlgorithm = 'RS256' | 'ES256' | 'EdDSA' | 'HS256';
 export interface TrustedIdpConfig {
   issuer: string;
   tenantId: string;
+  /**
+   * Stable per-tenant IdP connection id. `/v1/auth/sso/:connectionId` resolves the IdP by
+   * this id alone (never the token's self-asserted `iss`), so two tenants may share one OIDC
+   * issuer while keeping distinct audiences, subjects and roles.
+   */
+  connectionId?: string;
   algorithm: SsoAlgorithm;
   /** Shared secret for HS256. */
   sharedSecret?: string;
@@ -48,6 +54,12 @@ export interface TrustedIdpConfig {
   maxTokenLifetimeSeconds?: number;
   /** IdP group -> ARX role, used only for JIT-provisioned users. Unmapped users get `viewer`. */
   groupRoleMap?: Record<string, Role>;
+  /** Just-in-time provisioning on `/v1/auth/sso/:connectionId`. Off by default (pre-provision via SCIM). */
+  jitEnabled?: boolean;
+  /** When JIT is enabled, restrict provisioning to verified emails in these domains (case-insensitive). */
+  allowedEmailDomains?: string[];
+  /** Role source for existing users: `scim` (default) keeps the SCIM role; `idp-groups` re-maps from groups. */
+  roleAuthority?: 'scim' | 'idp-groups';
   /** Trust a self-asserted `role` claim for JIT-provisioned users. Unsafe; default false. */
   allowUnsafeRoleClaim?: boolean;
   /** Dev/test only: allow an `http:` or loopback/private-host `jwksUri`. Default false. */
@@ -185,14 +197,18 @@ function toAuthError(err: unknown): AuthError {
   return new AuthError(401, 'invalid SSO assertion');
 }
 
-/**
- * Verifies a signed OIDC ID token (compact JWS) against one trusted IdP. Rejects:
- * bad/forged signature, `alg` mismatch (incl. `none` and algorithm confusion), wrong
- * issuer, wrong or missing audience (and a mismatched `azp`), expired or not-yet-valid
- * tokens, a missing/stale `iat` or an over-long lifetime, a tenant other than the IdP's
- * own tenant, and unknown roles.
- */
-export async function verifySsoAssertion(assertion: string, idp: TrustedIdpConfig, now: Date = new Date()): Promise<SsoIdentity> {
+interface VerifiedAssertion {
+  payload: JWTPayload;
+  sub: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  exp: number;
+  groups: string[];
+}
+
+/** Shared signature/claim verification: pinned alg, issuer, audience, `azp`, age and lifetime. */
+async function verifyAssertionCore(assertion: string, idp: TrustedIdpConfig, now: Date): Promise<VerifiedAssertion> {
   try {
     assertTrustedIdpConfig(idp);
   } catch (err) {
@@ -216,21 +232,65 @@ export async function verifySsoAssertion(assertion: string, idp: TrustedIdpConfi
   if (typeof payload.iat !== 'number') throw new AuthError(401, 'missing iat');
   if (payload.exp - payload.iat > (idp.maxTokenLifetimeSeconds ?? DEFAULT_MAX_TOKEN_LIFETIME_SECONDS)) throw new AuthError(401, 'SSO assertion lifetime too long');
   if (payload.azp !== undefined && payload.azp !== idp.audience) throw new AuthError(401, 'azp mismatch');
-  if (payload.tenantId !== idp.tenantId) throw new AuthError(401, 'assertion tenant does not match the IdP tenant');
-  if (payload.role !== undefined && !isRole(payload.role)) throw new AuthError(401, 'unknown role');
 
   const groups = Array.isArray(payload.groups) ? payload.groups.filter((g): g is string => typeof g === 'string') : [];
   return {
-    protocol: 'oidc',
-    issuer: idp.issuer,
-    subject: payload.sub,
+    payload,
+    sub: payload.sub,
     email: payload.email,
     emailVerified: payload.email_verified === true,
     displayName: typeof payload.name === 'string' ? payload.name : payload.email,
+    exp: payload.exp,
+    groups,
+  };
+}
+
+/**
+ * Verifies a signed OIDC ID token (compact JWS) against one trusted IdP. Rejects:
+ * bad/forged signature, `alg` mismatch (incl. `none` and algorithm confusion), wrong
+ * issuer, wrong or missing audience (and a mismatched `azp`), expired or not-yet-valid
+ * tokens, a missing/stale `iat` or an over-long lifetime, a tenant other than the IdP's
+ * own tenant, and unknown roles.
+ */
+export async function verifySsoAssertion(assertion: string, idp: TrustedIdpConfig, now: Date = new Date()): Promise<SsoIdentity> {
+  const { payload, sub, email, emailVerified, displayName, exp, groups } = await verifyAssertionCore(assertion, idp, now);
+  if (payload.tenantId !== idp.tenantId) throw new AuthError(401, 'assertion tenant does not match the IdP tenant');
+  if (payload.role !== undefined && !isRole(payload.role)) throw new AuthError(401, 'unknown role');
+  return {
+    protocol: 'oidc',
+    issuer: idp.issuer,
+    subject: sub,
+    email,
+    emailVerified,
+    displayName,
     tenantId: idp.tenantId,
     role: resolveJitRole(idp, groups, isRole(payload.role) ? payload.role : undefined),
     groups,
-    exp: payload.exp,
+    exp,
+  };
+}
+
+/**
+ * Strict per-connection verification for `/v1/auth/sso/:connectionId`. Identical signature
+ * checks to {@link verifySsoAssertion}, except: the IdP is resolved by its `connectionId`
+ * (never the token's `iss`), the `tenantId` claim is optional but must match the connection
+ * when present, and any self-asserted `role` claim is ignored — a JIT user's role comes
+ * strictly from `groupRoleMap` (default `viewer`).
+ */
+export async function verifyConnectionAssertion(assertion: string, idp: TrustedIdpConfig, now: Date = new Date()): Promise<SsoIdentity> {
+  const { payload, sub, email, emailVerified, displayName, exp, groups } = await verifyAssertionCore(assertion, idp, now);
+  if (payload.tenantId !== undefined && payload.tenantId !== idp.tenantId) throw new AuthError(401, 'assertion tenant does not match the connection tenant');
+  return {
+    protocol: 'oidc',
+    issuer: idp.issuer,
+    subject: sub,
+    email,
+    emailVerified,
+    displayName,
+    tenantId: idp.tenantId,
+    role: resolveJitRole(idp, groups, undefined),
+    groups,
+    exp,
   };
 }
 
@@ -300,6 +360,7 @@ export const ACTIONS = [
   'decide-approval',
   'drift-scan',
   'scim-manage',
+  'link-user',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 

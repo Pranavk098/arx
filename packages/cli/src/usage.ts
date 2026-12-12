@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -11,7 +11,9 @@ Commands:
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
   scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>]
-                 [--base-ref <git-ref>] [--no-trust-repo-config] [--policy-sig <sig.json> --policy-pubkey <pem>] [--emit-cedar <out.cedar>] [--graph <out.json>]]
+                 [--base-ref <git-ref>] [--no-trust-repo-config] [--policy-sig <sig.json> --policy-pubkey <pem>]
+                 [--changed-since <git-ref>] [--cache-dir <dir>] [--baseline <file>] [--write-baseline <file>] [--emit-suggestions <file>]
+                 [--emit-cedar <out.cedar>] [--graph <out.json>]]
                [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
                  L1 deterministic static gate (SKILLCLASH graph when >=2 skills), or --code for multi-language agent/MCP repos. exit 0 PASS / 2 FAIL_L1.
                  --rules loads an enterprise policy pack (approvedSanitizers, protectedDataClasses, customDenyPatterns);
@@ -76,6 +78,9 @@ Commands:
                  Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
   hook         <init|eval|sign|verify> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--policy-sig <sig.json> --policy-pubkey <pem>] [--policy-sha256 <hex>] [--settings <settings.json>] [--key <priv.pem> | --generate-key] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]
                  Ring-3 native harness hook (Claude Code PreToolUse) backed by POSIX/Bash AST + official @cedar-policy/cedar-wasm + Ed25519 policy integrity.
+  audit-pack   --out <dir> [--catalog <signed.json> --pubkey <pem>] [--attest-pubkey <pem>] [--oscal <oscal.json>]
+                 [--attest-dir <bundle-dir>]... [--audit-log <audit.ndjson>]... [--sbom <sbom.cdx.json>] [--release-window <label>] [--json]
+                 Verify and bundle signed catalog, OSCAL 1.1.2, DSSE bundles, proxy audit chains, SBOM, Column A/B summary, and offline verify-pack.mjs.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

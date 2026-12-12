@@ -4,6 +4,7 @@ export * from './store-factory.js';
 export * from './auth.js';
 export * from './approvals.js';
 export * from './drift-monitor.js';
+export * from './drift-scheduler.js';
 export * from './scim.js';
 export * from './evidence.js';
 export * from './worm-sink.js';

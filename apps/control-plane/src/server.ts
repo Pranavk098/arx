@@ -17,6 +17,7 @@ import {
   requirePermission,
   verifySessionToken,
   verifySsoAssertion,
+  verifyConnectionAssertion,
   type Action,
   type Actor,
   type TrustedIdpConfig,
@@ -119,6 +120,9 @@ const ScanBody = z.object({ snapshots: z.array(z.unknown()), environment: Name.o
 const SsoBody = z.object({
   assertion: z.string().min(1),
 });
+const LinkUserBody = z.object({
+  externalId: Name,
+});
 const PolicyBundlePutBody = z.object({
   cedarRules: z.array(z.unknown()),
   mcpToolLocks: z.record(z.string(), z.string()),
@@ -161,6 +165,8 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
   const { store, keyring } = opts;
   if (opts.sessionSecret.length < 32) throw new Error('sessionSecret must be at least 32 characters');
   for (const idp of opts.trustedIdps) assertTrustedIdpConfig(idp);
+  const connectionIds = opts.trustedIdps.flatMap((i) => (i.connectionId !== undefined ? [i.connectionId] : []));
+  if (new Set(connectionIds).size !== connectionIds.length) throw new Error('trustedIdps connectionId values must be unique');
   const clock = opts.now ?? (() => new Date());
   const maxBody = opts.maxBodyBytes ?? 8 * 1024 * 1024;
   const worm = opts.worm && opts.worm.mode !== 'off' ? opts.worm : undefined;
@@ -209,7 +215,10 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
   async function ssoLogin(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const { assertion } = parse(SsoBody, await readJson(req, maxBody));
     const issuer = peekAssertionIssuer(assertion);
-    const idp = opts.trustedIdps.find((i) => i.issuer === issuer);
+    // Legacy issuer-routed login only serves IdPs without a `connectionId`. A connection-scoped
+    // IdP is reachable solely via `/v1/auth/sso/:connectionId`, so its strict v2 rules (JIT off by
+    // default, ignored role claim) can never be bypassed through this route.
+    const idp = opts.trustedIdps.find((i) => i.connectionId === undefined && i.issuer === issuer);
     if (!idp) throw new AuthError(401, 'untrusted issuer');
     const now = clock();
     const id = await verifySsoAssertion(assertion, idp, now);
@@ -241,6 +250,58 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
     send(res, 200, { token, tokenType: 'Bearer', user: { id: user.id, tenantId: user.tenantId, email: user.email, role: user.role } });
   }
 
+  /**
+   * Per-connection SSO (`/v1/auth/sso/:connectionId`). The IdP is resolved strictly by
+   * `connectionId` — never by the token's self-asserted `iss` or `tenantId` — so two tenants
+   * sharing one OIDC issuer cannot cross-authenticate. JIT provisioning is off unless
+   * `idp.jitEnabled === true`.
+   */
+  async function ssoLoginByConnection(req: IncomingMessage, res: ServerResponse, connectionId: string): Promise<void> {
+    const { assertion } = parse(SsoBody, await readJson(req, maxBody));
+    const idp = opts.trustedIdps.find((i) => i.connectionId === connectionId);
+    if (!idp) throw new AuthError(401, 'unknown connection');
+    const now = clock();
+    const id = await verifyConnectionAssertion(assertion, idp, now);
+    if (!store.getTenant(id.tenantId)) throw new AuthError(401, 'unknown tenant');
+
+    // Match by externalId first; email is only a fallback for accounts with no externalId yet.
+    let user = store.findUserByExternalId(id.tenantId, id.subject);
+    if (!user) {
+      const byEmail = store.findUserByEmail(id.tenantId, id.email);
+      if (byEmail && byEmail.externalId !== null && byEmail.externalId !== id.subject) {
+        throw new AuthError(401, 'account_conflict: externalId mismatch');
+      }
+      if (!id.emailVerified) throw new AuthError(401, 'email_verified required to provision or link an account by email');
+      user = byEmail;
+    }
+    if (user && !user.active) throw new AuthError(403, 'user is deactivated');
+
+    if (!user) {
+      // JIT provisioning is OFF by default on the per-connection endpoint.
+      if (idp.jitEnabled !== true) throw new AuthError(403, 'jit_provisioning_disabled');
+      if (idp.allowedEmailDomains && idp.allowedEmailDomains.length > 0) {
+        const domain = id.email.slice(id.email.lastIndexOf('@') + 1).toLowerCase();
+        if (!idp.allowedEmailDomains.some((d) => d.toLowerCase() === domain)) {
+          throw new AuthError(403, 'email domain not allowed for JIT provisioning');
+        }
+      }
+      user = store.createUser(id.tenantId, { externalId: id.subject, email: id.email, displayName: id.displayName, role: id.role, groups: id.groups, now });
+    } else {
+      if (user.externalId === null) {
+        // Bind the verified identity; the stored (SCIM) role stays authoritative by default.
+        user = store.updateUser(id.tenantId, user.id, { externalId: id.subject }, now)!;
+      }
+      // SCIM owns roles unless the connection opts into group-to-role re-mapping.
+      if (idp.roleAuthority === 'idp-groups' && id.role !== user.role) {
+        user = store.updateUser(id.tenantId, user.id, { role: id.role }, now)!;
+      }
+    }
+    store.appendAudit(id.tenantId, { actorId: user.id, action: 'auth.sso.login', resource: `user/${user.id}`, detail: { protocol: id.protocol, issuer: id.issuer, connectionId, role: user.role }, now });
+    const ttl = opts.sessionTtlSeconds;
+    const token = issueSessionToken(user, { secret: opts.sessionSecret, now, ...(ttl !== undefined ? { ttlSeconds: ttl } : {}) });
+    send(res, 200, { token, tokenType: 'Bearer', user: { id: user.id, tenantId: user.tenantId, email: user.email, role: user.role } });
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://control-plane.local');
     const method = req.method ?? 'GET';
@@ -252,6 +313,8 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
       return send(res, 200, renderDashboardHtml(nonce), 'text/html; charset=utf-8', { 'Content-Security-Policy': dashboardCsp(nonce) });
     }
     if (path === '/api/v1/auth/sso' && method === 'POST') return ssoLogin(req, res);
+    const ssoConnectionMatch = /^\/api\/v1\/auth\/sso\/([^/]+)$/.exec(path);
+    if (ssoConnectionMatch && method === 'POST') return ssoLoginByConnection(req, res, decodeURIComponent(ssoConnectionMatch[1]!));
 
     if (path === '/scim/v2/Users' || path.startsWith('/scim/v2/Users/')) {
       const actor = authenticate(req);
@@ -269,6 +332,29 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
       const user = store.getUser(tenantId, actor.userId)!;
       const tenant = store.getTenant(tenantId)!;
       return send(res, 200, { userId: user.id, email: user.email, role: user.role, tenantId, tenantName: tenant.name, signingPublicKeyPem: tenant.signingPublicKeyPem });
+    }
+
+    const linkUserMatch = /^\/api\/v1\/admin\/users\/([^/]+)\/link$/.exec(path);
+    if (linkUserMatch && method === 'POST') {
+      // org-admin only, within the actor's own tenant (the target id is tenant-scoped below).
+      requirePermission(actor, 'link-user', actor.tenantId);
+      const userId = decodeURIComponent(linkUserMatch[1]!);
+      const { externalId } = parse(LinkUserBody, await readJson(req, maxBody));
+      const now = clock();
+      const target = store.getUser(actor.tenantId, userId);
+      if (!target) throw new HttpError(404, 'user not found');
+      const holder = store.findUserByExternalId(actor.tenantId, externalId);
+      if (holder && holder.id !== userId) throw new HttpError(409, 'externalId already bound to another user');
+      const oldExternalId = target.externalId;
+      const updated = store.updateUser(actor.tenantId, userId, { externalId }, now)!;
+      store.appendAudit(actor.tenantId, {
+        actorId: actor.userId,
+        action: 'admin.user.link',
+        resource: `user/${userId}`,
+        detail: { actorId: actor.userId, targetUserId: userId, oldExternalId, newExternalId: externalId, timestamp: now.toISOString() },
+        now,
+      });
+      return send(res, 200, { user: { id: updated.id, tenantId: updated.tenantId, externalId: updated.externalId, email: updated.email, role: updated.role } });
     }
 
     if (path === '/api/v1/capabilities') {

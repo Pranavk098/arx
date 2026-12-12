@@ -8,7 +8,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createPrivateKey, X509Certificate } from 'node:crypto';
+import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
 import {
   AttestationBundleSchema,
   DeltaScorecardSchema,
@@ -32,10 +32,17 @@ import {
   type SigningMode,
 } from './dsse.js';
 import {
+  assuranceLevelExceeds,
+  deriveVerifiedAssuranceLevel,
+  EVIDENCE_CHAIN_FILE,
+  type EvidenceChainManifest,
+} from './evidence-chain.js';
+import {
   generateInTotoScorecard,
   SCORECARD_PREDICATE_TYPE,
   validateAssuranceEvidence,
   type AssuranceEvidence,
+  type AssuranceLevel,
   type InTotoScorecardStatement,
 } from './intoto.js';
 import { generateSlsaProvenance, IN_TOTO_STATEMENT_TYPE, SLSA_PROVENANCE_PREDICATE_TYPE, type PolicyPackRef, type SlsaProvenanceStatement } from './slsa.js';
@@ -49,7 +56,8 @@ export const BUNDLE_FILES = {
 } as const;
 
 export type BundleFileName = (typeof BUNDLE_FILES)[keyof typeof BUNDLE_FILES];
-export type BundleFiles = Record<BundleFileName, string>;
+/** The five required documents, plus the optional `evidence-chain.json` copy of the signed chain (v1.6+). */
+export type BundleFiles = Record<BundleFileName, string> & { [EVIDENCE_CHAIN_FILE]?: string };
 
 /** Exit code for any attestation verification failure (frozen CLI contract: 5 = hardening/attest). */
 export const ATTEST_FAILURE_EXIT_CODE = 5 as const;
@@ -76,6 +84,10 @@ export interface CreateAttestationBundleInput {
   now?: Date;
   /** Optional assurance overrides; defaults are derived from the scorecard and validated fail-closed before signing. */
   assurance?: Partial<AssuranceEvidence>;
+  /** Optional verifiable evidence chain: signed into the statement and written as `evidence-chain.json`. */
+  evidenceChain?: EvidenceChainManifest | null;
+  /** Ed25519 key for detector attestations; defaults to the signer's public key when the signer is Ed25519. */
+  detectorPublicKeyPem?: string;
   /** When set, all five files are written here. */
   outputDir?: string;
 }
@@ -136,6 +148,12 @@ export function createAttestationBundle(input: CreateAttestationBundleInput): Cr
     },
     bundleMeta,
     assurance: input.assurance,
+    evidenceChain: input.evidenceChain ?? null,
+    evidenceChainPublicKeyPem:
+      input.detectorPublicKeyPem ??
+      (input.evidenceChain && algorithm === 'ed25519'
+        ? createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString()
+        : undefined),
   });
   const statementText = canonicalDocument(statement);
 
@@ -178,6 +196,7 @@ export function createAttestationBundle(input: CreateAttestationBundleInput): Cr
     [BUNDLE_FILES.scorecard]: statementText,
     [BUNDLE_FILES.envelope]: envelopeText,
   } as BundleFiles;
+  if (statement.predicate.evidenceChain) files[EVIDENCE_CHAIN_FILE] = canonicalDocument(statement.predicate.evidenceChain);
 
   const result: CreateAttestationBundleResult = { bundle, files, aibom, provenance, statement, envelope };
   if (input.outputDir) {
@@ -198,6 +217,11 @@ export function readAttestationBundle(dir: string): Partial<BundleFiles> {
       // Missing file: reported by verifyAttestationBundle.
     }
   }
+  try {
+    out[EVIDENCE_CHAIN_FILE] = readFileSync(path.join(dir, EVIDENCE_CHAIN_FILE)).toString('utf8');
+  } catch {
+    // Optional (v1.6+ bundles with an evidence chain only).
+  }
   return out;
 }
 
@@ -217,11 +241,20 @@ export interface VerifyAttestationBundleResult {
   assurance?: AssuranceEvidence;
   /** The signed scorecard's verdict (e.g. PASS, INSUFFICIENT_EVIDENCE), whenever the signed statement was readable. */
   scorecardVerdict?: string;
+  /** Assurance level recomputed from verified evidence (always set once the signed statement is readable). */
+  derivedAssuranceLevel?: AssuranceLevel;
+  /** The signed, self-declared assurance level, when present. */
+  declaredAssuranceLevel?: AssuranceLevel;
 }
+
+/** Alias: the attestation-bundle verification report. */
+export type BundleVerificationReport = VerifyAttestationBundleResult;
 
 export interface VerifyAttestationBundleOptions {
   /** PEM public key or X.509 certificate of the expected signer. */
   publicKeyPem: string;
+  /** Ed25519 key for detector-attestation signatures; defaults to `publicKeyPem`. */
+  detectorPublicKeyPem?: string;
 }
 
 function parseJson(text: string | undefined): unknown {
@@ -245,6 +278,8 @@ export function verifyAttestationBundle(
     return ok;
   };
   let scorecardVerdict: string | undefined;
+  let derivedAssuranceLevel: AssuranceLevel | undefined;
+  let declaredAssuranceLevel: AssuranceLevel | undefined;
   const finish = (bundle?: AttestationBundle, assurance?: AssuranceEvidence): VerifyAttestationBundleResult => {
     const errors = checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name}: ${c.detail}` : c.name));
     const ok = errors.length === 0;
@@ -252,6 +287,8 @@ export function verifyAttestationBundle(
     if (bundle) res.bundle = bundle;
     if (ok && assurance) res.assurance = assurance;
     if (scorecardVerdict !== undefined) res.scorecardVerdict = scorecardVerdict;
+    if (derivedAssuranceLevel !== undefined) res.derivedAssuranceLevel = derivedAssuranceLevel;
+    if (declaredAssuranceLevel !== undefined) res.declaredAssuranceLevel = declaredAssuranceLevel;
     return res;
   };
 
@@ -357,6 +394,33 @@ export function verifyAttestationBundle(
       countOk ? undefined : `assurance.taskCount ${assurance.taskCount} exceeds scorecard validity.validTrials ${validTrials}`,
     );
     if (assuranceErrors.length === 0 && countOk && verdictOk) verifiedAssurance = assurance;
+  }
+
+  // 6. Evidence chain (v1.6+): ALWAYS recompute the earned level; fail closed on inflation or a bad chain.
+  if (p) {
+    const chain = p.evidenceChain;
+    const derived = deriveVerifiedAssuranceLevel(p.scorecard ?? {}, chain ?? null, assurance ?? null, {
+      publicKeyPem: chain !== undefined ? (opts.detectorPublicKeyPem ?? opts.publicKeyPem) : undefined,
+    });
+    derivedAssuranceLevel = derived.derivedAssuranceLevel;
+    declaredAssuranceLevel = derived.declaredAssuranceLevel;
+    const chainFile = files[EVIDENCE_CHAIN_FILE];
+    if (chain !== undefined) {
+      check('evidence-chain-valid', derived.chainErrors.length === 0, derived.chainErrors.length > 0 ? derived.chainErrors.join('; ') : undefined);
+      if (chainFile !== undefined) {
+        check('evidence-chain-binding', chainFile === canonicalDocument(chain), `${EVIDENCE_CHAIN_FILE} must equal the signed evidence chain byte-for-byte`);
+      }
+    } else if (chainFile !== undefined) {
+      check('evidence-chain-binding', false, `${EVIDENCE_CHAIN_FILE} present but the signed statement carries no evidence chain`);
+    }
+    if (declaredAssuranceLevel !== undefined) {
+      const inflated = assuranceLevelExceeds(declaredAssuranceLevel, derived.derivedAssuranceLevel);
+      check(
+        'derived-assurance-level',
+        !inflated,
+        inflated ? `declared ${declaredAssuranceLevel} exceeds evidence-derived ${derived.derivedAssuranceLevel} (${derived.notes.join('; ')})` : undefined,
+      );
+    }
   }
 
   return finish(bundle, verifiedAssurance);

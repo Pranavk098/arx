@@ -102,3 +102,14 @@ export {
   type PublishVerifiedPrOptions,
   type PublishVerifiedPrResult,
 } from './git-pr.js';
+export {
+  ownersFor,
+  parseCodeowners,
+  planRemediationCampaign,
+  type CampaignBatch,
+  type CampaignFinding,
+  type CampaignOwnerSummary,
+  type CodeownerRule,
+  type RemediationCampaignOptions,
+  type RemediationCampaignPlan,
+} from './campaign.js';

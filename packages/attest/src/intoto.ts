@@ -5,6 +5,7 @@
  */
 import { DeltaScorecardSchema, EVIDENCE_DISCLAIMER, type DeltaScorecard, type HardeningPatch } from '@arx-sec/ir';
 import { jsonDigest } from './canonical.js';
+import { assuranceLevelExceeds, deriveVerifiedAssuranceLevel, type EvidenceChainManifest } from './evidence-chain.js';
 import { IN_TOTO_STATEMENT_TYPE, type InTotoSubject } from './slsa.js';
 
 export const SCORECARD_PREDICATE_TYPE = 'https://arx-sec.dev/attestation/delta-scorecard/v0.1' as const;
@@ -171,6 +172,8 @@ export interface ScorecardPredicate {
   evidence: { aibom: EvidenceRef; provenance: EvidenceRef } | null;
   /** bundle.json fields known before signing, so they are signature-bound too. */
   bundleMeta: BundleMeta | null;
+  /** Verifiable evidence chain (v1.6+; absent in older bundles): digests + signed detector attestations. */
+  evidenceChain?: EvidenceChainManifest;
   evidenceDisclaimer: typeof EVIDENCE_DISCLAIMER;
 }
 
@@ -199,6 +202,10 @@ export interface GenerateInTotoScorecardInput {
   bundleMeta?: BundleMeta | null;
   /** Optional assurance overrides; defaults are derived honestly from the scorecard. */
   assurance?: Partial<AssuranceEvidence>;
+  /** Optional evidence chain; embedded in the signed predicate. The declared level may never exceed what it earns. */
+  evidenceChain?: EvidenceChainManifest | null;
+  /** Ed25519 key that detector attestations must verify against (required signatures when given). */
+  evidenceChainPublicKeyPem?: string;
 }
 
 export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): InTotoScorecardStatement {
@@ -219,6 +226,18 @@ export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): In
   if (assuranceErrors.length > 0) {
     throw new Error(`generateInTotoScorecard: invalid assurance evidence: ${assuranceErrors.join('; ')}`);
   }
+  const evidenceChain = input.evidenceChain ?? undefined;
+  if (evidenceChain) {
+    const derived = deriveVerifiedAssuranceLevel(scorecard, evidenceChain, assurance, { publicKeyPem: input.evidenceChainPublicKeyPem });
+    if (derived.chainErrors.length > 0) {
+      throw new Error(`generateInTotoScorecard: invalid evidence chain: ${derived.chainErrors.join('; ')}`);
+    }
+    if (assuranceLevelExceeds(assurance.level, derived.derivedAssuranceLevel)) {
+      throw new Error(
+        `generateInTotoScorecard: declared ${assurance.level} exceeds evidence-derived ${derived.derivedAssuranceLevel} (${derived.notes.join('; ')})`,
+      );
+    }
+  }
 
   return {
     _type: IN_TOTO_STATEMENT_TYPE,
@@ -238,6 +257,7 @@ export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): In
         : null,
       evidence: input.evidence ?? null,
       bundleMeta: input.bundleMeta ?? null,
+      ...(evidenceChain ? { evidenceChain } : {}),
       evidenceDisclaimer: EVIDENCE_DISCLAIMER,
     },
   };

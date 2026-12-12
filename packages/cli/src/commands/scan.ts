@@ -5,16 +5,31 @@ import { parseArgs } from 'node:util';
 import { generateSarifReport } from '@arx-sec/attest';
 import { validateCedarPolicies } from '@arx-sec/cedar-proxy';
 import { runStaticGate } from '@arx-sec/static-gate';
-import { generateCompositeCedarPolicy, scanWorkflowRepo, type WorkflowScanResult } from '@arx-sec/workflow-scanner';
+import {
+  generateCompositeCedarPolicy,
+  generateInlinePrSuggestions,
+  scanWorkflowIncremental,
+  scanWorkflowRepo,
+  writeBaseline,
+  type IncrementalScanResult,
+  type WorkflowScanResult,
+} from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import { renderPrComment, renderScanTable } from '../format.js';
 import type { CliIo, ExitCode } from '../io.js';
 import { fail, ingestDirs, noSkillsMessage, resolvePath, resolvePolicy, resolveSkillDirs } from './shared.js';
 
-function renderCodeTable(res: WorkflowScanResult): string {
+type CodeScanReport = Pick<WorkflowScanResult, 'verdict' | 'filesScanned' | 'findings' | 'droppedProofs' | 'elapsedMs' | 'warnings'>;
+
+function renderCodeTable(res: CodeScanReport, inc?: IncrementalScanResult): string {
   const lines: string[] = [
     `ARX Code & Workflow Scan — ${res.verdict} (${res.filesScanned} file(s), ${res.findings.length} grounded finding(s), ${res.droppedProofs.length} dropped, ${res.elapsedMs}ms)`,
   ];
+  if (inc) {
+    lines.push(
+      `  ${inc.mode} scan: ${inc.changedFiles.length} changed, ${inc.impactedFiles.length} impacted file(s); cache ${inc.cacheHits} hit(s) / ${inc.cacheMisses} miss(es); ${inc.grandfatheredCount} baseline finding(s) grandfathered`,
+    );
+  }
   for (const w of res.warnings) lines.push(`  [WARN] ${w}`);
   if (res.findings.length === 0) {
     lines.push('  No WF-* findings detected.');
@@ -51,7 +66,7 @@ export function emitCompositeCedar(
   return { path: outPath, policyCount: res.policyCount, valid: true, ruleIdsCovered: res.ruleIdsCovered };
 }
 
-function buildWorkflowSarif(res: WorkflowScanResult): Record<string, unknown> {
+function buildWorkflowSarif(res: Pick<WorkflowScanResult, 'findings'>): Record<string, unknown> {
   const level = (sev: string) => (sev === 'critical' || sev === 'high' ? 'error' : sev === 'medium' ? 'warning' : 'note');
   const ruleMap = new Map<string, { id: string; name: string; shortDescription: { text: string } }>();
   for (const f of res.findings) {
@@ -112,6 +127,11 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       'no-trust-repo-config': { type: 'boolean' },
       'policy-sig': { type: 'string' },
       'policy-pubkey': { type: 'string' },
+      'changed-since': { type: 'string' },
+      'cache-dir': { type: 'string' },
+      baseline: { type: 'string' },
+      'write-baseline': { type: 'string' },
+      'emit-suggestions': { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -119,10 +139,15 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
   if (values.code) {
     if (positionals.length > 1) return fail(io, 'scan --code accepts at most one <dir>');
     const targetDir = resolvePath(io.cwd, positionals[0] ?? '.');
-    let codeRes: WorkflowScanResult;
+    let codeRes: Omit<WorkflowScanResult, 'findingProofs'>;
+    let inc: IncrementalScanResult | undefined;
     let cedarPolicy: EmittedCedarPolicy | undefined;
+    if (values['write-baseline'] && values['changed-since']) {
+      return fail(io, '--write-baseline records every finding in the repository; it cannot be combined with --changed-since');
+    }
+    const incremental = Boolean(values['changed-since'] || values['cache-dir'] || values.baseline || values['write-baseline']);
     try {
-      codeRes = scanWorkflowRepo(targetDir, {
+      const scanOpts = {
         includeTests: Boolean(values['include-tests']),
         ...(values.ignore && values.ignore.length > 0 ? { ignorePatterns: values.ignore } : {}),
         ...(values['no-arxignore'] ? { respectArxignore: false } : {}),
@@ -137,7 +162,24 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
                 : readFileSync(resolvePath(io.cwd, values['policy-pubkey']), 'utf8'),
             }
           : {}),
-      });
+      };
+      if (incremental) {
+        inc = scanWorkflowIncremental(targetDir, {
+          ...scanOpts,
+          ...(values['changed-since'] ? { changedSince: values['changed-since'] } : {}),
+          ...(values['cache-dir'] ? { cacheDir: resolvePath(io.cwd, values['cache-dir']) } : {}),
+          ...(values.baseline ? { baseline: resolvePath(io.cwd, values.baseline) } : {}),
+        });
+        codeRes = inc;
+        if (values['write-baseline']) writeBaseline(resolvePath(io.cwd, values['write-baseline']), inc.allFindings);
+      } else {
+        codeRes = scanWorkflowRepo(targetDir, scanOpts);
+      }
+      if (values['emit-suggestions']) {
+        const out = resolvePath(io.cwd, values['emit-suggestions']);
+        const sug = generateInlinePrSuggestions(targetDir, codeRes.findings);
+        writeFileSync(out, out.toLowerCase().endsWith('.md') ? sug.markdown : `${JSON.stringify(sug, null, 2)}\n`);
+      }
       if (values['emit-cedar']) {
         cedarPolicy = emitCompositeCedar(targetDir, codeRes.findings, resolvePath(io.cwd, values['emit-cedar']), values['allow-host'] ?? []);
       }
@@ -151,7 +193,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
     }
     const text = values.json
       ? `${JSON.stringify({ ...report, ...(cedarPolicy ? { cedarPolicy } : {}), ...(values.graph ? { graphPath: resolvePath(io.cwd, values.graph) } : {}) }, null, 2)}\n`
-      : `${renderCodeTable(codeRes)}${cedarPolicy ? `  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n` : ''}`;
+      : `${renderCodeTable(codeRes, inc)}${cedarPolicy ? `  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n` : ''}`;
     if (values.out) writeFileSync(resolvePath(io.cwd, values.out), text);
     else io.stdout.write(text);
     return codeRes.exitCode;

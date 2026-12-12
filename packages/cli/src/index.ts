@@ -5,6 +5,7 @@
  * in-process (and `node dist/bin.js` wires the same runner to the real process). Exit codes
  * are frozen: 0 pass · 1 runtime/usage · 2 L1 · 3 escape · 4 regression · 5 hardening/attest · 10 evidence.
  */
+import { auditPackCommand } from './commands/audit-pack.js';
 import { COMMANDS } from './commands/index.js';
 import { defaultIo, type CliIo, type ExitCode } from './io.js';
 import { HELP_TEXT, VERSION } from './usage.js';
@@ -13,6 +14,9 @@ export type { CliIo, ExitCode } from './io.js';
 export { renderPrComment, renderScanTable } from './format.js';
 export { COMMANDS } from './commands/index.js';
 export { HELP_TEXT, VERSION } from './usage.js';
+
+// `audit-pack` (v1.6.0): registered here so the shared command table stays untouched.
+COMMANDS['audit-pack'] = { run: auditPackCommand };
 
 export async function runCli(argv: string[], io: CliIo = defaultIo()): Promise<ExitCode> {
   const first = argv[0];

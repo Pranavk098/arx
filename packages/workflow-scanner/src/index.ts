@@ -79,3 +79,26 @@ export {
   type CompositeCedarResult,
 } from './composite-cedar.js';
 export * from './graph/index.js';
+export {
+  buildBaseline,
+  computeRulepackDigest,
+  expandOneHopImpact,
+  filterNewFindings,
+  fingerprintFinding,
+  listChangedFilesSince,
+  loadBaseline,
+  ScanCache,
+  scanWorkflowIncremental,
+  writeBaseline,
+  type BaselineFingerprint,
+  type IncrementalScanOptions,
+  type IncrementalScanResult,
+  type ScanBaseline,
+} from './incremental.js';
+export {
+  generateInlinePrSuggestions,
+  type InlinePrSuggestion,
+  type InlinePrSuggestionFix,
+  type InlinePrSuggestionReport,
+  type InlinePrUnfixable,
+} from './pr-suggestions.js';
