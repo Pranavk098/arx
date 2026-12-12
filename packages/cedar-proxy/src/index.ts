@@ -48,6 +48,37 @@ export {
 } from './native-hook.js';
 
 export {
+  parseShellCommand,
+  type ShellParseOptions,
+  type ShellAstAnalysis,
+  type ShellInterpreterPayload,
+  type ShellWordNode,
+  type ShellRedirectNode,
+  type ShellCommandNode,
+  type ShellPipelineNode,
+  type ShellAndOrNode,
+  type ShellListNode,
+} from './shell-ast.js';
+
+export {
+  CEDAR_POLICY_SIG_SCHEMA,
+  policySha256,
+  signedPolicyMessage,
+  ed25519KeyId,
+  signCedarPolicy,
+  verifyCedarPolicy,
+  verifyPolicyDigest,
+  verifyHookSettingsIntegrity,
+  generateManagedHookSettings,
+  policyIntegrityDenyOutput,
+  type SignedCedarPolicy,
+  type PolicyVerification,
+  type HookIntegrityIssueCode,
+  type HookIntegrityReport,
+  type ManagedHookSettingsOptions,
+} from './policy-integrity.js';
+
+export {
   HashChainedAuditLog,
   verifyAuditChain,
   appendAuditRecordToFile,

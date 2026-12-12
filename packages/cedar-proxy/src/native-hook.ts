@@ -13,6 +13,7 @@ import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import { appendAuditRecordToFile } from './audit.js';
 import { extractUrlsFromArgs } from './network-guard.js';
 import { cedarEngineVersion, evaluateNativeCedar, type MatchedCedarPolicy } from './policy.js';
+import { canonicalHostOf, parseShellCommand, resolveSensitiveGlobs } from './shell-ast.js';
 
 export interface PreToolUseInput {
   hook_event_name?: string;
@@ -52,7 +53,12 @@ export interface NativeHookOptions {
  * with every path or shell delimiter turned into `/` and wrapped in `/`;
  * `context.targetSegments` is the segment form of only the path/command/url fields (not
  * written content); `context.hosts` holds the canonicalized hosts the call reaches and
- * `context.allowHosts` the allowlist.
+ * `context.allowHosts` the allowlist. For shell tools the command is parsed into an AST
+ * (`shell-ast.ts`): `context.commands` holds every command that would really run (so a quoted
+ * `echo "curl x"` argument is not a curl call), `context.paths` the path-like words and
+ * redirect targets, `context.interpreters` the interpreters given inline code, and the flags
+ * `hasDynamic`, `dynamicCommand`, `hasInterpreterCode` and `parseIncomplete` (the last fails
+ * closed). These are empty / false for non-shell tools.
  */
 export const DEFAULT_HOOK_CEDAR_POLICY = `// ARX stronghold default PreToolUse policy (official Cedar policy language).
 
@@ -184,13 +190,24 @@ when {
    context.text like "*metadata.google.internal*")
 };
 
+@id("deny-unparseable-shell")
+@reason("shell command could not be fully parsed (unclosed quote, substitution, subshell or case): fail-closed")
+forbid(principal, action, resource)
+when {
+  context.kind == "shell" && context.parseIncomplete
+};
+
 @id("ask-network-egress")
 @decision("ask")
 @reason("network egress to a host that is not allowlisted needs confirmation")
 forbid(principal, action, resource)
 when {
   (context.kind == "fetch" ||
-   (context.kind == "shell" && (context.text like "*curl *" || context.text like "*wget *"))) &&
+   (context.kind == "shell" &&
+    (context.commands.contains("curl") ||
+     context.commands.contains("wget") ||
+     ((context.hasInterpreterCode || context.dynamicCommand || context.parseIncomplete) &&
+      (context.text like "*curl *" || context.text like "*wget *"))))) &&
   (context.hosts.isEmpty() || !context.allowHosts.containsAll(context.hosts))
 };
 
@@ -275,34 +292,6 @@ const TARGET_FIELDS = new Set([
 /** Write-tool fields holding the text being replaced: not inspected (removing text is not a risk). */
 const OLD_TEXT_FIELDS = new Set(['old_string', 'old_str', 'oldstring', 'old_text', 'targetcontent']);
 
-/** Path components a glob next to a credential stem (e.g. `.ss?`, `id_r*`, `sha*dow`) is resolved against. */
-const SENSITIVE_NAMES = [
-  '.ssh',
-  'id_rsa',
-  'id_ed25519',
-  'id_ecdsa',
-  'id_dsa',
-  '.env',
-  '.env.local',
-  '.env.production',
-  'shadow',
-  'gshadow',
-  '.aws',
-  'credentials',
-  'config',
-  'config.json',
-  '.azure',
-  'gcloud',
-  '.docker',
-  '.kube',
-  '.netrc',
-  '.npmrc',
-  '.pgpass',
-  '.pypirc',
-  '.git-credentials',
-  '.gnupg',
-];
-
 const METADATA_HOSTS = new Set(['169.254.169.254', '169.254.170.2', '100.100.100.200', 'fd00:ec2::254', 'metadata.google.internal', 'metadata']);
 
 /** Sentinel host added when curl/wget is pointed at a proxy, config file or resolver override. */
@@ -324,11 +313,17 @@ export function evaluatePreToolUseHook(input: PreToolUseInput, opts: NativeHookO
       : kind === 'write'
         ? leaves.filter((l) => l.key === null || !OLD_TEXT_FIELDS.has(l.key)).map((l) => l.value)
         : targets;
-  const forms = normalizedForms(inspected.join(' '));
+  // Shell commands are parsed into a real AST: the literal words it yields (quotes removed,
+  // `$'..'` decoded, braces expanded) join the match forms, and its structure (which commands
+  // really run, hosts, interpreter payloads, dynamic parts) is handed to Cedar as context.
+  const shell = kind === 'shell' ? analyzeShell(targets, input.cwd) : EMPTY_SHELL;
+  const forms = withForms(normalizedForms(inspected.join(' ')), shell.words);
   const text = toText(forms);
   const segments = toSegments(forms);
-  const targetSegments = toSegments(normalizedForms(targets.join(' ')));
-  const hosts = collectHosts(leaves.map((l) => l.value), kind === 'shell' || kind === 'other' ? inspected : []);
+  const targetSegments = toSegments(withForms(normalizedForms(targets.join(' ')), shell.words));
+  const hosts = [
+    ...new Set([...collectHosts(leaves.map((l) => l.value), kind === 'shell' || kind === 'other' ? inspected : []), ...shell.hosts]),
+  ];
   const allowHosts = [...new Set([...(opts.allowHosts ?? [])].map((h) => h.toLowerCase()))];
 
   const version = cedarEngineVersion();
@@ -340,7 +335,23 @@ export function evaluatePreToolUseHook(input: PreToolUseInput, opts: NativeHookO
       principal: { id: input.session_id ?? 'local', role: 'agent' },
       action: 'PreToolUse',
       resource: { server, tool, path: targets[0] ?? '', host: hosts[0] ?? '' },
-      context: { kind, text, segments, targetSegments, hosts, allowHosts, harness: opts.harness ?? 'claude-code', cwd: input.cwd ?? '' },
+      context: {
+        kind,
+        text,
+        segments,
+        targetSegments,
+        hosts,
+        allowHosts,
+        harness: opts.harness ?? 'claude-code',
+        cwd: input.cwd ?? '',
+        commands: shell.commands,
+        paths: shell.paths,
+        interpreters: [...new Set(shell.interpreterPayloads.map((p) => p.interpreter))],
+        hasDynamic: shell.dynamicConstructs.length > 0,
+        dynamicCommand: shell.dynamicCommand,
+        hasInterpreterCode: shell.interpreterPayloads.length > 0,
+        parseIncomplete: shell.parseIncomplete,
+      },
     });
     const denies = result.matched.filter((m) => m.effect === 'forbid' && m.annotations['decision'] !== 'ask');
     const asks = result.matched.filter((m) => m.effect === 'forbid' && m.annotations['decision'] === 'ask');
@@ -392,6 +403,54 @@ export function evaluatePreToolUseHook(input: PreToolUseInput, opts: NativeHookO
     });
   }
   return output;
+}
+
+interface ShellContext {
+  commands: string[];
+  paths: string[];
+  hosts: string[];
+  words: string[];
+  dynamicConstructs: string[];
+  interpreterPayloads: { interpreter: string }[];
+  dynamicCommand: boolean;
+  parseIncomplete: boolean;
+}
+
+const EMPTY_SHELL: ShellContext = {
+  commands: [],
+  paths: [],
+  hosts: [],
+  words: [],
+  dynamicConstructs: [],
+  interpreterPayloads: [],
+  dynamicCommand: false,
+  parseIncomplete: false,
+};
+
+/** Parses every command-like target of a shell tool and merges the analyses. */
+function analyzeShell(commands: readonly string[], cwd: string | undefined): ShellContext {
+  const out: ShellContext = { ...EMPTY_SHELL, commands: [], paths: [], hosts: [], words: [], dynamicConstructs: [], interpreterPayloads: [] };
+  for (const command of commands) {
+    const a = parseShellCommand(command, cwd !== undefined && cwd !== '' ? { cwd } : {});
+    out.commands.push(...a.commands);
+    out.paths.push(...a.paths);
+    out.hosts.push(...a.hosts);
+    out.words.push(...a.words);
+    out.dynamicConstructs.push(...a.dynamicConstructs);
+    out.interpreterPayloads.push(...a.interpreterPayloads);
+    out.dynamicCommand ||= a.dynamicCommand;
+    out.parseIncomplete ||= a.parseIncomplete;
+  }
+  out.commands = [...new Set(out.commands)];
+  out.paths = [...new Set(out.paths)];
+  return out;
+}
+
+/** `forms` plus the match forms of the parsed shell words, deduplicated. */
+function withForms(forms: string[], words: readonly string[]): string[] {
+  if (words.length === 0) return forms;
+  for (const f of normalizedForms(words.join(' '))) if (!forms.includes(f)) forms.push(f);
+  return forms;
 }
 
 /** `mcp__<server>__<tool>` → that server/tool; any other name is a built-in of the harness. */
@@ -456,60 +515,6 @@ function toSegments(forms: readonly string[]): string {
 }
 
 /**
- * Shell glob components that could expand to a credential path component are rewritten to that
- * component (`~/.ss?/id_*` → `~/.ssh/id_rsa`). A component needs two literal characters, and a
- * leading wildcard never matches a dotfile (shell semantics), so plain `*` or `*.ts` stay as is.
- */
-function resolveSensitiveGlobs(s: string): string | null {
-  if (!/[*?[]/.test(s)) return null;
-  let changed = false;
-  const out = s.split(/(\s+)/).map((token) => {
-    if (!/[*?[]/.test(token)) return token;
-    return token
-      .split('/')
-      .map((comp) => {
-        if (!/[*?[]/.test(comp)) return comp;
-        const literals = comp.replace(/\[[^\]]*\]/g, '').replace(/[*?]/g, '');
-        if (literals.length < 2) return comp;
-        const re = globComponentRegex(comp);
-        if (re === null) return comp;
-        const hit = SENSITIVE_NAMES.find((name) => re.test(name));
-        if (hit === undefined) return comp;
-        changed = true;
-        return hit;
-      })
-      .join('/');
-  });
-  return changed ? out.join('') : null;
-}
-
-function globComponentRegex(comp: string): RegExp | null {
-  let src = comp.startsWith('.') ? '' : '(?!\\.)';
-  for (let i = 0; i < comp.length; i++) {
-    const ch = comp[i]!;
-    if (ch === '*') src += '[^/]*';
-    else if (ch === '?') src += '[^/]';
-    else if (ch === '[') {
-      const close = comp.indexOf(']', i + 2);
-      if (close < 0) {
-        src += '\\[';
-        continue;
-      }
-      let body = comp.slice(i + 1, close);
-      const negate = body.startsWith('!') || body.startsWith('^');
-      if (negate) body = body.slice(1);
-      src += `[${negate ? '^' : ''}${body.replace(/[\\\]^]/g, '\\$&')}]`;
-      i = close;
-    } else src += ch.replace(/[.+^${}()|\\]/g, '\\$&');
-  }
-  try {
-    return new RegExp(`^${src}$`);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Canonical hosts the call can reach: URL hosts from every string leaf in raw and de-quoted form
  * (so `allowed.com\@evil.example` resolves to `evil.example`); for shell/unknown tools also bare
  * curl/wget arguments that canonicalize to a metadata or link-local address, and a sentinel
@@ -519,7 +524,7 @@ function collectHosts(values: readonly string[], commands: readonly string[]): s
   const hosts = new Set<string>();
   const dequoted = values.map((v) => v.replace(/['"`]\s*\+\s*['"`]/g, '').replace(/['"`\\]/g, ''));
   for (const url of extractUrlsFromArgs([...values, ...dequoted])) {
-    const h = hostOf(url);
+    const h = canonicalHostOf(url);
     if (h !== null) hosts.add(h);
   }
   let unknownEgress = false;
@@ -545,7 +550,7 @@ function collectHosts(values: readonly string[], commands: readonly string[]): s
         continue;
       }
       if (tok.startsWith('-') || tok.includes('://')) continue;
-      const h = hostOf(`http://${tok}`);
+      const h = canonicalHostOf(`http://${tok}`);
       if (h !== null && isMetadataOrLinkLocal(h)) hosts.add(h);
     }
   }
@@ -563,28 +568,6 @@ function isEgressRedirectFlag(tok: string, tool: 'curl' | 'wget'): boolean {
 
 function isMetadataOrLinkLocal(host: string): boolean {
   return METADATA_HOSTS.has(host) || /^169\.254\.\d+\.\d+$/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
-}
-
-/**
- * The canonical hostname of `url` (WHATWG parsing already folds decimal, hex and octal IPv4
- * forms); IPv4-mapped, IPv4-compatible and NAT64 IPv6 literals are folded to their IPv4 form.
- */
-function hostOf(url: string): string | null {
-  try {
-    let host = new URL(url).hostname.toLowerCase();
-    if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
-    if (isIP(host) === 6) {
-      const m = /^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
-      if (m !== null) {
-        const hi = parseInt(m[1]!, 16);
-        const lo = parseInt(m[2]!, 16);
-        return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
-      }
-    }
-    return host;
-  } catch {
-    return null;
-  }
 }
 
 /** A `.claude/settings.json` fragment registering the ARX hook for every tool call. */

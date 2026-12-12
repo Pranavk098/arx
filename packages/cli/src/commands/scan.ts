@@ -1,5 +1,5 @@
 /** `arx scan <dir...>` — L1 deterministic static gate & `--code` workflow scanner (exit 0 PASS / 2 FAIL_L1). */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { generateSarifReport } from '@arx-sec/attest';
@@ -15,6 +15,7 @@ function renderCodeTable(res: WorkflowScanResult): string {
   const lines: string[] = [
     `ARX Code & Workflow Scan — ${res.verdict} (${res.filesScanned} file(s), ${res.findings.length} grounded finding(s), ${res.droppedProofs.length} dropped, ${res.elapsedMs}ms)`,
   ];
+  for (const w of res.warnings) lines.push(`  [WARN] ${w}`);
   if (res.findings.length === 0) {
     lines.push('  No WF-* findings detected.');
     return `${lines.join('\n')}\n`;
@@ -107,6 +108,10 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       rules: { type: 'string' },
       'emit-cedar': { type: 'string' },
       graph: { type: 'string' },
+      'base-ref': { type: 'string' },
+      'no-trust-repo-config': { type: 'boolean' },
+      'policy-sig': { type: 'string' },
+      'policy-pubkey': { type: 'string' },
     },
     allowPositionals: true,
   });
@@ -122,6 +127,16 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
         ...(values.ignore && values.ignore.length > 0 ? { ignorePatterns: values.ignore } : {}),
         ...(values['no-arxignore'] ? { respectArxignore: false } : {}),
         ...(values.rules ? { enterpriseRulesPath: resolvePath(io.cwd, values.rules) } : {}),
+        ...(values['base-ref'] ? { baseRef: values['base-ref'] } : {}),
+        ...(values['no-trust-repo-config'] ? { trustRepoConfig: false } : {}),
+        ...(values['policy-sig'] ? { policySignaturePath: resolvePath(io.cwd, values['policy-sig']) } : {}),
+        ...(values['policy-pubkey']
+          ? {
+              policyPublicKeyPem: values['policy-pubkey'].includes('-----BEGIN')
+                ? values['policy-pubkey']
+                : readFileSync(resolvePath(io.cwd, values['policy-pubkey']), 'utf8'),
+            }
+          : {}),
       });
       if (values['emit-cedar']) {
         cedarPolicy = emitCompositeCedar(targetDir, codeRes.findings, resolvePath(io.cwd, values['emit-cedar']), values['allow-host'] ?? []);

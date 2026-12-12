@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -10,7 +10,8 @@ Commands:
                  Write a commented arx.yaml (and .github/workflows/arx.yml with --github-action).
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
-  scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>] [--emit-cedar <out.cedar>] [--graph <out.json>]]
+  scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>]
+                 [--base-ref <git-ref>] [--no-trust-repo-config] [--policy-sig <sig.json> --policy-pubkey <pem>] [--emit-cedar <out.cedar>] [--graph <out.json>]]
                [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
                  L1 deterministic static gate (SKILLCLASH graph when >=2 skills), or --code for multi-language agent/MCP repos. exit 0 PASS / 2 FAIL_L1.
                  --rules loads an enterprise policy pack (approvedSanitizers, protectedDataClasses, customDenyPatterns);
@@ -73,8 +74,8 @@ Commands:
                  --response-firewall inspects tool responses: redact (default) / block / off.
   proxy verify-audit <audit.ndjson> [--json]
                  Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
-  hook         <init|eval> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]
-                 Ring-3 native harness hook (Claude Code PreToolUse) backed by official @cedar-policy/cedar-wasm.
+  hook         <init|eval|sign|verify> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--policy-sig <sig.json> --policy-pubkey <pem>] [--policy-sha256 <hex>] [--settings <settings.json>] [--key <priv.pem> | --generate-key] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]
+                 Ring-3 native harness hook (Claude Code PreToolUse) backed by POSIX/Bash AST + official @cedar-policy/cedar-wasm + Ed25519 policy integrity.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

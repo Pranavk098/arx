@@ -59,7 +59,7 @@ describe('generateCompositeCedarPolicy', () => {
   it('emits only the default hook policies for empty findings', () => {
     const result = generateCompositeCedarPolicy({ repoName: 'empty/repo', findings: [] });
     expect(result.cedarText.startsWith('// Auto-synthesized ARX Ring-3 Cedar policy for empty/repo\n')).toBe(true);
-    expect(result.policyCount).toBe(7); // the 7 DEFAULT_HOOK_CEDAR_POLICY policies, never fewer
+    expect(result.policyCount).toBe(8); // the 8 DEFAULT_HOOK_CEDAR_POLICY policies, never fewer
     expect(result.ruleIdsCovered).toEqual([]);
     expect(result.cedarText).toContain('@id("allow-local-dev")\npermit(principal, action, resource);');
     expect(result.cedarText).toContain('@id("deny-credential-paths")');
@@ -72,7 +72,7 @@ describe('generateCompositeCedarPolicy', () => {
 
   it('emits all conditional policies for full RCE+SSRF+HITL+FS+IAM findings', () => {
     const result = generateCompositeCedarPolicy(FULL_INPUT);
-    expect(result.policyCount).toBe(13);
+    expect(result.policyCount).toBe(14);
     for (const id of ALL_POLICY_IDS) expect(result.cedarText, id).toContain(`@id("${id}")`);
     expect(result.ruleIdsCovered).toEqual([
       'WF-CONFUSED-DEPUTY-IAM',

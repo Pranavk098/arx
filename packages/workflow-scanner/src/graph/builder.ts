@@ -4,8 +4,36 @@
  * Operates only on the in-memory `files` map (repo-relative path -> text): imports are
  * resolved against its keys, never the filesystem. Text is LF-normalized first so every
  * line number and offset agrees with the Verifier Kernel's grounding view of the file.
+ *
+ * v2: JS/TS files are parsed with the TypeScript Compiler API (`ts-ast.ts`) and Python files
+ * with a structured parser (`py-ast.ts`). The ASTs drive JS imports (static, `require`,
+ * re-exports, dynamic `import()`, `tsconfig.json` path aliases), Python `importlib` imports,
+ * class / object-literal method nodes, `registerTool(fn)` / `add_tool(fn)` registrations,
+ * receiver-type call resolution (`new Shell().run(x)`, `s.run(x)`, `H.run(x)`, `self.run(x)`)
+ * and per-call-site def-use summaries consumed by `traceCrossFileTaint`. Node spans, sink and
+ * guard evidence keep the v1 masked-text detectors so findings stay byte-identical.
+ * A `tsconfig.json` / `jsconfig.json` in `files` contributes `paths` / `baseUrl` aliases.
  */
 import { normalizeLf } from '@arx-sec/verifier-kernel';
+import { analyzePyFile } from './py-ast.js';
+import {
+  analyzeTsFile,
+  type AstCall,
+  type AstCallArg,
+  type AstUnit,
+  BUILTIN_RCE_SANITIZERS,
+  BUILTIN_SSRF_SANITIZERS,
+  EMPTY_FLOW,
+  type FileFacts,
+  type FlowMask,
+  FULL_FLOW,
+  INVERSE_SSRF_GUARDS,
+  orFlow,
+  parseTsconfigPaths,
+  type Sanitizers,
+  type TsPathConfig,
+  tsconfigCandidates,
+} from './ts-ast.js';
 import type {
   ApprovedSanitizers,
   WorkflowCallEdge,
@@ -168,6 +196,8 @@ interface FileInfo {
   rawNodes: RawNode[];
   /** Local names imported/required from `child_process` -> `exec` (always dangerous) or `shell` (shell-context). */
   cpAliases: Map<string, 'exec' | 'shell'>;
+  /** AST facts (`ts-ast.ts` / `py-ast.ts`). */
+  facts: FileFacts;
 }
 
 function detectFramework(code: string): Framework {
@@ -197,7 +227,11 @@ function posixJoin(...parts: string[]): string {
 
 function resolveJsSpecifier(fromFile: string, spec: string, keys: ReadonlySet<string>): string | null {
   if (!spec.startsWith('./') && !spec.startsWith('../') && spec !== '.' && spec !== '..') return null;
-  const base = posixJoin(posixDirname(fromFile), spec);
+  return probeJsBase(posixJoin(posixDirname(fromFile), spec), keys);
+}
+
+/** Resolves a repo-relative module base path (with or without a JS extension) to a file key. */
+function probeJsBase(base: string, keys: ReadonlySet<string>): string | null {
   const stems = [base];
   const m = /^(.*)\.(?:js|jsx|mjs|cjs)$/.exec(base);
   if (m?.[1]) stems.push(m[1]);
@@ -238,7 +272,20 @@ function resolvePyModule(fromFile: string, mod: string, keys: ReadonlySet<string
   return null;
 }
 
-function parseImports(info: FileInfo, keys: ReadonlySet<string>, edges: WorkflowImportEdge[]): void {
+type SpecResolver = (fromFile: string, spec: string) => string | null;
+
+/** JS/TS imports from the TypeScript AST: static, `require`, re-exports and dynamic `import()`. */
+function applyAstImports(info: FileInfo, resolve: SpecResolver, edges: WorkflowImportEdge[]): void {
+  for (const imp of info.facts.imports) {
+    const toFile = resolve(info.path, imp.spec);
+    if (!toFile) continue;
+    edges.push({ fromFile: info.path, toFile, importedSymbol: imp.imported, localAlias: imp.local, line: imp.line });
+    if (imp.kind === 'reexport-star') info.starExports.push(toFile);
+    else if (imp.local !== '*') info.aliases.set(imp.local, { toFile, symbol: imp.imported });
+  }
+}
+
+function parseImports(info: FileInfo, keys: ReadonlySet<string>, edges: WorkflowImportEdge[], resolve: SpecResolver): void {
   const { path: from, masked, starts } = info;
   const src = masked.code;
   const add = (toFile: string, symbol: string, local: string, offset: number): void => {
@@ -247,46 +294,7 @@ function parseImports(info: FileInfo, keys: ReadonlySet<string>, edges: Workflow
   };
 
   if (info.lang === 'js') {
-    // The clause alphabet (identifiers, `{}`, `,`, `*`, whitespace) keeps a match inside one statement.
-    const importRe = /(^|[;\n])(\s*)(import|export)\s+(type\s+)?([\w$\s,{}*]*?)\s*\bfrom\s*(['"])([^'"\n]+)\6/g;
-    for (const m of src.matchAll(importRe)) {
-      if (m[4]) continue; // type-only
-      const isExport = m[3] === 'export';
-      const clause = (m[5] ?? '').trim();
-      const toFile = resolveJsSpecifier(from, m[7] ?? '', keys);
-      if (!toFile) continue;
-      const offset = (m.index ?? 0) + (m[1]?.length ?? 0) + (m[2]?.length ?? 0);
-      if (isExport && clause === '*') {
-        info.starExports.push(toFile);
-        edges.push({ fromFile: from, toFile, importedSymbol: '*', localAlias: '*', line: lineIndexOf(starts, offset) + 1 });
-        continue;
-      }
-      const ns = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(clause);
-      if (ns?.[1]) add(toFile, '*', ns[1], offset);
-      const def = /^([A-Za-z_$][\w$]*)\s*(?:,|$)/.exec(clause);
-      if (def?.[1] && !isExport) add(toFile, 'default', def[1], offset);
-      const named = /\{([^}]*)\}/.exec(clause);
-      for (const part of named?.[1]?.split(',') ?? []) {
-        const pm = /^\s*(?:type\s+)?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?\s*$/.exec(part);
-        if (pm?.[1] && !/^\s*type\s/.test(part)) add(toFile, pm[1], pm[2] ?? pm[1], offset);
-      }
-    }
-    const requireRe =
-      /\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*(['"])([^'"\n]+)\2\s*\)/g;
-    for (const m of src.matchAll(requireRe)) {
-      const toFile = resolveJsSpecifier(from, m[3] ?? '', keys);
-      if (!toFile) continue;
-      const target = m[1] ?? '';
-      const offset = m.index ?? 0;
-      if (!target.startsWith('{')) {
-        add(toFile, '*', target, offset);
-        continue;
-      }
-      for (const part of target.slice(1, -1).split(',')) {
-        const pm = /^\s*([A-Za-z_$][\w$]*)(?:\s*:\s*([A-Za-z_$][\w$]*))?\s*$/.exec(part);
-        if (pm?.[1]) add(toFile, pm[1], pm[2] ?? pm[1], offset);
-      }
-    }
+    applyAstImports(info, resolve, edges);
     return;
   }
 
@@ -317,6 +325,13 @@ function parseImports(info: FileInfo, keys: ReadonlySet<string>, edges: Workflow
       const toFile = resolvePyModule(from, pm[1], keys);
       if (toFile) add(toFile, '*', pm[2] ?? pm[1], offset);
     }
+  }
+  // `importlib.import_module('x')` / `__import__('x')` bound to a name (from the Python AST).
+  for (const imp of info.facts.imports) {
+    const toFile = resolvePyModule(from, imp.spec, keys);
+    if (!toFile) continue;
+    edges.push({ fromFile: from, toFile, importedSymbol: '*', localAlias: imp.local, line: imp.line });
+    if (!info.aliases.has(imp.local)) info.aliases.set(imp.local, { toFile, symbol: '*' });
   }
 }
 
@@ -721,14 +736,102 @@ function classify(raw: RawNode, sinks: WorkflowGraphNode['sinks'], body: string,
 const IDENT_CALL_RE = /(?<![\w$.])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g;
 const IDENT_REF_RE = /(?<![\w$.])([A-Za-z_$][\w$]*)(?![\w$])/g;
 
+// ---------------------------------------------------------------------------------------
+// Def-use taint summaries (side table; the serialized IR shape is unchanged)
+// ---------------------------------------------------------------------------------------
+
+export interface CallSiteSummary {
+  to: string;
+  line: number;
+  /** Offset (LF-normalized text) of the callee expression. */
+  offset: number;
+  args: AstCallArg[];
+}
+
+export interface NodeTaintSummary {
+  params: string[];
+  restIndex?: number;
+  /** `${sinkKind}:${line}` -> which parameters reach that sink's arguments, per mode. */
+  sinkFlows: Map<string, FlowMask>;
+  callSites: CallSiteSummary[];
+}
+
+const SUMMARIES = new WeakMap<WorkflowGraphIR, ReadonlyMap<string, NodeTaintSummary>>();
+
+/** Per-node def-use summaries computed by `buildWorkflowGraph` for this exact graph object. */
+export function taintSummariesOf(graph: WorkflowGraphIR): ReadonlyMap<string, NodeTaintSummary> | undefined {
+  return SUMMARIES.get(graph);
+}
+
+function sanitizersFor(approved: ApprovedSanitizers | undefined): Sanitizers {
+  const table = (approved ?? {}) as Record<string, readonly string[] | undefined>;
+  const extra = [...(table['ssrf-guard'] ?? []), ...(table['ssrf'] ?? [])].map((n) => n.trim()).filter((n) => n !== '');
+  return {
+    ssrf: new Set([...BUILTIN_SSRF_SANITIZERS, ...INVERSE_SSRF_GUARDS, ...extra]),
+    rce: new Set(BUILTIN_RCE_SANITIZERS),
+  };
+}
+
+const SHELL_ALWAYS_PY = /^(?:os\.(?:system|popen|exec\w*|spawn\w*)|subprocess\.(?:getoutput|getstatusoutput)|builtins\.(?:exec|eval)|asyncio\.create_subprocess_shell|pty\.spawn)$/;
+const SHELL_CTX_PY = /^subprocess\.(?:run|call|Popen|check_output|check_call)$/;
+const SSRF_PY = /^(?:requests(?:\.\w+)*\.(?:get|post|put|patch|delete|head|options|request)|httpx(?:\.\w+)*\.(?:get|post|put|patch|delete|head|options|request|stream)|urllib\.request\.(?:urlopen|Request)|aiohttp(?:\.\w+)*\.(?:get|post|put|patch|delete|head|options|request|ws_connect))$/;
+const SSRF_JS = /^(?:axios(?:\.\w+)*\.(?:default|get|post|put|patch|delete|head|options|request)|got(?:\.\w+)*\.(?:default|get|post|put|patch|delete|head|stream)|node-fetch\.default|undici\.(?:request|fetch|stream)|https?\.(?:get|request))$/;
+
+/** Sink kind implied by an AST module call (renamed / namespaced imports the text patterns miss). */
+function moduleCallSink(c: AstCall, lang: Lang): WorkflowSinkKind | null {
+  const mc = c.moduleCall;
+  if (!mc) return null;
+  const full = `${mc.module}.${mc.member}`;
+  if (lang === 'js') {
+    if (mc.module === 'child_process') {
+      if (mc.member === 'exec' || mc.member === 'execSync') return 'shell-rce';
+      if (/^(?:execFile|execFileSync|spawn|spawnSync)$/.test(mc.member) && SHELL_EXEC_ARGS.test(c.argsText)) return 'shell-rce';
+      return null;
+    }
+    return SSRF_JS.test(full) ? 'http-ssrf' : null;
+  }
+  if (SHELL_ALWAYS_PY.test(full)) return 'shell-rce';
+  if (SHELL_CTX_PY.test(full) && SHELL_EXEC_ARGS.test(c.argsText)) return 'shell-rce';
+  return SSRF_PY.test(full) ? 'http-ssrf' : null;
+}
+
+/** True when the AST call is the sink that the text detector reported (same kind). */
+function callIsSink(c: AstCall, kind: WorkflowSinkKind, info: FileInfo): boolean {
+  if (moduleCallSink(c, info.lang) === kind) return true;
+  const probe = `${c.calleeText}(`;
+  if (SINKS.some((p) => p.kind === kind && new RegExp(p.re.source, p.re.flags.replace('g', '')).test(probe))) return true;
+  if (REQUIRE_SINKS.some((p) => p.kind === kind && new RegExp(p.re.source).test(probe))) return true;
+  return kind === 'shell-rce' && info.cpAliases.has(c.calleeText);
+}
+
+/** Flow into a sink call: SSRF counts only the URL position (first arg / `url=`), RCE every argument. */
+function sinkArgFlow(c: AstCall, kind: WorkflowSinkKind): FlowMask {
+  let acc = EMPTY_FLOW;
+  c.args.forEach((a, j) => {
+    if (kind !== 'http-ssrf' || a.star || (a.name === undefined && j === 0) || a.name === 'url' || /\.request$/.test(c.calleeText)) {
+      acc = orFlow(acc, a.flow);
+    }
+  });
+  return acc;
+}
+
+const TRACKED_SINKS: ReadonlySet<WorkflowSinkKind> = new Set(['shell-rce', 'http-ssrf']);
+
 export function buildWorkflowGraph(
   files: Readonly<Record<string, string>>,
   opts: BuildWorkflowGraphOptions = {},
 ): WorkflowGraphIR {
   const custom = customGuardRes(opts.approvedSanitizers);
+  const sanitizers = sanitizersFor(opts.approvedSanitizers);
   const infos = new Map<string, FileInfo>();
+  const tsconfigs: TsPathConfig[] = [];
   for (const [rawPath, rawText] of Object.entries(files)) {
     const p = normalizeGraphPath(rawPath);
+    if (/(?:^|\/)(?:tsconfig|jsconfig)\.json$/.test(p)) {
+      const cfg = parseTsconfigPaths(p, normalizeLf(rawText));
+      if (cfg) tsconfigs.push(cfg);
+      continue;
+    }
     const lang = languageOf(p);
     if (!lang) continue;
     const text = normalizeLf(rawText);
@@ -745,24 +848,57 @@ export function buildWorkflowGraph(
       defaultExport: null,
       rawNodes: [],
       cpAliases: new Map(),
+      facts: lang === 'js' ? analyzeTsFile(p, text, sanitizers) : analyzePyFile(text, sanitizers),
     });
   }
   const keys = new Set(infos.keys());
   const paths = [...keys].sort();
+  // Deepest tsconfig first, so the nearest one wins.
+  tsconfigs.sort((a, b) => b.dir.length - a.dir.length || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
+
+  const resolveSpec: SpecResolver = (fromFile, spec) => {
+    const rel = resolveJsSpecifier(fromFile, spec, keys);
+    if (rel) return rel;
+    if (spec.startsWith('.')) return null;
+    for (const cfg of tsconfigs) {
+      if (cfg.dir !== '' && !fromFile.startsWith(`${cfg.dir}/`)) continue;
+      for (const base of tsconfigCandidates(cfg, spec)) {
+        const hit = probeJsBase(base, keys);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
 
   const imports: WorkflowImportEdge[] = [];
   for (const p of paths) {
     const info = infos.get(p) as FileInfo;
-    parseImports(info, keys, imports);
+    parseImports(info, keys, imports, resolveSpec);
     if (info.lang === 'js') {
       collectJsCpAliases(info);
       extractJsNodes(info);
     } else extractPyNodes(info);
+    // AST-only nodes: class / object-literal methods, and functions the text pass missed.
+    const have = new Set(info.rawNodes.map((r) => r.symbolName));
+    for (const u of info.facts.units) {
+      if (u.name === '' || have.has(u.name)) continue;
+      if (u.kind === 'function' && info.lang === 'py') continue; // nested-def shadows etc.
+      have.add(u.name);
+      info.rawNodes.push({
+        symbolName: u.name,
+        kind: null,
+        startOff: u.startOffset,
+        endOff: u.endOffset,
+        exported: u.exported,
+        countReferences: false,
+        isFunction: true,
+      });
+    }
   }
 
   // Materialize nodes (sinks, guards, kind) with stable unique ids.
   const nodes = new Map<string, WorkflowGraphNode>();
-  const rawById = new Map<string, { raw: RawNode; info: FileInfo }>();
+  const rawById = new Map<string, { raw: RawNode; info: FileInfo; unit: AstUnit | null }>();
   for (const p of paths) {
     const info = infos.get(p) as FileInfo;
     const sorted = [...info.rawNodes].sort((a, b) => a.startOff - b.startOff);
@@ -774,7 +910,20 @@ export function buildWorkflowGraph(
         symbolName = `${raw.symbolName}@L${startLine}`;
         id = `${p}::${symbolName}`;
       }
-      const sinks = detectSinks(info, raw.startOff, raw.endOff);
+      const endLine = lineIndexOf(info.starts, Math.max(raw.endOff - 1, raw.startOff)) + 1;
+      const unit = unitFor(info, raw, startLine, endLine);
+      // A text-detected RCE/SSRF "sink" with no AST call on its line is a declaration such as a
+      // method named `exec(cmd) {`, not a call.
+      const sinks = detectSinks(info, raw.startOff, raw.endOff).filter(
+        (sk) => !unit || !raw.isFunction || !TRACKED_SINKS.has(sk.kind) || unit.calls.some((c) => c.line === sk.line),
+      );
+      // Renamed / namespaced module calls the text patterns miss (`proc.execSync`, `sp.run`).
+      for (const c of unit?.calls ?? []) {
+        const kind = moduleCallSink(c, info.lang);
+        if (!kind || sinks.some((s) => s.kind === kind && s.line === c.line)) continue;
+        sinks.push({ kind, line: c.line, evidence: (info.text.split('\n')[c.line - 1] ?? '').trim().slice(0, 200) });
+      }
+      sinks.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind));
       const bareBody = info.masked.bare.slice(raw.startOff, raw.endOff);
       nodes.set(id, {
         id,
@@ -783,14 +932,14 @@ export function buildWorkflowGraph(
         kind: classify(raw, sinks, bareBody, info.lang),
         language: info.lang,
         startLine,
-        endLine: lineIndexOf(info.starts, Math.max(raw.endOff - 1, raw.startOff)) + 1,
+        endLine,
         exported: raw.exported,
         framework: info.framework,
         sinks,
         guards: detectGuards(bareBody, custom),
         callees: [],
       });
-      rawById.set(id, { raw, info });
+      rawById.set(id, { raw, info, unit });
     }
   }
 
@@ -807,6 +956,25 @@ export function buildWorkflowGraph(
     }
     for (const star of info.starExports) {
       const r = resolveSymbol(star, sym, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  };
+
+  /** `${owner}.${prop}` (class static / instance method, object-literal method) behind re-exports. */
+  const resolveMember = (file: string, owner: string, prop: string, depth = 0): string | null => {
+    if (depth > 6) return null;
+    const info = infos.get(file);
+    if (!info) return null;
+    const sym = owner === 'default' ? (info.defaultExport ?? 'default') : owner;
+    if (nodes.has(`${file}::${sym}.${prop}`)) return `${file}::${sym}.${prop}`;
+    const alias = info.aliases.get(sym);
+    if (alias && alias.symbol !== '*') {
+      const r = resolveMember(alias.toFile, alias.symbol, prop, depth + 1);
+      if (r) return r;
+    }
+    for (const star of info.starExports) {
+      const r = resolveMember(star, sym, prop, depth + 1);
       if (r) return r;
     }
     return null;
@@ -830,16 +998,78 @@ export function buildWorkflowGraph(
     return null;
   };
 
+  const resolveModule = (info: FileInfo, spec: string): string | null =>
+    info.lang === 'js' ? resolveSpec(info.path, spec) : resolvePyModule(info.path, spec, keys);
+
+  /** `Owner.prop` where Owner is a local / imported class or object, or `pkg.Owner` via a namespace. */
+  const resolveOwnerMember = (info: FileInfo, owner: string, prop: string): { id: string | null; importedFrom?: string } | null => {
+    const segs = owner.split('.');
+    if (segs.length > 1) {
+      const alias = info.aliases.get(segs.slice(0, -1).join('.'));
+      if (alias?.symbol === '*') return { id: resolveMember(alias.toFile, segs[segs.length - 1] as string, prop), importedFrom: alias.toFile };
+      return null;
+    }
+    if (nodes.has(`${info.path}::${owner}.${prop}`)) return { id: `${info.path}::${owner}.${prop}` };
+    const alias = info.aliases.get(owner);
+    if (alias && alias.symbol !== '*') return { id: resolveMember(alias.toFile, alias.symbol, prop), importedFrom: alias.toFile };
+    return null;
+  };
+
+  const resolveCall = (info: FileInfo, c: AstCall, className: string | undefined): { id: string | null; importedFrom?: string } | null => {
+    const d = c.callee;
+    if (!d) return null;
+    if (d.k === 'ident') return resolveName(info, d.name);
+    if (d.k === 'module-member') {
+      const f = resolveModule(info, d.spec);
+      return f ? { id: resolveSymbol(f, d.name), importedFrom: f } : null;
+    }
+    const b = d.base;
+    switch (b.k) {
+      case 'this':
+        return className !== undefined && nodes.has(`${info.path}::${className}.${d.prop}`) ? { id: `${info.path}::${className}.${d.prop}` } : null;
+      case 'module': {
+        const f = resolveModule(info, b.spec);
+        return f ? { id: resolveSymbol(f, d.prop), importedFrom: f } : null;
+      }
+      case 'new':
+        return resolveOwnerMember(info, b.className, d.prop);
+      case 'ident': {
+        const alias = info.aliases.get(b.name);
+        if (alias?.symbol === '*') return { id: resolveSymbol(alias.toFile, d.prop), importedFrom: alias.toFile };
+        return resolveOwnerMember(info, b.name, d.prop);
+      }
+      case 'expr': {
+        if (b.text === '') return null;
+        const owner = resolveOwnerMember(info, b.text, d.prop); // `pkg.Helper.run(x)`
+        return owner?.id ? owner : resolveName(info, `${b.text}.${d.prop}`);
+      }
+    }
+  };
+
+  // `registerTool(handler)` / `add_tool(handler)`: the handler is an LLM-reachable tool entrypoint.
+  for (const p of paths) {
+    const info = infos.get(p) as FileInfo;
+    for (const reg of info.facts.registrations) {
+      const segs = reg.handler.split('.');
+      const r =
+        segs.length === 2 && nodes.has(`${p}::${reg.handler}`)
+          ? { id: `${p}::${reg.handler}` }
+          : segs.length === 2
+            ? (resolveOwnerMember(info, segs[0] as string, segs[1] as string) ?? resolveName(info, reg.handler))
+            : resolveName(info, reg.handler);
+      const n = r?.id ? nodes.get(r.id) : undefined;
+      if (n && n.kind !== 'mcp-server' && n.kind !== 'agent') n.kind = 'tool-handler';
+    }
+  }
+
   const calls: WorkflowCallEdge[] = [];
   const callKeys = new Set<string>();
+  const summaries = new Map<string, NodeTaintSummary>();
   for (const [id, node] of nodes) {
-    const { raw, info } = rawById.get(id) as { raw: RawNode; info: FileInfo };
+    const { raw, info, unit } = rawById.get(id) as { raw: RawNode; info: FileInfo; unit: AstUnit | null };
     const body = info.masked.bare.slice(raw.startOff, raw.endOff);
     const calleeKeys = new Set<string>();
-    const consider = (name: string, offset: number): void => {
-      const r = resolveName(info, name);
-      if (!r || r.id === id) return;
-      const line = lineIndexOf(info.starts, raw.startOff + offset) + 1;
+    const record = (name: string, line: number, r: { id: string | null; importedFrom?: string }): void => {
       const ck = `${name}:${line}`;
       if (!calleeKeys.has(ck)) {
         calleeKeys.add(ck);
@@ -853,17 +1083,47 @@ export function buildWorkflowGraph(
         }
       }
     };
+    const consider = (name: string, offset: number): void => {
+      const r = resolveName(info, name);
+      if (!r || r.id === id) return;
+      record(name, lineIndexOf(info.starts, raw.startOff + offset) + 1, r);
+    };
     for (const m of body.matchAll(IDENT_CALL_RE)) {
       const before = body.slice(Math.max(0, (m.index ?? 0) - 12), m.index ?? 0);
       if (/\b(?:function\s*\*?|def)\s+$/.test(before)) continue; // a definition, not a call
       consider(m[1] ?? '', m.index ?? 0);
     }
     if (raw.countReferences) for (const m of body.matchAll(IDENT_REF_RE)) consider(m[1] ?? '', m.index ?? 0);
+
+    if (unit) {
+      const summary: NodeTaintSummary = { params: unit.params, sinkFlows: new Map(), callSites: [] };
+      if (unit.restIndex !== undefined) summary.restIndex = unit.restIndex;
+      for (const c of unit.calls) {
+        const r = resolveCall(info, c, unit.className);
+        if (!r?.id || r.id === id) continue;
+        record(c.calleeText, c.line, r);
+        summary.callSites.push({ to: r.id, line: c.line, offset: c.offset, args: c.args });
+      }
+      for (const sink of node.sinks) {
+        if (!TRACKED_SINKS.has(sink.kind)) continue;
+        const onLine = unit.calls.filter((c) => c.line === sink.line);
+        const matched = onLine.filter((c) => callIsSink(c, sink.kind, info));
+        const flow =
+          matched.length > 0
+            ? matched.reduce<FlowMask>((acc, c) => orFlow(acc, sinkArgFlow(c, sink.kind)), EMPTY_FLOW)
+            : onLine.length > 0
+              ? onLine.reduce<FlowMask>((acc, c) => orFlow(acc, sinkArgFlow(c, 'shell-rce')), EMPTY_FLOW)
+              : FULL_FLOW;
+        const key = `${sink.kind}:${sink.line}`;
+        summary.sinkFlows.set(key, orFlow(summary.sinkFlows.get(key) ?? EMPTY_FLOW, flow));
+      }
+      summaries.set(id, summary);
+    }
     node.callees.sort((a, b) => a.line - b.line || a.name.localeCompare(b.name));
   }
 
   const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  return {
+  const graph: WorkflowGraphIR = {
     graphVersion: '1',
     fileCount: infos.size,
     nodes: [...nodes.values()].sort((a, b) => cmp(a.id, b.id)),
@@ -872,4 +1132,17 @@ export function buildWorkflowGraph(
     ),
     calls: calls.sort((a, b) => cmp(a.fromNodeId, b.fromNodeId) || a.line - b.line || cmp(a.toNodeId, b.toNodeId)),
   };
+  SUMMARIES.set(graph, summaries);
+  return graph;
+}
+
+/** The AST unit backing a text-detected node: same-named function / method, or a registration's handler. */
+function unitFor(info: FileInfo, raw: RawNode, startLine: number, endLine: number): AstUnit | null {
+  const units = info.facts.units;
+  if (raw.isFunction) {
+    return units.find((u) => u.name === raw.symbolName && u.startLine >= startLine && u.startLine <= endLine) ?? null;
+  }
+  // Registration (`server.tool(...)`, `tool({...})`, `setRequestHandler(...)`): its last inline handler.
+  const inside = units.filter((u) => u.kind === 'anonymous' && u.startOffset >= raw.startOff && u.endOffset <= raw.endOff);
+  return inside.length > 0 ? (inside[inside.length - 1] as AstUnit) : null;
 }

@@ -5,9 +5,18 @@
  * entrypoint and reports shell-RCE / unguarded SSRF sinks that live in a different file than
  * the entrypoint. Same-file sinks are left to the single-file `WF-RCE-SHELL` /
  * `WF-SSRF-UNVALIDATED` rules, so nothing is reported twice.
+ *
+ * v2: propagation is inter-procedural and argument-level. Every entry parameter starts
+ * tainted; at each call site only the callee parameters whose argument actually carries a
+ * tainted caller parameter (per the builder's def-use summaries) stay tainted, and a sink fires
+ * only when a tainted parameter reaches its arguments. SSRF and RCE taint are tracked
+ * separately, so an SSRF sanitizer / dominating host guard on the *same* value clears only SSRF.
+ * Nodes or edges without an AST summary (e.g. tools passed by reference) fall back to the v1
+ * conservative rule: everything flows, and an `ssrf-guard` on the node blocks SSRF.
  */
 import { normalizeLf } from '@arx-sec/verifier-kernel';
-import { lineStartOffsets, normalizeGraphPath } from './builder.js';
+import { buildWorkflowGraph, lineStartOffsets, normalizeGraphPath, type NodeTaintSummary, taintSummariesOf } from './builder.js';
+import { ALL_PARAMS, EMPTY_FLOW, type FlowMask, FULL_FLOW, paramBit } from './ts-ast.js';
 import type { CrossFileTaintMatch, WorkflowGraphIR, WorkflowGraphNode, WorkflowSinkKind } from './types.js';
 
 export const MAX_DEPTH = 4;
@@ -39,6 +48,31 @@ interface Candidate {
   path: string[];
   sink: WorkflowGraphNode['sinks'][number];
   sinkNode: WorkflowGraphNode;
+  /** First-hop call site (entry -> path[1]) that carried the taint. */
+  entryLine: number;
+  entryOffset: number | null;
+}
+
+/** Callee parameter mask fed by one call site, given the caller's tainted-parameter mask. */
+function mapArgs(args: NodeTaintSummary['callSites'][number]['args'], mask: FlowMask, callee: NodeTaintSummary | undefined): FlowMask {
+  let rce = 0;
+  let ssrf = 0;
+  args.forEach((a, j) => {
+    const r = a.flow.rce & mask.rce;
+    const s = a.flow.ssrf & mask.ssrf;
+    if (!r && !s) return;
+    let bits: number;
+    if (!callee || a.star) bits = ALL_PARAMS;
+    else if (a.name !== undefined) {
+      const k = callee.params.indexOf(a.name);
+      bits = k >= 0 ? paramBit(k) : ALL_PARAMS; // unknown keyword -> `**kwargs`
+    } else if (callee.restIndex !== undefined && j >= callee.restIndex) bits = paramBit(callee.restIndex);
+    else if (j < callee.params.length) bits = paramBit(j);
+    else return; // surplus positional argument: never bound
+    if (r) rce |= bits;
+    if (s) ssrf |= bits;
+  });
+  return rce || ssrf ? { rce, ssrf } : EMPTY_FLOW;
 }
 
 export function traceCrossFileTaint(
@@ -50,18 +84,63 @@ export function traceCrossFileTaint(
 
   const byId = new Map(graph.nodes.map((n) => [n.id, n] as const));
   const out = new Map<string, Map<string, number>>(); // from -> (to -> min call line)
+  const lines = new Map<string, Map<number, true>>(); // `${from}>${to}` -> call lines
   for (const e of graph.calls) {
     if (!byId.has(e.fromNodeId) || !byId.has(e.toNodeId)) continue;
     const m = out.get(e.fromNodeId) ?? new Map<string, number>();
     m.set(e.toNodeId, Math.min(m.get(e.toNodeId) ?? Number.POSITIVE_INFINITY, e.line));
     out.set(e.fromNodeId, m);
+    const k = `${e.fromNodeId}>${e.toNodeId}`;
+    const l = lines.get(k) ?? new Map<number, true>();
+    l.set(e.line, true);
+    lines.set(k, l);
   }
 
-  const entries = graph.nodes.filter(
-    (n) => ENTRY_KINDS.has(n.kind) || (n.exported && acceptsParams(n, texts.get(n.filePath))),
-  );
+  const summaries: ReadonlyMap<string, NodeTaintSummary> =
+    taintSummariesOf(graph) ?? taintSummariesOf(buildWorkflowGraph(files)) ?? new Map<string, NodeTaintSummary>();
 
-  // Best path per (entry, sink): RCE = shortest; SSRF = shortest path with no ssrf-guard on it.
+  const entries = graph.nodes.filter((n) => {
+    if (ENTRY_KINDS.has(n.kind)) return true;
+    if (!n.exported) return false;
+    const sum = summaries.get(n.id);
+    return sum ? sum.params.length > 0 : acceptsParams(n, texts.get(n.filePath));
+  });
+
+  /** Callee taint through every `from -> to` call site, and the first site that carried it. */
+  const flowAlong = (fromId: string, toId: string, mask: FlowMask): { flow: FlowMask; line: number; offset: number | null } => {
+    const from = byId.get(fromId) as WorkflowGraphNode;
+    const sum = summaries.get(fromId);
+    const callee = summaries.get(toId);
+    let flow = EMPTY_FLOW;
+    let line = Number.POSITIVE_INFINITY;
+    let offset: number | null = null;
+    for (const [edgeLine] of [...(lines.get(`${fromId}>${toId}`) ?? [])].sort((x, y) => x[0] - y[0])) {
+      const sites = sum?.callSites.filter((c) => c.to === toId && c.line === edgeLine) ?? [];
+      let f = EMPTY_FLOW;
+      let siteOffset: number | null = null;
+      if (sites.length === 0) {
+        // No def-use for this edge (a reference such as `tools: [fn]`, or an unsummarized node):
+        // conservative v1 rule — everything flows unless an un-summarized node carries an ssrf-guard.
+        const ssrfBlocked = !sum && from.guards.includes('ssrf-guard');
+        f = { rce: mask.rce ? ALL_PARAMS : 0, ssrf: mask.ssrf && !ssrfBlocked ? ALL_PARAMS : 0 };
+      } else {
+        for (const site of sites) {
+          const m = mapArgs(site.args, mask, callee);
+          if ((m.rce || m.ssrf) && siteOffset === null) siteOffset = site.offset;
+          f = { rce: f.rce | m.rce, ssrf: f.ssrf | m.ssrf };
+        }
+      }
+      if (!f.rce && !f.ssrf) continue;
+      flow = { rce: flow.rce | f.rce, ssrf: flow.ssrf | f.ssrf };
+      if (edgeLine < line) {
+        line = edgeLine;
+        offset = siteOffset;
+      }
+    }
+    return { flow, line, offset };
+  };
+
+  // Best path per (entry, sink): shortest tainted path, ties broken lexicographically.
   const best = new Map<string, Candidate>();
   const better = (a: Candidate, b: Candidate | undefined): boolean =>
     !b || a.path.length < b.path.length || (a.path.length === b.path.length && a.path.join('\0') < b.path.join('\0'));
@@ -69,42 +148,55 @@ export function traceCrossFileTaint(
   for (const entry of entries) {
     const path = [entry.id];
     const onPath = new Set(path);
-    const visit = (id: string): void => {
+    let firstHop: { line: number; offset: number | null } = { line: entry.startLine, offset: null };
+    const visit = (id: string, mask: FlowMask): void => {
       const node = byId.get(id) as WorkflowGraphNode;
       if (path.length > 1 && node.filePath !== entry.filePath) {
+        const sum = summaries.get(id);
         for (const sink of node.sinks) {
           if (!TRACKED.has(sink.kind)) continue;
-          if (sink.kind === 'http-ssrf' && path.some((p) => byId.get(p)?.guards.includes('ssrf-guard'))) continue;
+          let hit: number;
+          if (sum) {
+            const f = sum.sinkFlows.get(`${sink.kind}:${sink.line}`) ?? FULL_FLOW;
+            hit = sink.kind === 'shell-rce' ? f.rce & mask.rce : f.ssrf & mask.ssrf;
+          } else {
+            hit = sink.kind === 'shell-rce' ? mask.rce : node.guards.includes('ssrf-guard') ? 0 : mask.ssrf;
+          }
+          if (!hit) continue;
           const key = `${entry.id}|${node.id}|${sink.kind}|${sink.line}`;
-          const cand: Candidate = { path: [...path], sink, sinkNode: node };
+          const cand: Candidate = { path: [...path], sink, sinkNode: node, entryLine: firstHop.line, entryOffset: firstHop.offset };
           if (better(cand, best.get(key))) best.set(key, cand);
         }
       }
       if (path.length > MAX_DEPTH) return; // path.length - 1 edges used
       for (const next of [...(out.get(id)?.keys() ?? [])].sort()) {
         if (onPath.has(next)) continue; // cycle-safe: simple paths only
+        const step = flowAlong(id, next, mask);
+        if (!step.flow.rce && !step.flow.ssrf) continue; // no tainted argument reaches `next`
+        const savedHop = firstHop;
+        if (path.length === 1) firstHop = { line: step.line, offset: step.offset };
         path.push(next);
         onPath.add(next);
-        visit(next);
+        visit(next, step.flow);
         path.pop();
         onPath.delete(next);
+        firstHop = savedHop;
       }
     };
-    visit(entry.id);
+    visit(entry.id, FULL_FLOW);
   }
 
   const matches: CrossFileTaintMatch[] = [];
-  for (const { path, sink, sinkNode } of best.values()) {
+  for (const { path, sink, sinkNode, entryLine, entryOffset } of best.values()) {
     const entry = byId.get(path[0] as string) as WorkflowGraphNode;
     const next = byId.get(path[1] as string) as WorkflowGraphNode;
-    const entryLine = out.get(entry.id)?.get(next.id) ?? entry.startLine;
     const rce = sink.kind === 'shell-rce';
     matches.push({
       ruleId: rce ? 'WF-CROSS-FILE-TAINT-RCE' : 'WF-CROSS-FILE-TAINT-SSRF',
       severity: rce ? 'critical' : 'high',
       entryFile: entry.filePath,
       entryLine,
-      entryByteOffset: callSiteOffset(entry, next, entryLine, texts.get(entry.filePath) ?? ''),
+      entryByteOffset: entryOffset ?? callSiteOffset(entry, next, entryLine, texts.get(entry.filePath) ?? ''),
       sinkFile: sinkNode.filePath,
       sinkLine: sink.line,
       callChain: path,

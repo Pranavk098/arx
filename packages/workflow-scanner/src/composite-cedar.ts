@@ -167,13 +167,24 @@ when {
    context.text like "*metadata.google.internal*")
 };
 
+@id("deny-unparseable-shell")
+@reason("shell command could not be fully parsed (unclosed quote, substitution, subshell or case): fail-closed")
+forbid(principal, action, resource)
+when {
+  context.kind == "shell" && context.parseIncomplete
+};
+
 @id("ask-network-egress")
 @decision("ask")
 @reason("network egress to a host that is not allowlisted needs confirmation")
 forbid(principal, action, resource)
 when {
   (context.kind == "fetch" ||
-   (context.kind == "shell" && (context.text like "*curl *" || context.text like "*wget *"))) &&
+   (context.kind == "shell" &&
+    (context.commands.contains("curl") ||
+     context.commands.contains("wget") ||
+     ((context.hasInterpreterCode || context.dynamicCommand || context.parseIncomplete) &&
+      (context.text like "*curl *" || context.text like "*wget *"))))) &&
   (context.hosts.isEmpty() || !context.allowHosts.containsAll(context.hosts))
 };
 
@@ -201,7 +212,7 @@ when {
    context.text like "*vercel *--prod*")
 };`;
 
-const BASE_HOOK_POLICY_COUNT = 7;
+const BASE_HOOK_POLICY_COUNT = 8;
 
 const DESTRUCTIVE_COMMAND_PATTERNS = [
   '*rm -rf*',

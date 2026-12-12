@@ -54,6 +54,24 @@ export {
   type CustomDenyPattern,
   type EnterpriseRulesConfig,
 } from './enterprise-rules.js';
+export {
+  extractTrustedExternalSanitizers,
+  loadTrustedBaseBranchPolicy,
+  POLICY_FILE_PATHS,
+  signEnterprisePolicyPack,
+  validateGitRef,
+  validateSanitizersAgainstRepo,
+  verifyEnterprisePolicyPack,
+  type PolicyFilePath,
+  type PolicyPackSignature,
+  type PolicyPackSignOptions,
+  type PolicyPackVerifyOptions,
+  type PolicyPackVerifyResult,
+  type PolicyTrustRules,
+  type SanitizerValidationIssue,
+  type TamperedPolicyFile,
+  type TrustedBaseBranchPolicy,
+} from './policy-trust.js';
 export { buildRulesV2, WF_RULE_IDS_V2, type WfRuleIdV2, type WorkflowRuleV2 } from './rules-v2.js';
 export {
   generateCompositeCedarPolicy,

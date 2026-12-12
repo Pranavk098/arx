@@ -36,7 +36,15 @@ import {
 import { buildWorkflowGraph } from './graph/builder.js';
 import { traceCrossFileTaint } from './graph/taint-cross-file.js';
 import type { CrossFileTaintMatch, WorkflowGraphIR } from './graph/types.js';
-import { compileIgnoreMatcher, loadArxIgnore, parseIgnoreText } from './ignore.js';
+import { compileIgnoreMatcher, loadArxIgnore, parseIgnoreText, type IgnoreRule } from './ignore.js';
+import {
+  extractTrustedExternalSanitizers,
+  loadTrustedBaseBranchPolicy,
+  validateSanitizersAgainstRepo,
+  verifyEnterprisePolicyPack,
+  type PolicyTrustRules,
+  type TrustedBaseBranchPolicy,
+} from './policy-trust.js';
 import {
   isCommentLine,
   isTestPath,
@@ -79,6 +87,19 @@ export interface WorkflowScanOptions {
   trustRepoConfig?: boolean;
   /** Explicit trusted `.arxignore` path (outside the repo); overrides repo-local `.arxignore`. */
   arxIgnorePath?: string;
+  /**
+   * Trusted base-branch git ref (e.g. `main`). When set, `arx.rules.yaml` / `arx.rules.json` /
+   * `.arxignore` are loaded strictly from this ref via `git show` — never the PR working tree —
+   * and any policy file the PR added/modified/deleted emits a critical `WF-POLICY-TAMPER`
+   * finding requiring security/CODEOWNERS review.
+   */
+  baseRef?: string;
+  /** Org signature file (`arx-policy-pack-sig/v1` JSON) verified before the policy pack is trusted. */
+  policySignaturePath?: string;
+  /** SPKI PEM Ed25519 public key used to verify `policySignaturePath`. Fails closed without it. */
+  policyPublicKeyPem?: string;
+  /** Semantically validate `approvedSanitizers` against repo symbols; undefined names are rejected. */
+  requireDefinedSanitizers?: boolean;
 }
 
 export interface WorkflowFinding {
@@ -221,6 +242,7 @@ function customDenyRules(cfg: EnterpriseRulesConfig | null): ScanRule[] {
 function resolveEnterpriseRules(
   root: string,
   opts: Pick<WorkflowScanOptions, 'enterpriseRules' | 'enterpriseRulesPath' | 'noEnterpriseRules' | 'trustRepoConfig'>,
+  trusted?: TrustedBaseBranchPolicy | null,
 ): EnterpriseRulesConfig | null {
   if (opts.enterpriseRules !== undefined) {
     if (opts.enterpriseRules) validateApprovedSanitizers(opts.enterpriseRules.approvedSanitizers, 'enterpriseRules');
@@ -228,9 +250,54 @@ function resolveEnterpriseRules(
   }
   if (opts.enterpriseRulesPath) return loadEnterpriseRules(root, opts.enterpriseRulesPath);
   if (opts.noEnterpriseRules) return null;
+  // baseRef mode: policy comes strictly from the trusted base branch, never the PR working tree.
+  if (trusted) return trusted.enterpriseRules;
   // Never auto-load policy packs supplied by the scanned repo when the repo is untrusted (A3).
   if (opts.trustRepoConfig === false) return null;
   return loadEnterpriseRules(root);
+}
+
+/** The raw policy file bytes the resolved config came from (null for pre-loaded configs). */
+function policySourceFor(
+  root: string,
+  opts: Pick<WorkflowScanOptions, 'enterpriseRules' | 'enterpriseRulesPath' | 'noEnterpriseRules' | 'trustRepoConfig'>,
+  trusted?: TrustedBaseBranchPolicy | null,
+): { path: string; text: string } | null {
+  if (opts.enterpriseRules !== undefined) return null;
+  if (opts.enterpriseRulesPath) {
+    const abs = path.isAbsolute(opts.enterpriseRulesPath) ? opts.enterpriseRulesPath : path.resolve(root, opts.enterpriseRulesPath);
+    return existsSync(abs) ? { path: opts.enterpriseRulesPath, text: readFileSync(abs, 'utf8') } : null;
+  }
+  if (trusted) return trusted.policySource;
+  if (opts.noEnterpriseRules || opts.trustRepoConfig === false) return null;
+  for (const name of ['arx.rules.yaml', 'arx.rules.json'] as const) {
+    const abs = path.join(root, name);
+    if (existsSync(abs)) return { path: name, text: readFileSync(abs, 'utf8') };
+  }
+  return null;
+}
+
+/** Verifies the org signature over the policy pack bytes actually in use. Fails closed. */
+function verifyPolicySignature(
+  root: string,
+  opts: Pick<WorkflowScanOptions, 'policySignaturePath' | 'policyPublicKeyPem' | 'enterpriseRules' | 'enterpriseRulesPath' | 'noEnterpriseRules' | 'trustRepoConfig'>,
+  trusted?: TrustedBaseBranchPolicy | null,
+): { ok: true } | { ok: false; error: string; policyPath: string } {
+  const fallback = trusted?.policySource?.path ?? 'arx.rules.yaml';
+  if (!opts.policySignaturePath || !opts.policyPublicKeyPem) {
+    return { ok: false, error: 'policy signature verification requires both policySignaturePath and policyPublicKeyPem', policyPath: fallback };
+  }
+  const src = policySourceFor(root, opts, trusted);
+  if (!src) return { ok: false, error: 'no enterprise policy pack bytes available to verify against the signature', policyPath: fallback };
+  const sigAbs = path.isAbsolute(opts.policySignaturePath) ? opts.policySignaturePath : path.resolve(root, opts.policySignaturePath);
+  let sig: unknown;
+  try {
+    sig = JSON.parse(readFileSync(sigAbs, 'utf8'));
+  } catch (e) {
+    return { ok: false, error: `cannot read policy signature ${opts.policySignaturePath}: ${(e as Error).message}`, policyPath: src.path };
+  }
+  const res = verifyEnterprisePolicyPack(src.text, sig, { publicKeyPem: opts.policyPublicKeyPem });
+  return res.ok ? { ok: true } : { ok: false, error: res.error, policyPath: src.path };
 }
 
 function crossFileRule(m: CrossFileTaintMatch): ScanRule {
@@ -264,7 +331,9 @@ function collectHits(
   const codeTexts: Record<string, string> = {};
   for (const file of files) {
     byPath.set(file.path, file);
-    if (file.kind === 'js' || file.kind === 'py') codeTexts[file.path] = file.text;
+    if (file.kind === 'js' || file.kind === 'py' || /(?:^|\/)[tj]sconfig(?:\.[^/]+)?\.json$/i.test(file.path)) {
+      codeTexts[file.path] = file.text;
+    }
     for (const rule of rules) {
       const isSanitized = sanitizedByEnterprise(rule.id, file, cfg);
       for (const match of rule.detect(file)) {
@@ -298,9 +367,12 @@ function loadArxIgnoreFromPath(repoRoot: string, p: string): ReturnType<typeof l
 function ignoreMatcherFor(
   repoRoot: string,
   opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore' | 'trustRepoConfig' | 'arxIgnorePath'>,
+  baseIgnore?: readonly IgnoreRule[],
 ): (relPath: string) => boolean {
   if (opts.arxIgnorePath) return compileIgnoreMatcher(opts.ignorePatterns ?? [], loadArxIgnoreFromPath(repoRoot, opts.arxIgnorePath));
   if (opts.respectArxignore === false) return compileIgnoreMatcher(opts.ignorePatterns ?? []);
+  // baseRef mode: only the trusted base-branch `.arxignore` applies, never the PR working tree.
+  if (baseIgnore) return compileIgnoreMatcher(opts.ignorePatterns ?? [], baseIgnore);
   // Repo-local `.arxignore` is an attacker-controlled suppression in an untrusted repo (A3).
   if (opts.trustRepoConfig === false) return compileIgnoreMatcher(opts.ignorePatterns ?? []);
   return compileIgnoreMatcher(opts.ignorePatterns ?? [], loadArxIgnore(repoRoot));
@@ -310,8 +382,9 @@ function ignoreMatcherFor(
 function walkWorkflowFiles(
   repoRoot: string,
   opts: Pick<WorkflowScanOptions, 'ignorePatterns' | 'respectArxignore' | 'trustRepoConfig' | 'arxIgnorePath'>,
+  baseIgnore?: readonly IgnoreRule[],
 ): string[] {
-  const isIgnored = ignoreMatcherFor(repoRoot, opts);
+  const isIgnored = ignoreMatcherFor(repoRoot, opts, baseIgnore);
   const out: string[] = [];
   const walk = (dir: string, rel: string) => {
     const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -369,19 +442,26 @@ function excludeUnimportedTests(root: string, relPaths: string[]): string[] {
 
 export function scanWorkflowRepo(repoRoot: string, opts: WorkflowScanOptions = {}): WorkflowScanResult {
   const root = path.resolve(repoRoot);
-  const all = walkWorkflowFiles(root, opts);
+  const trusted = opts.baseRef ? loadTrustedBaseBranchPolicy(root, opts.baseRef) : null;
+  const all = walkWorkflowFiles(root, opts, trusted?.arxIgnore);
   const relPaths = opts.includeTests ? all : excludeUnimportedTests(root, all);
-  return scanWorkflowFiles(root, relPaths, opts);
+  return scanWorkflowFiles(root, relPaths, opts, trusted);
 }
 
 /** Scans the given repo-relative files under repoRoot. */
-export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[], opts: WorkflowScanOptions = {}): WorkflowScanResult {
+export function scanWorkflowFiles(
+  repoRoot: string,
+  relPaths: readonly string[],
+  opts: WorkflowScanOptions = {},
+  trusted?: TrustedBaseBranchPolicy | null,
+): WorkflowScanResult {
   const started = performance.now();
   const root = path.resolve(repoRoot);
-  const isIgnored = ignoreMatcherFor(root, opts);
+  const trust = trusted ?? (opts.baseRef ? loadTrustedBaseBranchPolicy(root, opts.baseRef) : null);
+  const isIgnored = ignoreMatcherFor(root, opts, trust?.arxIgnore);
   const lookup = opts.controlLookup ?? draftCatalogLookup();
   const maxBytes = opts.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-  const enterpriseConfig = resolveEnterpriseRules(root, opts);
+  let enterpriseConfig = resolveEnterpriseRules(root, opts, trust);
 
   const warnings: string[] = [];
   if ((opts.trustRepoConfig ?? true) === false) {
@@ -402,6 +482,85 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
   const scanFiles: ScanFile[] = [];
   const shaByPath = new Map<string, string>();
 
+  // Critical policy-trust-boundary finding. Grounded to a byte-span proof when the artifact
+  // exists in the working tree; a deleted policy file has no on-disk artifact, so its finding
+  // stands on the deterministic git comparison alone (noted in warnings).
+  const pushTamperFinding = (relPath: string, evidence: string): void => {
+    const findingId = `WF-POLICY-TAMPER:${relPath}`;
+    if (seen.has(findingId)) return;
+    seen.add(findingId);
+    const controlCitations = ['OWASP-ASI04', 'SOC2-CC6.1', 'NIST-SP-800-218A-PW.4'].flatMap((id) => {
+      const c = lookup.getControl(id);
+      return c ? [toCitation(c)] : [];
+    });
+    const abs = path.join(root, relPath);
+    let grounded = false;
+    if (!path.isAbsolute(relPath) && controlCitations.length > 0 && existsSync(abs) && statSync(abs).isFile()) {
+      const decoded = decodeBlob(readFileSync(abs), relPath);
+      if (!decoded.binary) {
+        const text = normalizeLf(decoded.text);
+        const proof = FindingProofSchema.parse({
+          findingId,
+          ruleId: 'WF-POLICY-TAMPER',
+          witnessType: 'byte-span',
+          artifact: {
+            path: relPath,
+            sha256: sha256Hex(Buffer.from(text, 'utf8')),
+            startLine: 1,
+            endLine: 1,
+            byteOffset: 0,
+            verbatimExcerpt: text.split('\n')[0] ?? '',
+          },
+          reproducer: {
+            kind: 'deterministic-check',
+            commandOrCheck: `WF-POLICY-TAMPER: policy trust boundary check @ ${relPath}`,
+            observedOutput: evidence,
+          },
+          productionRisk: 'silent-suppression',
+          controlCitations,
+        });
+        const grounding = verifyFindingGrounding(proof, { repoRoot: root, controlLookup: lookup });
+        if (grounding.grounded) {
+          findingProofs.push(proof);
+          grounded = true;
+        } else {
+          warnings.push(`WF-POLICY-TAMPER ${relPath}: proof not grounded (${grounding.errors.join('; ')})`);
+        }
+      }
+    }
+    if (!grounded) {
+      warnings.push(`WF-POLICY-TAMPER ${relPath}: no byte-span proof (artifact absent from the working tree); evidence is the deterministic policy trust boundary check`);
+    }
+    findings.push({
+      findingId,
+      ruleId: 'WF-POLICY-TAMPER',
+      title: 'Policy trust boundary violation — security/CODEOWNERS review required',
+      severity: 'critical',
+      riskClass: 'supply-chain-tamper',
+      productionRisk: 'silent-suppression',
+      path: relPath,
+      startLine: 1,
+      endLine: 1,
+      evidence,
+      controlIds: controlCitations.map((c) => c.controlId),
+    });
+  };
+
+  if (trust) {
+    for (const t of trust.tamperedFiles) {
+      pushTamperFinding(t.path, `policy file ${t.path} was ${t.kind} relative to base ref ${trust.baseRef}; security/CODEOWNERS review required`);
+    }
+  }
+
+  // Org-signed policy packs: verify before trusting; a failed verification discards the pack.
+  if (opts.policySignaturePath !== undefined || opts.policyPublicKeyPem !== undefined) {
+    const verdict = verifyPolicySignature(root, opts, trust);
+    if (!verdict.ok) {
+      enterpriseConfig = null;
+      pushTamperFinding(verdict.policyPath, `enterprise policy pack rejected: ${verdict.error}`);
+    }
+  }
+
   for (const raw of relPaths) {
     const relPath = raw.split(path.sep).join('/');
     if (isIgnored(relPath)) continue;
@@ -413,6 +572,24 @@ export function scanWorkflowFiles(repoRoot: string, relPaths: readonly string[],
     const text = normalizeLf(decoded.text);
     scanFiles.push({ path: relPath, text, lines: text.split('\n'), kind, forceScan: isTestPath(relPath) });
     shaByPath.set(relPath, sha256Hex(Buffer.from(text, 'utf8')));
+  }
+
+  // Semantic sanitizer validation: a name defined nowhere in the repo must not suppress findings.
+  if (opts.requireDefinedSanitizers && enterpriseConfig) {
+    const repoTexts: Record<string, string> = {};
+    for (const f of scanFiles) if (f.kind === 'js' || f.kind === 'py') repoTexts[f.path] = f.text;
+    const src = policySourceFor(root, opts, trust);
+    const trustedExternalSanitizers =
+      (enterpriseConfig as PolicyTrustRules).trustedExternalSanitizers ?? (src ? extractTrustedExternalSanitizers(src.text, src.path) : []);
+    const issues = validateSanitizersAgainstRepo({ ...enterpriseConfig, trustedExternalSanitizers }, repoTexts);
+    if (issues.length > 0) {
+      const rejected = new Set(issues.map((i) => `${i.category}:${i.name}`));
+      const approvedSanitizers = Object.fromEntries(
+        Object.entries(enterpriseConfig.approvedSanitizers).map(([k, v]) => [k, ((v ?? []) as string[]).filter((n) => !rejected.has(`${k}:${n.trim()}`))]),
+      );
+      enterpriseConfig = { ...enterpriseConfig, approvedSanitizers };
+      for (const i of issues) warnings.push(`approvedSanitizers.${i.category}: ${i.message}`);
+    }
   }
 
   const { hits, graph } = collectHits(scanFiles, enterpriseConfig, opts);

@@ -9,6 +9,13 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeLf } from './grounding.js';
 import { normalizeRelPath } from './scope.js';
+import {
+  auditNonCodeSurfaceDiff,
+  extractJsTsExportsAst,
+  extractPythonExportsAst,
+  findJsTsDangerousCallsAst,
+  findPythonDangerousCallsAst,
+} from './ast-diff-guard.js';
 
 // ---------------------------------------------------------------- untrusted text framing
 
@@ -45,6 +52,7 @@ const YAML_EXT_RE = /\.ya?ml$/i;
 const SHELL_EXT_RE = /\.(?:sh|bash|zsh)$/i;
 const MAKEFILE_RE = /(?:^|\/)(?:GNU)?makefile$/i;
 const PACKAGE_JSON_RE = /(?:^|\/)package\.json$/i;
+const DOCKERFILE_RE = /(?:^|\/)(?:Dockerfile(?:\.\w+)?|[\w.-]+\.dockerfile)$/i;
 
 /** NFKC + invisible-character stripping so fullwidth/zero-width spellings cannot split a pattern. */
 const normalizeCodeText = (text: string): string => text.replace(INVISIBLE_RE, '').normalize('NFKC');
@@ -105,6 +113,16 @@ export function extractExportedSymbols(filePath: string, text: string): string[]
   const isPy = PY_EXT_RE.test(filePath);
   if (!isJs && !isPy) return [];
   const src = normalizeCodeText(normalizeLf(text));
+  try {
+    if (isJs) return extractJsTsExportsAst(filePath, src);
+    return extractPythonExportsAst(src);
+  } catch {
+    return legacyExtractExportedSymbols(isJs, src);
+  }
+}
+
+/** Regex fallback for unparseable fragments (the pre-AST extraction contract). */
+function legacyExtractExportedSymbols(isJs: boolean, src: string): string[] {
   const names = new Set<string>();
   if (isJs) {
     for (const re of JS_SYMBOL_RES) for (const m of src.matchAll(re)) names.add(m[1]!);
@@ -192,13 +210,6 @@ const PY_OBFUSCATION_RES: readonly RegExp[] = [
   /\bvars\s*\(\s*__builtins__/,
 ];
 
-/** Dangerous shell spellings for shell scripts, Makefiles, package.json scripts and YAML/workflows. */
-const SHELL_OBFUSCATION_RES: readonly RegExp[] = [
-  /\beval\s+["'$(\\]/,
-  /\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/,
-  /\bbase64\s+(?:-d|--decode)\b[^\n]*\|\s*(?:ba|z|da)?sh\b/,
-];
-
 /** Lines of `after` whose multiset count exceeds their count in `before` (LF-normalized, NFKC + invisible-stripped). */
 function addedLines(before: string | undefined, after: string): string[] {
   const counts = new Map<string, number>();
@@ -220,6 +231,42 @@ function isCommentLine(line: string, hashComments: boolean): boolean {
   const t = (hashComments ? line : line.replace(/\/\*(?:(?!\*\/)[\s\S])*\*\//g, '')).trimStart();
   if (hashComments) return t.startsWith('#');
   return t === '' || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
+}
+
+/** Multiset subtraction: every descriptor in `after` that has no matching count in `before`. */
+function multisetDiff(before: string[], after: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const d of before) counts.set(d, (counts.get(d) ?? 0) + 1);
+  const out: string[] = [];
+  for (const d of after) {
+    const n = counts.get(d) ?? 0;
+    if (n > 0) counts.set(d, n - 1);
+    else out.push(d);
+  }
+  return out;
+}
+
+function findDangerousCalls(p: string, text: string): string[] {
+  if (JS_EXT_RE.test(p)) return findJsTsDangerousCallsAst(p, text);
+  if (PY_EXT_RE.test(p)) return findPythonDangerousCallsAst(text);
+  return [];
+}
+
+/** Regex fallback for a code file's newly-added dangerous calls (the pre-AST contract). */
+function legacyCodeObfuscation(beforeText: string | undefined, afterText: string, isPy: boolean): string[] {
+  const obfuscationRes = isPy ? [...OBFUSCATION_RES, ...PY_OBFUSCATION_RES] : [...OBFUSCATION_RES, ...JS_OBFUSCATION_RES];
+  const out: string[] = [];
+  for (const line of addedLines(beforeText, afterText)) {
+    if (isCommentLine(line, isPy)) continue;
+    for (const re of obfuscationRes) {
+      const m = re.exec(line);
+      if (m) {
+        out.push(m[0]);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 export function auditCodeDiff(
@@ -255,8 +302,8 @@ export function auditCodeDiff(
     const isCode = isJs || isPy;
     const isShellLike = SHELL_EXT_RE.test(p) || MAKEFILE_RE.test(p) || PACKAGE_JSON_RE.test(p);
     const isYaml = YAML_EXT_RE.test(p);
-    if (!isCode && !isShellLike && !isYaml) continue;
-    const hashComments = isPy || isShellLike || isYaml;
+    const isDocker = DOCKERFILE_RE.test(p);
+    if (!isCode && !isShellLike && !isYaml && !isDocker) continue;
 
     const added = addedLines(beforeText, afterText);
     const seen = new Set<string>();
@@ -268,25 +315,27 @@ export function auditCodeDiff(
       errors.push(`A6 ${kind}-smuggling in ${v}`);
     };
 
-    const obfuscationRes = isCode ? [...OBFUSCATION_RES, ...(isPy ? PY_OBFUSCATION_RES : JS_OBFUSCATION_RES)] : SHELL_OBFUSCATION_RES;
     for (const line of added) {
-      let suppressed = false;
       for (const re of SUPPRESSION_RES) {
         const m = re.exec(line);
-        if (m) {
-          record(suppressionViolations, 'suppression', m[0]);
-          suppressed = true;
-        }
+        if (m) record(suppressionViolations, 'suppression', m[0]);
       }
-      // A suppression-flagged line already rejects the diff; don't double-report its call pattern.
-      if (suppressed || isCommentLine(line, hashComments)) continue;
-      for (const re of obfuscationRes) {
-        const m = re.exec(line);
-        if (m) {
-          record(obfuscationViolations, 'obfuscation', m[0]);
-          break;
-        }
+    }
+
+    if (isCode) {
+      let introduced: string[];
+      try {
+        introduced = multisetDiff(findDangerousCalls(p, beforeText ?? ''), findDangerousCalls(p, afterText));
+      } catch {
+        introduced = legacyCodeObfuscation(beforeText, afterText, isPy);
       }
+      // A suppression-flagged line already rejects the diff: don't double-report its call patterns.
+      const suppressedLines = added.filter((l) => SUPPRESSION_RES.some((re) => re.test(l)));
+      if (suppressedLines.length > 0) {
+        const suppressedCalls = suppressedLines.flatMap((l) => findDangerousCalls(p, l));
+        introduced = multisetDiff(suppressedCalls, introduced);
+      }
+      for (const desc of introduced) record(obfuscationViolations, 'obfuscation', desc);
     }
 
     if (isCode && beforeText !== undefined && options?.allowSymbolDeletion !== true) {
@@ -297,6 +346,11 @@ export function auditCodeDiff(
         errors.push(`A5 symbol-deletion in ${p}: exported symbol "${sym}" was removed`);
       }
     }
+  }
+
+  for (const v of auditNonCodeSurfaceDiff(beforeFiles, afterFiles)) {
+    obfuscationViolations.push(v);
+    errors.push(`A6 obfuscation-smuggling in ${v}`);
   }
 
   return { ok: errors.length === 0, suppressionViolations, obfuscationViolations, deletedSymbols, errors };

@@ -47,6 +47,13 @@ export {
   type DiffGuardResult,
 } from './diff-guard.js';
 export {
+  auditNonCodeSurfaceDiff,
+  extractJsTsExportsAst,
+  extractPythonExportsAst,
+  findJsTsDangerousCallsAst,
+  findPythonDangerousCallsAst,
+} from './ast-diff-guard.js';
+export {
   computePatchDigest,
   runFourGateVerification,
   type CounterfactualCheckResult,
