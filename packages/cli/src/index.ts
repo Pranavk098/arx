@@ -7,6 +7,7 @@
  */
 import { auditPackCommand } from './commands/audit-pack.js';
 import { COMMANDS } from './commands/index.js';
+import { runCommand } from './commands/run.js';
 import { defaultIo, type CliIo, type ExitCode } from './io.js';
 import { HELP_TEXT, VERSION } from './usage.js';
 
@@ -17,6 +18,8 @@ export { HELP_TEXT, VERSION } from './usage.js';
 
 // `audit-pack` (v1.6.0): registered here so the shared command table stays untouched.
 COMMANDS['audit-pack'] = { run: auditPackCommand };
+// `run --os-sandbox` (v1.7.0, #9 / B2): OS-level Ring-3 sandbox launcher.
+COMMANDS.run = { run: runCommand };
 
 export async function runCli(argv: string[], io: CliIo = defaultIo()): Promise<ExitCode> {
   const first = argv[0];

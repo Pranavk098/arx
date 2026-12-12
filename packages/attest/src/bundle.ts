@@ -245,6 +245,19 @@ export interface VerifyAttestationBundleResult {
   derivedAssuranceLevel?: AssuranceLevel;
   /** The signed, self-declared assurance level, when present. */
   declaredAssuranceLevel?: AssuranceLevel;
+  /** The signed scorecard's `isolation.backend`, whenever the signed statement was readable. */
+  isolationBackend?: string;
+  /** `os-isolated` (docker / container / microvm / userns) or `env-redirected-smoke` (isolated-home or unknown). */
+  isolationClass?: IsolationClass;
+}
+
+/** Isolation class of a scorecard backend. `env-redirected-smoke` is benign smoke-test isolation, never a clean room. */
+export type IsolationClass = 'os-isolated' | 'env-redirected-smoke';
+
+export const OS_ISOLATED_BACKENDS: readonly string[] = ['docker', 'container', 'microvm', 'userns'];
+
+export function isolationClassOf(backend: unknown): IsolationClass {
+  return typeof backend === 'string' && OS_ISOLATED_BACKENDS.includes(backend) ? 'os-isolated' : 'env-redirected-smoke';
 }
 
 /** Alias: the attestation-bundle verification report. */
@@ -255,7 +268,12 @@ export interface VerifyAttestationBundleOptions {
   publicKeyPem: string;
   /** Ed25519 key for detector-attestation signatures; defaults to `publicKeyPem`. */
   detectorPublicKeyPem?: string;
+  /** Fail (`isolation-os-required`, exit 5) unless the signed scorecard ran in an OS-isolated backend. */
+  requireOsIsolation?: boolean;
 }
+
+/** Alias: the attestation-bundle verification options. */
+export type VerifyBundleOptions = VerifyAttestationBundleOptions;
 
 function parseJson(text: string | undefined): unknown {
   if (text === undefined) return undefined;
@@ -280,6 +298,8 @@ export function verifyAttestationBundle(
   let scorecardVerdict: string | undefined;
   let derivedAssuranceLevel: AssuranceLevel | undefined;
   let declaredAssuranceLevel: AssuranceLevel | undefined;
+  let isolationBackend: string | undefined;
+  let isolationClass: IsolationClass | undefined;
   const finish = (bundle?: AttestationBundle, assurance?: AssuranceEvidence): VerifyAttestationBundleResult => {
     const errors = checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name}: ${c.detail}` : c.name));
     const ok = errors.length === 0;
@@ -289,6 +309,8 @@ export function verifyAttestationBundle(
     if (scorecardVerdict !== undefined) res.scorecardVerdict = scorecardVerdict;
     if (derivedAssuranceLevel !== undefined) res.derivedAssuranceLevel = derivedAssuranceLevel;
     if (declaredAssuranceLevel !== undefined) res.declaredAssuranceLevel = declaredAssuranceLevel;
+    if (isolationBackend !== undefined) res.isolationBackend = isolationBackend;
+    if (isolationClass !== undefined) res.isolationClass = isolationClass;
     return res;
   };
 
@@ -342,6 +364,11 @@ export function verifyAttestationBundle(
   const statement = parseJson(sig.payload.toString('utf8')) as InTotoScorecardStatement | undefined;
   const p = statement?.predicate;
   if (typeof p?.scorecard?.verdict === 'string') scorecardVerdict = p.scorecard.verdict;
+  if (p?.scorecard) {
+    const backend = (p.scorecard as { isolation?: { backend?: unknown } }).isolation?.backend;
+    isolationBackend = typeof backend === 'string' ? backend : 'unknown';
+    isolationClass = isolationClassOf(backend);
+  }
   check('statement-type', statement?._type === IN_TOTO_STATEMENT_TYPE && statement.predicateType === bundle.scorecardStatement.predicateType);
   check('subject-ir-binding', !!statement?.subject?.some((s) => s?.digest?.sha256 === bundle.subject.irId), `irId ${bundle.subject.irId}`);
   const signedPatch = p?.patch?.patchDigestSha256 ?? null;
@@ -421,6 +448,16 @@ export function verifyAttestationBundle(
         inflated ? `declared ${declaredAssuranceLevel} exceeds evidence-derived ${derived.derivedAssuranceLevel} (${derived.notes.join('; ')})` : undefined,
       );
     }
+  }
+
+  // 7. Optional OS-isolation gate: an env-redirected smoke run (isolated-home) is never a clean room.
+  if (opts.requireOsIsolation) {
+    const osOk = isolationClass === 'os-isolated';
+    check(
+      'isolation-os-required',
+      osOk,
+      osOk ? `backend ${isolationBackend}` : `backend ${isolationBackend ?? 'unknown'} is ${isolationClass ?? 'env-redirected-smoke'} (benign smoke-test isolation), not OS-isolated`,
+    );
   }
 
   return finish(bundle, verifiedAssurance);

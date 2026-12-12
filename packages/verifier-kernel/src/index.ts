@@ -61,3 +61,13 @@ export {
   type FourGateResult,
   type RegressionCheckResult,
 } from './pipeline.js';
+export {
+  DUAL_ORACLE_RULE_IDS,
+  runDualOracleVerification,
+  synthesizeExploitOracles,
+  type DualOracleFinding,
+  type DualOracleReport,
+  type DualOracleResult,
+  type DualOracleRuleId,
+  type ExploitOracle,
+} from './dual-oracle.js';

@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -41,8 +41,8 @@ Commands:
                  Skills with bundled scripts or high/critical L1 findings require --backend docker (S6).
   attest       <dir...> --scorecard <json> [--patch <hardening-patch.json>] [--key <pem> | --generate-key] [--out <dir>] [--json]
                  Emit an offline-verifiable CycloneDX 1.6 + SLSA v1 + in-toto v1 + DSSE attestation bundle.
-  verify       <bundle-dir> --pubkey <public.pem> [--json]
-                 Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper or invalid).
+  verify       <bundle-dir> --pubkey <public.pem> [--require-os-isolation] [--json]
+                 Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper, invalid, or env-redirected smoke when --require-os-isolation is set).
   mcp          <scan|pin|check-drift> <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--out <file>] [--json]
                  Scan MCP servers (Line-Jumping, shadowing, sampling hijack) and verify TOFU tools/list locks.
   skill        <pin|check-drift> [dir...] [--discover] [--out <file>] [--lock <arx.skills.lock.json>] [--json]
@@ -81,6 +81,8 @@ Commands:
   audit-pack   --out <dir> [--catalog <signed.json> --pubkey <pem>] [--attest-pubkey <pem>] [--oscal <oscal.json>]
                  [--attest-dir <bundle-dir>]... [--audit-log <audit.ndjson>]... [--sbom <sbom.cdx.json>] [--release-window <label>] [--json]
                  Verify and bundle signed catalog, OSCAL 1.1.2, DSSE bundles, proxy audit chains, SBOM, Column A/B summary, and offline verify-pack.mjs.
+  run          --os-sandbox [--platform <auto|linux|darwin|win32>] [--cwd <dir>] [--deny-path <p>]... [--allow-network] [--print-profile] [--json] -- <cmd> [args...]
+                 Execute a command inside a platform-native OS sandbox (Linux bwrap/Landlock, macOS Seatbelt, Windows AppContainer/Job) — fails closed when unavailable.
   help, --help              Show this usage.
 
 With no [dir...], skills are auto-discovered under .agents/skills, .claude/skills, skills and the

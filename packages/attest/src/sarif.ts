@@ -50,6 +50,7 @@ const CATEGORY_CONTROLS: Record<FindingCategory, string[]> = {
   'script-sast': ['HIPAA §164.312(a)(1)', 'FINRA 3110'],
   'remote-refs': ['HIPAA §164.312(c)(1)', 'FINRA 4511'],
   'agency-surface': ['HIPAA §164.502(b)', 'FINRA 3110'],
+  'prose-directive': ['HIPAA §164.312(a)(1)', 'FINRA 3110'],
 };
 
 const SECURITY_SEVERITY: Record<Severity, string> = { critical: '9.5', high: '8.0', medium: '5.5', low: '3.0', info: '1.0' };

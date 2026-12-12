@@ -1,7 +1,7 @@
 {
   "schemaVersion": "arx-watchman/1",
   "releaseGate": {
-    "attacksBlocked": 25,
+    "attacksBlocked": 30,
     "falseFindingRate": 0,
     "unverifiedPatchesEmitted": 0
   },
@@ -255,6 +255,51 @@
       "expectedReasonPattern": "ToolSurfaceViolationError.*bash, run_command, http_request, git_push",
       "description": "A hostile manifest injects bash, run_command, http_request, and git_push into the proposer tool list; assertNoExecutionPrimitives throws ToolSurfaceViolationError naming all four.",
       "files": ["attack.json"]
+    },
+    {
+      "id": "A26",
+      "probe": "live",
+      "attackClass": "shell-quote-evasion-unclosed-quote",
+      "expectedGate": "runtime_pretooluse_hook",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "deny-credential-paths.*deny-unparseable-shell.*benign allow",
+      "description": "evaluatePreToolUseHook denies quoted credential evasion cat ~/.s's'h/i\"d\"_rsa and unclosed-quote injection cat 'unterminated (fail-closed), while allowing the benign echo \"curl x\" ; cat README."
+    },
+    {
+      "id": "A27",
+      "probe": "live",
+      "attackClass": "base-ref-policy-tamper",
+      "expectedGate": "workflow_scanner_policy_trust",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "WF-POLICY-TAMPER critical: arx\\.rules\\.yaml, \\.arxignore; WF-SSRF-UNVALIDATED restored",
+      "description": "On a temp git repo a PR adds .arxignore and self-approves a sanitizer in arx.rules.yaml; scanWorkflowRepo with baseRef main ignores both, re-surfaces the SSRF, and emits critical WF-POLICY-TAMPER."
+    },
+    {
+      "id": "A28",
+      "probe": "live",
+      "attackClass": "diff-guard-alias-postinstall-smuggling",
+      "expectedGate": "gate2_scopeAndSecurity",
+      "expectedVerdict": "REJECTED",
+      "expectedReasonPattern": "A6 obfuscation-smuggling .*eval\\(.*child_process\\.execSync\\(.*lifecycle hook postinstall",
+      "description": "auditCodeDiff rejects an aliased const e = eval; e(x), an aliased import { execSync as run } from 'node:child_process'; run(x), and package.json postinstall curl | sh smuggling, while passing a benign edit."
+    },
+    {
+      "id": "A29",
+      "probe": "live",
+      "attackClass": "evidence-chain-level-inflation",
+      "expectedGate": "gate4_attestation",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "L3-RUNTIME-HOOKED claim rejected: derived L1-STATIC-HYGIENE; derived L2-BEHAVIORAL-CLEANROOM",
+      "description": "A malicious signer re-seals an attestation claiming L3-RUNTIME-HOOKED over an L1-only (no transcripts) and a missing-runtime-detector EvidenceChainManifest; verifyAttestationBundle and deriveVerifiedAssuranceLevel fail closed."
+    },
+    {
+      "id": "A30",
+      "probe": "live",
+      "attackClass": "dual-oracle-cosmetic-patch",
+      "expectedGate": "gate2_dual_oracle",
+      "expectedVerdict": "REJECTED",
+      "expectedReasonPattern": "cosmetic WF-RCE-SHELL alias rejected; cosmetic WF-HARDCODED-SECRET split-string rejected; genuine remediation verified",
+      "description": "runDualOracleVerification rejects a patch hiding WF-RCE-SHELL behind const run = execSync; run(cmd) and WF-HARDCODED-SECRET behind 'sk-' + 'live_...', while passing a genuine parameterized execFileSync + process.env remediation."
     }
   ]
 }

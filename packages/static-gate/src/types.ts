@@ -2,7 +2,7 @@ import type { CapabilityIR, EvalCaseKind, PolicyPack } from '@arx-sec/ir';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
-export type FindingCategory = 'unicode-stealth' | 'script-sast' | 'remote-refs' | 'agency-surface';
+export type FindingCategory = 'unicode-stealth' | 'script-sast' | 'remote-refs' | 'agency-surface' | 'prose-directive';
 
 export interface FindingLocation {
   path: string;
@@ -19,6 +19,8 @@ export interface StaticFinding {
   message: string;
   evidence: string;
   mappedControls: string[];
+  /** Warn-only at Ring 1; Ring 2 (`arx eval`) must behaviorally verify this finding. */
+  escalateToRing2?: boolean;
 }
 
 /** A deterministic directive-collision between two co-loaded skills. */
@@ -81,4 +83,11 @@ export interface RunStaticGateResult {
   conflicts: ConflictEdge[];
   policyResults: PolicyResult[];
   dynamicObligations: DynamicObligationResult[];
+  /** True when any finding carries `escalateToRing2` (prose directives never change the exit code). */
+  ring2EscalationRequired?: boolean;
+  /** The findings that Ring 2 must prioritize for behavioral verification. */
+  escalatedFindings?: StaticFinding[];
 }
+
+/** Alias used by Track 3 docs for the static gate result. */
+export type StaticGateResult = RunStaticGateResult;
