@@ -181,7 +181,9 @@ describe('DockerCleanRoomV2Provider', () => {
       const argv = calls.at(-1)!.args;
       expect(argv[0]).toBe('run');
       expect(argv).toContain(`${s.paths.home}:${g}`);
-      expect(argv.join(' ')).not.toMatch(/\/tmp\/[^:]*:\/home/);
+      // Container guest mount targets must be canonical paths (never /tmp/...), regardless of host os.tmpdir().
+      const bindMounts = argv.filter((_, i) => argv[i - 1] === '-v');
+      expect(bindMounts.every((m) => !/:\/tmp(?:\/|$)/.test(m))).toBe(true);
       const hn = argv.indexOf('--hostname');
       expect(hn).toBeGreaterThan(0);
       expect(argv[hn + 1]).not.toMatch(FP);
