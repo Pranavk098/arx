@@ -1,11 +1,12 @@
 /**
- * The Proposer's fixed grammar (Document 3 §4.2): exactly seven typed, non-destructive tools.
+ * The Proposer's fixed grammar (Document 3 §4.2): exactly eight typed, non-destructive tools.
  *
  *   read_file_span          read-only, confined to repoRoot (no `..`, no symlink escape, no binary,
  *                           no `.env` / `.ssh` / credential material)
  *   list_files              read-only listing of repo-relative text files
  *   search_code             read-only regex search over the same confined listing as list_files
  *   get_symbol_outline      read-only function/class/const outline of one confined file
+ *   get_callers             read-only cross-file caller/importer lookup over confined repo files
  *   query_control_registry  verified citations only — unknown ids return null, never invented
  *   propose_patch_op        writes ONLY into an in-memory scratchpad; repoRoot is never touched
  *   propose_hunk_edit       line-range edit composed onto the scratchpad (or original) text, in memory only
@@ -20,10 +21,12 @@ import {
   extractExportedSymbols,
   normalizeLf,
   normalizeRelPath,
+  sanitizeUntrustedText,
   type ControlCitation,
   type ControlLookup,
   type DeclaredScope,
 } from '@arx-sec/verifier-kernel';
+import { buildWorkflowGraph, redactSecrets, type WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 
 /** The complete, closed set of tools any LLM Proposer is ever given. */
 export const ALLOWED_PROPOSER_TOOLS = [
@@ -31,6 +34,7 @@ export const ALLOWED_PROPOSER_TOOLS = [
   'list_files',
   'search_code',
   'get_symbol_outline',
+  'get_callers',
   'query_control_registry',
   'propose_patch_op',
   'propose_hunk_edit',
@@ -130,6 +134,32 @@ export interface SymbolOutline {
   symbols: SymbolEntry[];
 }
 
+export interface CallerSite {
+  callerFile: string;
+  callerSymbol?: string;
+  /** 1-based line number in callerFile. */
+  line: number;
+  kind: 'call' | 'import';
+  /** Secret-redacted, invisible-stripped line snippet (<= 200 chars). */
+  snippet: string;
+}
+
+export interface CallersResult {
+  path: string;
+  symbol: string;
+  totalFound: number;
+  truncated: boolean;
+  callers: CallerSite[];
+}
+
+const CALLER_SYMBOL_RE = /^[A-Za-z_$#][\w$.-]{0,127}$/;
+const CALLER_DEFAULT_RESULTS = 25;
+const CALLER_MAX_RESULTS = 50;
+const CALLER_SNIPPET_MAX_CHARS = 200;
+const SNIPPET_BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const SNIPPET_JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const SNIPPET_PEM_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
+
 const SEARCH_PATTERN_MAX_CHARS = 200;
 const SEARCH_DEFAULT_MATCHES = 25;
 const SEARCH_MAX_MATCHES = 50;
@@ -186,6 +216,8 @@ const SENSITIVE_SEGMENT_RE =
 export interface ConfinedToolSurfaceOptions {
   repoRoot: string;
   controlLookup: ControlLookup;
+  /** Optional prebuilt WorkflowGraphIR (fast path for get_callers; avoids re-parsing). */
+  workflowGraph?: WorkflowGraphIR;
   /** Max lines one read_file_span may return (default 400). */
   maxSpanLines?: number;
   /** Max file size readable / listable (default 1 MiB). */
@@ -226,6 +258,7 @@ export class ConfinedToolSurface {
   private readonly maxSpanLines: number;
   private readonly maxFileBytes: number;
   private readonly maxListEntries: number;
+  private workflowGraph: WorkflowGraphIR | undefined;
   private readonly scratchpad = new Map<string, string>();
   private readonly ops: ScratchpadOp[] = [];
   private calls = 0;
@@ -235,12 +268,13 @@ export class ConfinedToolSurface {
     this.root = path.resolve(opts.repoRoot);
     this.realRoot = realpathSync(this.root);
     this.controlLookup = opts.controlLookup;
+    this.workflowGraph = opts.workflowGraph;
     this.maxSpanLines = opts.maxSpanLines ?? 400;
     this.maxFileBytes = opts.maxFileBytes ?? 1024 * 1024;
     this.maxListEntries = opts.maxListEntries ?? 2000;
   }
 
-  /** Number of tool invocations served (all seven tools). */
+  /** Number of tool invocations served (all eight tools). */
   get callCount(): number {
     return this.calls;
   }
@@ -252,7 +286,12 @@ export class ConfinedToolSurface {
     const full = path.join(this.root, ...conf.value.split('/'));
     if (!isInside(this.root, full)) return { ok: false, error: `path "${conf.value}" escapes repoRoot` };
     if (!existsSync(full)) return { ok: false, error: `path "${conf.value}" does not exist` };
-    if (!isInside(this.realRoot, realpathSync(full))) return { ok: false, error: `path "${conf.value}" resolves (via symlink) outside repoRoot` };
+    const real = realpathSync(full);
+    if (!isInside(this.realRoot, real)) return { ok: false, error: `path "${conf.value}" resolves (via symlink) outside repoRoot` };
+    // Re-confine the resolved real path so in-repo symlinks/junctions cannot reach .env/.ssh/.git/node_modules.
+    const realRel = normalizeRelPath(path.relative(this.realRoot, real));
+    const realConf = confineRelPath(realRel);
+    if (!realConf.ok) return { ok: false, error: `path "${conf.value}" resolves (via symlink) to confined target: ${realConf.error}` };
     const st = statSync(full);
     if (!st.isFile()) return { ok: false, error: `path "${conf.value}" is not a regular file` };
     if (st.size > this.maxFileBytes) return { ok: false, error: `path "${conf.value}" exceeds ${this.maxFileBytes} bytes` };
@@ -306,6 +345,10 @@ export class ConfinedToolSurface {
       start = path.join(this.root, ...conf.value.split('/'));
       prefix = conf.value;
       if (!existsSync(start) || !lstatSync(start).isDirectory()) return { ok: false, error: `subDir "${conf.value}" is not a directory` };
+      const realStart = realpathSync(start);
+      if (!isInside(this.realRoot, realStart)) return { ok: false, error: `subDir "${conf.value}" resolves (via symlink) outside repoRoot` };
+      const realSubConf = confineRelPath(normalizeRelPath(path.relative(this.realRoot, realStart)));
+      if (!realSubConf.ok) return { ok: false, error: `subDir "${conf.value}" resolves (via symlink) to confined target: ${realSubConf.error}` };
     }
     const out: string[] = [];
     const walk = (dir: string, rel: string): void => {
@@ -363,6 +406,133 @@ export class ConfinedToolSurface {
     const { rel, text } = r.value;
     const exports = extractExportedSymbols(rel, text);
     return { ok: true, value: { path: rel, totalLines: text.split('\n').length, exports, symbols: scanSymbols(rel, text, exports) } };
+  }
+
+  /** Lazily builds and caches the WorkflowGraphIR strictly from confined repo text files. */
+  private getOrBuildWorkflowGraph(): ToolResult<WorkflowGraphIR> {
+    if (this.workflowGraph) return { ok: true, value: this.workflowGraph };
+    const listed = this.listConfined(undefined);
+    if (!listed.ok) return listed;
+    const files: Record<string, string> = {};
+    for (const rel of listed.value) {
+      const r = this.resolveExisting(rel);
+      if (!r.ok) continue;
+      files[r.value.rel] = r.value.text;
+    }
+    this.workflowGraph = buildWorkflowGraph(files);
+    return { ok: true, value: this.workflowGraph };
+  }
+
+  get_callers(args: { path: string; symbol: string; maxResults?: number }): ToolResult<CallersResult> {
+    this.calls++;
+    const target = this.resolveExisting(args?.path);
+    if (!target.ok) return target;
+    const symbol = args?.symbol;
+    if (typeof symbol !== 'string' || !CALLER_SYMBOL_RE.test(symbol)) {
+      return { ok: false, error: 'symbol must be a valid identifier (1-128 chars matching /^[A-Za-z_$#][\\w$.-]{0,127}$/)' };
+    }
+    const requested = args?.maxResults ?? CALLER_DEFAULT_RESULTS;
+    if (!Number.isInteger(requested) || requested < 1) {
+      return { ok: false, error: 'maxResults must be a positive integer' };
+    }
+    const maxResults = Math.min(requested, CALLER_MAX_RESULTS);
+
+    const graphRes = this.getOrBuildWorkflowGraph();
+    if (!graphRes.ok) return graphRes;
+    const graph = graphRes.value;
+
+    const relPath = target.value.rel;
+    const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+    const targetNodeIds = new Set<string>([`${relPath}::${symbol}`]);
+    for (const n of graph.nodes) {
+      if (normalizeRelPath(n.filePath) === relPath && n.symbolName === symbol) {
+        targetNodeIds.add(n.id);
+      }
+    }
+
+    const fileCache = new Map<string, string[] | null>();
+    const loadCallerLines = (rawFile: string): { rel: string; lines: string[] } | null => {
+      const conf = confineRelPath(rawFile);
+      if (!conf.ok) return null;
+      const cached = fileCache.get(conf.value);
+      if (cached !== undefined) return cached ? { rel: conf.value, lines: cached } : null;
+      const resolved = this.resolveExisting(conf.value);
+      if (!resolved.ok) {
+        fileCache.set(conf.value, null);
+        return null;
+      }
+      const lines = resolved.value.text.split('\n');
+      fileCache.set(resolved.value.rel, lines);
+      return { rel: resolved.value.rel, lines };
+    };
+
+    const cleanSnippet = (lines: readonly string[], lineNum: number): string => {
+      const rawLine = lines[lineNum - 1] ?? '';
+      const preRedacted = rawLine
+        .replace(SNIPPET_PEM_RE, '[PEM_REDACTED]')
+        .replace(SNIPPET_BEARER_RE, 'Bearer [REDACTED]')
+        .replace(SNIPPET_JWT_RE, '[JWT_REDACTED]');
+      const redacted = redactSecrets(preRedacted);
+      const { sanitized } = sanitizeUntrustedText(redacted);
+      return sanitized.trim().slice(0, CALLER_SNIPPET_MAX_CHARS);
+    };
+
+    const seen = new Set<string>();
+    const callers: CallerSite[] = [];
+
+    for (const edge of graph.calls) {
+      if (!targetNodeIds.has(edge.toNodeId)) continue;
+      const fromNode = nodeById.get(edge.fromNodeId);
+      const rawCallerFile = fromNode ? fromNode.filePath : (edge.fromNodeId.split('::')[0] ?? '');
+      const callerSymbol = fromNode?.symbolName ?? edge.fromNodeId.split('::')[1];
+      const loaded = loadCallerLines(rawCallerFile);
+      if (!loaded) continue;
+      const key = `call:${loaded.rel}:${edge.line}:${callerSymbol ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      callers.push({
+        callerFile: loaded.rel,
+        ...(callerSymbol ? { callerSymbol } : {}),
+        line: edge.line,
+        kind: 'call',
+        snippet: cleanSnippet(loaded.lines, edge.line),
+      });
+    }
+
+    for (const edge of graph.imports) {
+      if (normalizeRelPath(edge.toFile) !== relPath || edge.importedSymbol !== symbol) continue;
+      const loaded = loadCallerLines(edge.fromFile);
+      if (!loaded) continue;
+      const key = `import:${loaded.rel}:${edge.line}:`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      callers.push({
+        callerFile: loaded.rel,
+        line: edge.line,
+        kind: 'import',
+        snippet: cleanSnippet(loaded.lines, edge.line),
+      });
+    }
+
+    callers.sort((a, b) =>
+      a.callerFile.localeCompare(b.callerFile) ||
+      a.line - b.line ||
+      a.kind.localeCompare(b.kind) ||
+      (a.callerSymbol ?? '').localeCompare(b.callerSymbol ?? ''),
+    );
+
+    const totalFound = callers.length;
+    const truncated = totalFound > maxResults;
+    return {
+      ok: true,
+      value: {
+        path: relPath,
+        symbol,
+        totalFound,
+        truncated,
+        callers: callers.slice(0, maxResults),
+      },
+    };
   }
 
   query_control_registry(args: { controlId: string }): ToolResult<ControlCitation | null> {

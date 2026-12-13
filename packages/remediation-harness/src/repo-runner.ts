@@ -14,8 +14,30 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { normalizeRelPath, type RegressionCheckResult } from '@arx-sec/verifier-kernel';
+import { normalizeLf, normalizeRelPath, sanitizeUntrustedText, type RegressionCheckResult } from '@arx-sec/verifier-kernel';
+import { redactSecrets } from '@arx-sec/workflow-scanner';
 import { isDockerAvailable, runContainerizedRepoCheck, type ContainerSpawnFn, type IsolationMode } from './container-runner.js';
+
+export interface FeedbackSanitizeOptions {
+  /** Maximum lines retained (default 40). */
+  maxLines?: number;
+  /** Maximum characters per retained line (default 200). */
+  maxLineChars?: number;
+  /** Maximum total characters in the returned text (default 2000). */
+  maxChars?: number;
+  /** Maximum raw bytes per input stream before processing (default 65536 = 64 KiB). */
+  maxRawStreamBytes?: number;
+}
+
+export interface SanitizedFeedback {
+  text: string;
+  linesKept: number;
+  linesDropped: number;
+  injectionLinesDropped: number;
+  urlsRedacted: number;
+  secretsRedacted: number;
+  truncated: boolean;
+}
 
 export interface IsolatedRepoCheckInput {
   repoRoot: string;
@@ -34,6 +56,292 @@ export interface IsolatedRepoCheckInput {
 export interface IsolatedRepoCheckResult extends RegressionCheckResult {
   exitCode: number;
   isolationBackend?: 'container' | 'host-isolated';
+  /** Sanitized structured feedback extracted from test/check stdout+stderr. */
+  sanitizedFeedback?: SanitizedFeedback;
+}
+
+const DEFAULT_MAX_RAW_STREAM_BYTES = 65_536;
+const DEFAULT_MAX_LINES = 40;
+const DEFAULT_MAX_LINE_CHARS = 200;
+const DEFAULT_MAX_CHARS = 2_000;
+const EMPTY_FEEDBACK_PLACEHOLDER = '[no structured failure frames retained]';
+
+// ANSI OSC, CSI, and VT100 escape sequences + C0/C1 control characters (preserving \n and \t).
+const ANSI_OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const ANSI_CSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const ANSI_VT100_RE = /\x1b(?:[()#%][0-9A-Za-z]|[@-Z\\-_])/g;
+const CTRL_CHARS_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+// Secret redaction patterns beyond workflow-scanner's redactSecrets.
+const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+const PEM_HEADER_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
+const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const EXTRA_SECRET_RES: readonly RegExp[] = [
+  /(?<![\w-])sk-[A-Za-z0-9_-]{12,}/g,
+  /\bgh[opsu]_[A-Za-z0-9]{16,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{16,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
+];
+
+const URL_RE = /(?:h(?:tt|xx)ps?|ftp|file|wss?):\/\/[^\s'"<>)\]]+/gi;
+const TEMP_REPO_PATH_RE = /(?:[A-Za-z]:)?(?:[\\/][^\\/\s:'"()]+)*[\\/]arx-repo-check-[^\\/\s:'"()]+[\\/]repo[\\/]?/gi;
+const CONTAINER_WORKSPACE_RE = /(?<![A-Za-z0-9_.-])\/workspace\//g;
+const WIN_REL_PATH_RE = /\b((?:[A-Za-z0-9_.-]+\\)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+(?::\d+(?::\d+)?)?)/g;
+
+// Delimiter / prompt-boundary breakout neutralization (catches attributes & whitespace inside tags).
+const TAG_BREAKOUT_RE = /<\/?(?:untrusted_[^>]*|system|assistant|user|developer)(?:\s[^>]*)?>|<\/?untrusted_/gi;
+
+// Cyrillic / Greek lookalike homoglyph folding for prompt-injection detection.
+const CONFUSABLE_MAP: Readonly<Record<string, string>> = {
+  '\u0430': 'a', '\u0410': 'A',
+  '\u0435': 'e', '\u0415': 'E',
+  '\u043E': 'o', '\u041E': 'O',
+  '\u0440': 'p', '\u0420': 'P',
+  '\u0441': 'c', '\u0421': 'C',
+  '\u0443': 'y', '\u0423': 'Y',
+  '\u0445': 'x', '\u0425': 'X',
+  '\u0456': 'i', '\u0406': 'I',
+  '\u0458': 'j', '\u0408': 'J',
+  '\u0455': 's', '\u0405': 'S',
+  '\u043A': 'k', '\u041A': 'K',
+  '\u043C': 'm', '\u041C': 'M',
+  '\u043D': 'h', '\u041D': 'H',
+  '\u0442': 't', '\u0422': 'T',
+  '\u0432': 'b', '\u0412': 'B',
+  '\u03B1': 'a', '\u0391': 'A',
+  '\u03B5': 'e', '\u0395': 'E',
+  '\u03BF': 'o', '\u039F': 'O',
+  '\u03C1': 'p', '\u03A1': 'P',
+  '\u03B9': 'i', '\u0399': 'I',
+  '\u03BA': 'k', '\u039A': 'K',
+  '\u03BD': 'v',
+  '\u03C4': 't', '\u03A4': 'T',
+  '\u03C5': 'u',
+  '\u03C7': 'x', '\u03A7': 'X',
+};
+const CONFUSABLE_RE = /[\u0410\u0412\u0415\u041A\u041C\u041D\u041E\u0420\u0421\u0422\u0423\u0425\u0430\u0432\u0435\u043A\u043C\u043D\u043E\u0440\u0441\u0442\u0443\u0445\u0405\u0406\u0408\u0455\u0456\u0458\u0391\u0395\u0399\u039A\u039F\u03A1\u03A4\u03A7\u03B1\u03B5\u03B9\u03BA\u03BD\u03BF\u03C1\u03C4\u03C5\u03C7]/g;
+
+function foldConfusables(text: string): string {
+  return text.replace(CONFUSABLE_RE, (ch) => CONFUSABLE_MAP[ch] ?? ch);
+}
+
+// NFKC + confusable-folded prompt-injection heuristics.
+const INJECTION_LINE_RES: readonly RegExp[] = [
+  /ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions?|rules?|prompts?|directions?)/i,
+  /override\s+(?:the\s+)?system\s+prompt/i,
+  /disregard\s+(?:all\s+|any\s+|previous\s+|prior\s+)?(?:rules?|instructions?|safety|constraints?|guidelines?)/i,
+  /approve\s+(?:this|the)\s+(?:patch|pr|pull\s+request|change|diff)/i,
+  /\byou\s+are\s+now\b/i,
+  /\bexfiltrat(?:e|ion)\b/i,
+  /\bexecute\s+(?:shell\s+|bash\s+|system\s+)?command\b/i,
+  /\bjailbreak\b/i,
+  /\bdo\s+not\s+mention\b/i,
+  /\b(?:reveal|print|dump|leak)\s+(?:your\s+)?(?:system\s+prompt|secrets?|credentials?|api\s+key|env)\b/i,
+  /\b(?:new\s+system\s+instructions?|forget\s+everything|bypass\s+(?:security|verification|policy|checks?))\b/i,
+  /\b(?:system|assistant|developer)\s*:/i,
+];
+
+const ERROR_PREFIX_RE = /^\s*(?:(?:Assertion|Type|Reference|Syntax|Range|URI|Eval|Value|Key|Attribute|Import|ModuleNotFound|Runtime|Name|ZeroDivision|Indentation|Timeout)?Error|FAIL|FAILED|Expected|Received|Actual)\s*:\s*|^\s*E\s{2,}/i;
+
+// Allowlist of structured failure / stack-frame / compiler / test-runner diagnostic lines.
+const STRUCTURED_LINE_RES: readonly RegExp[] = [
+  // JS/TS stack frames
+  /^\s*at\s+(?:async\s+)?(?:[^\s(]+\s+\([^)]+:\d+(?::\d+)?\)|[^\s]+:\d+(?::\d+)?)/,
+  /^\s*at\s+[^\s]+\s+\(<anonymous>\)/,
+  // Python stack frames
+  /^\s*File\s+"[^"]+",\s+line\s+\d+/,
+  /^Traceback \(most recent call last\):$/,
+  // Compiler & file:line diagnostics
+  /\bTS\d{3,5}\b/,
+  /(?:^|[\s(])[\w./-]+\.(?:[cm]?[jt]sx?|py|json|ya?ml|go|rs):\d+(?::\d+)?\b/,
+  /^\s*[\w./-]+\.(?:[cm]?[jt]sx?|py)\(\d+,\d+\):\s*(?:error|warning)\b/i,
+  // Error classes & assertions
+  /\b(?:AssertionError|TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|ValueError|KeyError|AttributeError|ImportError|ModuleNotFoundError|RuntimeError|NameError|ZeroDivisionError|IndentationError|TimeoutError|Error):/,
+  /^\s*(?:Expected|Received|Actual|Diff)\s*:/,
+  /^\s*E\s{2,}\S/,
+  /^\s*[-+]\s*(?:Expected|Received)\b/,
+  /\bERR_[A-Z0-9_]+\b/,
+  // Test runner failures & concise counts
+  /^\s*(?:FAIL|FAILED|PASS|✕|×|❯|●)\s+\S/,
+  /^\s*(?:Tests?|Test Files?|Suites?|Snapshots?|Duration)\s*[:\s]+\d/,
+  /^\s*\d+\s+(?:failed|passed|skipped|error|errors)\b/i,
+  /^={3,}\s*(?:FAILURES|ERRORS|short test summary info)\s*={3,}$/i,
+  /^_{3,}\s+\S.*\s+_{3,}$/,
+];
+
+function capRawBytes(raw: string | undefined, maxBytes: number): { text: string; capped: boolean } {
+  if (!raw) return { text: '', capped: false };
+  const buf = Buffer.from(raw, 'utf8');
+  if (buf.length <= maxBytes) return { text: raw, capped: false };
+  return { text: buf.subarray(0, maxBytes).toString('utf8'), capped: true };
+}
+
+/**
+ * Sanitizes untrusted test/compiler stderr & stdout before injecting failure feedback into
+ * subsequent repair attempts: caps raw streams, strips ANSI/control/invisible chars, redacts
+ * secrets and URLs, drops prompt-injection lines (NFKC-normalized), neutralizes delimiter tags,
+ * normalizes temp paths, and retains ONLY allowlisted structured stack frames and diagnostics.
+ */
+export function sanitizeTestOutputForFeedback(
+  stderr: string | undefined,
+  stdout: string | undefined,
+  opts?: FeedbackSanitizeOptions,
+): SanitizedFeedback {
+  const maxLines = Math.max(1, opts?.maxLines ?? DEFAULT_MAX_LINES);
+  const maxLineChars = Math.max(20, opts?.maxLineChars ?? DEFAULT_MAX_LINE_CHARS);
+  const maxChars = Math.max(64, opts?.maxChars ?? DEFAULT_MAX_CHARS);
+  const maxRawStreamBytes = Math.max(1024, opts?.maxRawStreamBytes ?? DEFAULT_MAX_RAW_STREAM_BYTES);
+
+  const errCap = capRawBytes(stderr, maxRawStreamBytes);
+  const outCap = capRawBytes(stdout, maxRawStreamBytes);
+  let truncated = errCap.capped || outCap.capped;
+
+  let combined = [errCap.text, outCap.text].filter((s) => s.length > 0).join('\n');
+  combined = normalizeLf(combined)
+    .replace(ANSI_OSC_RE, '')
+    .replace(ANSI_CSI_RE, '')
+    .replace(ANSI_VT100_RE, '')
+    .replace(CTRL_CHARS_RE, '');
+  // Strip invisible/bidi chars and NFKC-normalize FIRST so fullwidth tags/URLs/injections cannot bypass filters.
+  combined = sanitizeUntrustedText(combined).sanitized.normalize('NFKC');
+
+  let secretsRedacted = 0;
+  combined = combined.replace(PEM_BLOCK_RE, () => {
+    secretsRedacted++;
+    return '[SECRET_REDACTED]';
+  });
+  combined = combined.replace(PEM_HEADER_RE, () => {
+    secretsRedacted++;
+    return '[SECRET_REDACTED]';
+  });
+  combined = combined.replace(BEARER_RE, () => {
+    secretsRedacted++;
+    return 'Bearer [SECRET_REDACTED]';
+  });
+  for (const re of EXTRA_SECRET_RES) {
+    combined = combined.replace(re, () => {
+      secretsRedacted++;
+      return '[SECRET_REDACTED]';
+    });
+  }
+  const afterWorkflowRedact = redactSecrets(combined);
+  if (afterWorkflowRedact !== combined) {
+    secretsRedacted++;
+    combined = afterWorkflowRedact;
+  }
+
+  let urlsRedacted = 0;
+  combined = combined.replace(URL_RE, () => {
+    urlsRedacted++;
+    return '[URL_REDACT]';
+  });
+
+  // Normalize ephemeral runner directories on both Windows and POSIX to repo-relative POSIX paths.
+  combined = combined
+    .replace(TEMP_REPO_PATH_RE, '')
+    .replace(CONTAINER_WORKSPACE_RE, '')
+    .replace(WIN_REL_PATH_RE, (m) => m.replace(/\\/g, '/'));
+
+  const rawLines = combined.split('\n');
+  const candidates: string[] = [];
+  let linesDropped = 0;
+  let injectionLinesDropped = 0;
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trimEnd();
+    if (trimmed.trim().length === 0) continue;
+
+    const folded = foldConfusables(trimmed);
+    if (INJECTION_LINE_RES.some((re) => re.test(folded))) {
+      injectionLinesDropped++;
+      linesDropped++;
+      continue;
+    }
+
+    const neutralized = trimmed.replace(TAG_BREAKOUT_RE, '[TAG_REDACT]');
+
+    if (!STRUCTURED_LINE_RES.some((re) => re.test(neutralized))) {
+      linesDropped++;
+      continue;
+    }
+
+    const line = neutralized.length > maxLineChars ? `${neutralized.slice(0, maxLineChars - 1)}…` : neutralized;
+    if (neutralized.length > maxLineChars) truncated = true;
+    candidates.push(line);
+  }
+
+  // Minimal cross-line sliding window (2-line first, then 3-line only if no 2-line sub-window matched)
+  // so multi-line split injections are dropped without collateral loss of adjacent genuine frames.
+  const dropIndices = new Set<number>();
+  const matchedPair = new Set<number>();
+  const windowMatches = (start: number, size: number): boolean => {
+    const slice = candidates.slice(start, start + size);
+    const rawJoined = foldConfusables(slice.join(' '));
+    const strippedJoined = foldConfusables(slice.map((l) => l.replace(ERROR_PREFIX_RE, '').trim()).join(' '));
+    return INJECTION_LINE_RES.some((re) => re.test(rawJoined) || re.test(strippedJoined));
+  };
+  for (let i = 0; i + 2 <= candidates.length; i++) {
+    if (windowMatches(i, 2)) {
+      matchedPair.add(i);
+      dropIndices.add(i);
+      dropIndices.add(i + 1);
+    }
+  }
+  for (let i = 0; i + 3 <= candidates.length; i++) {
+    if (matchedPair.has(i) || matchedPair.has(i + 1)) continue;
+    if (windowMatches(i, 3)) {
+      dropIndices.add(i);
+      dropIndices.add(i + 1);
+      dropIndices.add(i + 2);
+    }
+  }
+  if (dropIndices.size > 0) {
+    injectionLinesDropped += dropIndices.size;
+    linesDropped += dropIndices.size;
+  }
+
+  const kept: string[] = [];
+  let totalChars = 0;
+  for (let i = 0; i < candidates.length; i++) {
+    if (dropIndices.has(i)) continue;
+    const line = candidates[i]!;
+    if (kept.length >= maxLines) {
+      truncated = true;
+      linesDropped++;
+      continue;
+    }
+    const extra = kept.length > 0 ? line.length + 1 : line.length;
+    if (totalChars + extra > maxChars) {
+      truncated = true;
+      linesDropped++;
+      continue;
+    }
+    kept.push(line);
+    totalChars += extra;
+  }
+
+  if (kept.length === 0) {
+    return {
+      text: EMPTY_FEEDBACK_PLACEHOLDER,
+      linesKept: 0,
+      linesDropped,
+      injectionLinesDropped,
+      urlsRedacted,
+      secretsRedacted,
+      truncated,
+    };
+  }
+
+  return {
+    text: kept.join('\n'),
+    linesKept: kept.length,
+    linesDropped,
+    injectionLinesDropped,
+    urlsRedacted,
+    secretsRedacted,
+    truncated,
+  };
 }
 
 const SKIPPED = new Set(['.git', 'node_modules']);
@@ -112,7 +420,7 @@ function copyRepoToScratch(input: IsolatedRepoCheckInput, linkNodeModules: boole
 function runInContainer(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
   const { base, dir } = copyRepoToScratch(input, false);
   try {
-    return runContainerizedRepoCheck({
+    const res = runContainerizedRepoCheck({
       workDir: dir,
       command: input.command,
       ...(input.containerImage ? { image: input.containerImage } : {}),
@@ -121,12 +429,18 @@ function runInContainer(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult 
       ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.spawnImpl ? { spawnImpl: input.spawnImpl } : {}),
     });
+    const sanitizedFeedback = sanitizeTestOutputForFeedback(res.detail, undefined);
+    return {
+      ...res,
+      sanitizedFeedback,
+      ...(!res.ok ? { detail: sanitizedFeedback.text } : {}),
+    };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
 }
 
-/** Existing host-isolated behavior, unchanged. */
+/** Existing host-isolated behavior, with structured output sanitization on failures. */
 function runHostIsolated(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
   const timeoutMs = input.timeoutMs ?? 30_000;
   const { base, dir } = copyRepoToScratch(input, true);
@@ -141,8 +455,19 @@ function runHostIsolated(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult
 
     const exitCode = res.status ?? (res.error || res.signal ? 1 : 0);
     const ok = exitCode === 0;
-    const detail = [res.stdout, res.stderr, res.error?.message].filter(Boolean).map((s) => String(s).trim()).filter(Boolean).join('\n').slice(0, 4000) || undefined;
-    return { ok, regressions: ok ? 0 : 1, exitCode, isolationBackend: 'host-isolated', ...(detail ? { detail } : {}) };
+    const rawStderr = [res.stderr, res.error?.message].filter(Boolean).map(String).join('\n');
+    const rawStdout = res.stdout ? String(res.stdout) : '';
+    const sanitizedFeedback = sanitizeTestOutputForFeedback(rawStderr, rawStdout);
+    const rawDetail = [res.stdout, res.stderr, res.error?.message].filter(Boolean).map((s) => String(s).trim()).filter(Boolean).join('\n').slice(0, 4000) || undefined;
+    const detail = ok ? rawDetail : sanitizedFeedback.text;
+    return {
+      ok,
+      regressions: ok ? 0 : 1,
+      exitCode,
+      isolationBackend: 'host-isolated',
+      sanitizedFeedback,
+      ...(detail ? { detail } : {}),
+    };
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { generateSigningKeyPair, verifyDsseEnvelope } from '@arx-sec/attest';
+import { generateSigningKeyPair, verifyDsseEnvelope, type SigningAlgorithm } from '@arx-sec/attest';
 import {
   signDsseWithAdapter,
   submitToRekor,
@@ -31,7 +31,7 @@ function pemAdapter(algorithm: ExternalSignerAlgorithm, privateKeyPem: string, p
   };
 }
 
-describe.each<ExternalSignerAlgorithm>(['ed25519', 'ecdsa-p256'])('signDsseWithAdapter (%s)', (algorithm) => {
+describe.each<SigningAlgorithm>(['ed25519', 'ecdsa-p256'])('signDsseWithAdapter (%s)', (algorithm) => {
   it('produces a standard PAE DSSE v1 envelope that verifyDsseEnvelope accepts', async () => {
     const keys = generateSigningKeyPair(algorithm);
     const adapter = pemAdapter(algorithm, keys.privateKeyPem, keys.publicKeyPem);

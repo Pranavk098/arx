@@ -16,6 +16,7 @@ export interface FetchLikeResponse {
   headers: { get(name: string): string | null };
   json(): Promise<unknown>;
   text(): Promise<string>;
+  arrayBuffer?(): Promise<ArrayBuffer>;
 }
 
 export type FetchLike = (url: string, init?: FetchLikeInit) => Promise<FetchLikeResponse>;

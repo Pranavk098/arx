@@ -10,10 +10,18 @@ export interface ToolAnnotations {
   openWorldHint?: boolean;
 }
 
+export interface MtlsPrincipalContext {
+  cn: string;
+  san: string[];
+  fingerprint256: string;
+  issuerCn?: string;
+}
+
 export interface InvocationPrincipal {
   id: string;
   role: string;
   tenantId?: string;
+  mtls?: MtlsPrincipalContext;
 }
 
 export interface ToolInvocationRequest {

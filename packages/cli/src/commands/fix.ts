@@ -12,21 +12,28 @@ import { ControlRegistry, loadDraftReferenceCatalog, type ControlRecord } from '
 import { DeltaScorecardSchema, ingestSkillDir, type CapabilityIR } from '@arx-sec/ir';
 import {
   applyVerifiedPatch,
+  buildGroundedTickets,
   buildPrPayload,
   createLiveCriticDriver,
   createLiveProposerDriver,
+  partitionRemediableFindings,
   publishVerifiedPr,
+  renderTicketBundleMarkdown,
   runBoundedRepairLoop,
   runRemediationHarness,
+  verifyPlaybookBundle,
   type ApplyVerifiedPatchResult,
   type BoundedRepairLoopResult,
   type CriticDriver,
+  type GroundedTicketBundle,
   type IsolationMode,
   type LiveProtocol,
+  type PlaybookBundlePayload,
   type ProposerDriver,
   type PublishVerifiedPrResult,
   type RemediationHarnessResult,
   type RuleControlLookup,
+  type SignedPlaybookBundle,
 } from '@arx-sec/remediation-harness';
 import {
   DEFAULT_PROTECTED_PATTERNS,
@@ -44,6 +51,7 @@ import {
   scanWorkflowRepo,
   type EnterpriseRulesConfig,
   type Tier0CodemodResult,
+  type WorkflowGraphIR,
 } from '@arx-sec/workflow-scanner';
 import { loadConfig } from '../config.js';
 import type { CliIo, ExitCode } from '../io.js';
@@ -140,6 +148,91 @@ function resolveApiKey(env: NodeJS.ProcessEnv, explicitEnvName: string | undefin
 }
 
 const ISOLATION_MODES: readonly IsolationMode[] = ['host-isolated', 'container', 'auto'];
+const STRUCTURED_OUTPUT_MODES = ['auto', 'on', 'off'] as const;
+type StructuredOutputMode = (typeof STRUCTURED_OUTPUT_MODES)[number];
+
+const FIX_VALUE_FLAGS = new Set([
+  '--catalog',
+  '--pubkey',
+  '--key',
+  '--policy',
+  '--out',
+  '--provider',
+  '--base-url',
+  '--model',
+  '--vendor',
+  '--api-key-env',
+  '--critic-provider',
+  '--critic-base-url',
+  '--critic-model',
+  '--critic-vendor',
+  '--critic-api-key-env',
+  '--check-cmd',
+  '--max-repairs',
+  '--max-lines',
+  '--ignore',
+  '--base-branch',
+  '--remote',
+  '--owner',
+  '--repo',
+  '--github-token-env',
+  '--isolation',
+  '--container-image',
+  '--container-runtime',
+  '--rules',
+  '--emit-cedar',
+  '--playbooks',
+  '--playbooks-pubkey',
+  '--structured-output',
+]);
+
+/** Extracts optional-value `--emit-tickets [dir]` before `util.parseArgs`. */
+function extractEmitTicketsFlag(rawArgs: readonly string[]): { args: string[]; emitTickets: boolean; emitTicketsDir?: string } {
+  const out: string[] = [];
+  let emitTickets = false;
+  let emitTicketsDir: string | undefined;
+  let sawPositional = false;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const a = rawArgs[i]!;
+    if (a === '--emit-tickets') {
+      emitTickets = true;
+      const next = rawArgs[i + 1];
+      if (next !== undefined && !next.startsWith('-')) {
+        let hasLaterPositional = false;
+        for (let j = i + 2; j < rawArgs.length; j++) {
+          const tok = rawArgs[j]!;
+          if (FIX_VALUE_FLAGS.has(tok)) {
+            j++;
+            continue;
+          }
+          if (!tok.startsWith('-')) {
+            hasLaterPositional = true;
+            break;
+          }
+        }
+        if (sawPositional || hasLaterPositional) {
+          emitTicketsDir = next;
+          i++;
+        }
+      }
+      continue;
+    }
+    if (a.startsWith('--emit-tickets=')) {
+      emitTickets = true;
+      const val = a.slice('--emit-tickets='.length).trim();
+      if (val) emitTicketsDir = val;
+      continue;
+    }
+    if (FIX_VALUE_FLAGS.has(a)) {
+      out.push(a);
+      if (i + 1 < rawArgs.length) out.push(rawArgs[++i]!);
+      continue;
+    }
+    if (!a.startsWith('-')) sawPositional = true;
+    out.push(a);
+  }
+  return { args: out, emitTickets, ...(emitTicketsDir ? { emitTicketsDir } : {}) };
+}
 
 /**
  * Zero-LLM proposer that stages the deterministic Tier-0 workflow codemod after-files through the
@@ -167,8 +260,9 @@ function resolveBaseUrl(env: NodeJS.ProcessEnv, explicit: string | undefined, pr
 }
 
 export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
+  const { args: parsedInputArgs, emitTickets: emitTicketsRequested, emitTicketsDir } = extractEmitTicketsFlag(args);
   const { values, positionals } = parseArgs({
-    args,
+    args: parsedInputArgs,
     options: {
       catalog: { type: 'string' },
       pubkey: { type: 'string' },
@@ -210,6 +304,10 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       'no-tier0-codemods': { type: 'boolean' },
       rules: { type: 'string' },
       'emit-cedar': { type: 'string' },
+      playbooks: { type: 'string' },
+      'playbooks-pubkey': { type: 'string' },
+      'structured-output': { type: 'string' },
+      'no-prompt-cache': { type: 'boolean' },
     },
     allowPositionals: true,
   });
@@ -219,6 +317,34 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   if (!ISOLATION_MODES.includes(isolationMode)) {
     return fail(io, `--isolation must be one of ${ISOLATION_MODES.join(', ')}, got "${values.isolation}"`);
   }
+  const structuredOutput = (values['structured-output'] ?? 'auto').trim().toLowerCase() as StructuredOutputMode;
+  if (!STRUCTURED_OUTPUT_MODES.includes(structuredOutput)) {
+    return fail(io, `--structured-output must be one of ${STRUCTURED_OUTPUT_MODES.join(', ')}, got "${values['structured-output']}"`);
+  }
+  const promptCaching: boolean | 'auto' = values['no-prompt-cache'] ? false : 'auto';
+
+  let signedPlaybookBundle: SignedPlaybookBundle | undefined;
+  let playbookPublicKeyPem: string | undefined;
+  let verifiedPlaybooks: PlaybookBundlePayload | undefined;
+  if (values.playbooks) {
+    if (!values['playbooks-pubkey']) {
+      return fail(io, 'fix with --playbooks requires --playbooks-pubkey <public.pem>');
+    }
+    try {
+      const rawPlaybooks: unknown = JSON.parse(readFileSync(resolvePath(io.cwd, values.playbooks), 'utf8'));
+      playbookPublicKeyPem = readFileSync(resolvePath(io.cwd, values['playbooks-pubkey']), 'utf8');
+      const verified = verifyPlaybookBundle(rawPlaybooks, playbookPublicKeyPem);
+      if (!verified.ok || !verified.bundle) {
+        io.stderr.write(`error: playbook signature verification failed: ${verified.reason ?? 'invalid playbook bundle'}\n`);
+        return 5;
+      }
+      signedPlaybookBundle = rawPlaybooks as SignedPlaybookBundle;
+      verifiedPlaybooks = verified.bundle;
+    } catch (e) {
+      return fail(io, `failed to load or verify --playbooks: ${(e as Error).message}`);
+    }
+  }
+
   if (!values['dry-run'] && !values.key && !values['generate-key']) {
     return fail(io, 'fix requires --key <private.pem>, --generate-key, or --dry-run');
   }
@@ -236,9 +362,11 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const isProtectedPath = (p: string) => DEFAULT_PROTECTED_PATTERNS.some((re) => re.test(normalizeRelPath(p)));
   let ir: CapabilityIR;
   let preFindings: FindingProof[] | undefined;
+  let nonEditableFindings: FindingProof[] = [];
   let humanReviewRequired: { findingId: string; ruleId: string; path: string; startLine: number; reason: string }[] = [];
   let afterFindingsCheck: ((afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>) | undefined;
   let changeScope: DeclaredScope | undefined;
+  let workflowGraph: WorkflowGraphIR | undefined;
   let codemodRes: Tier0CodemodResult | undefined;
   let tier0Solved = false;
   let cedarPolicy: EmittedCedarPolicy | null = null;
@@ -260,23 +388,22 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
         respectArxignore,
         enterpriseRules,
       });
+      workflowGraph = scan.graph;
       if (values['emit-cedar']) cedarPolicy = emitCompositeCedar(targetDir, scan.findings, resolvePath(io.cwd, values['emit-cedar']));
     } catch (e) {
       return fail(io, (e as Error).message);
     }
-    const remediable: FindingProof[] = [];
-    for (const f of scan.findingProofs) {
-      if (isProtectedPath(f.artifact.path)) {
-        humanReviewRequired.push({
-          findingId: f.findingId,
-          ruleId: f.ruleId,
-          path: normalizeRelPath(f.artifact.path),
-          startLine: f.artifact.startLine,
-          reason: 'A4-protected path (CI/test/policy/verifier); must be edited by a human reviewer',
-        });
-      } else {
-        remediable.push(f);
-      }
+    const partitioned = partitionRemediableFindings(scan.findingProofs);
+    const remediable = partitioned.remediable;
+    nonEditableFindings = partitioned.nonEditable.map((item) => item.finding);
+    for (const item of partitioned.nonEditable) {
+      humanReviewRequired.push({
+        findingId: item.finding.findingId,
+        ruleId: item.finding.ruleId,
+        path: normalizeRelPath(item.finding.artifact.path),
+        startLine: item.finding.artifact.startLine,
+        reason: `${item.category}: ${item.nonEditRationale}`,
+      });
     }
     preFindings = remediable;
     const targeted = new Set(remediable.map((f) => `${f.ruleId}|${normalizeRelPath(f.artifact.path)}`));
@@ -351,6 +478,9 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       apiKey,
       modelId,
       vendor,
+      structuredOutput,
+      promptCaching,
+      ...(verifiedPlaybooks ? { verifiedPlaybooks } : {}),
       ...(io.llmFetch ? { fetchImpl: io.llmFetch } : {}),
     });
 
@@ -365,6 +495,8 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
         apiKey: criticApiKey,
         modelId: values['critic-model'].trim(),
         vendor: criticVendor,
+        structuredOutput,
+        promptCaching,
         ...(io.llmFetch ? { fetchImpl: io.llmFetch } : {}),
       });
     }
@@ -399,6 +531,12 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     ...(values['container-image'] ? { containerImage: values['container-image'] } : {}),
     ...(values['container-runtime'] ? { containerRuntime: values['container-runtime'] } : {}),
   };
+  const sharedV18Opts = {
+    ...(workflowGraph ? { workflowGraph } : {}),
+    ...(signedPlaybookBundle && playbookPublicKeyPem ? { signedPlaybookBundle, playbookPublicKeyPem } : {}),
+    ...(verifiedPlaybooks ? { playbooks: verifiedPlaybooks } : {}),
+  };
+
   if (tier0Solved && codemodRes) {
     // 100% deterministically solved: same Kernel/attestation/apply path, zero LLM calls.
     const loopRes: BoundedRepairLoopResult = await runBoundedRepairLoop({
@@ -408,6 +546,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       proposer: createTier0CodemodProposer(codemodRes),
       ...(preFindings ? { findings: preFindings } : {}),
       ...(changeScope ? { changeScope } : {}),
+      ...sharedV18Opts,
       tier0: { enabled: false },
       policyPack: typeof policyPack === 'string' ? policyPack : undefined,
       ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
@@ -428,6 +567,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       ...(critic ? { critic } : {}),
       ...(preFindings ? { findings: preFindings } : {}),
       ...(changeScope ? { changeScope } : {}),
+      ...sharedV18Opts,
       tier0: { enabled: isSkillRepo },
       policyPack: typeof policyPack === 'string' ? policyPack : undefined,
       ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
@@ -446,6 +586,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       controlLookup,
       ...(preFindings ? { findings: preFindings } : {}),
       ...(changeScope ? { changeScope } : {}),
+      ...sharedV18Opts,
       tier0: { enabled: isSkillRepo },
       policyPack: typeof policyPack === 'string' ? policyPack : undefined,
       ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
@@ -477,6 +618,23 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   }
 
   const prPayload = res.verdict === 'VERIFIED' ? buildPrPayload(res) : null;
+
+  let ticketBundle: GroundedTicketBundle | null = null;
+  let ticketsOutDir: string | null = null;
+  if (emitTicketsRequested || nonEditableFindings.length > 0) {
+    ticketBundle = buildGroundedTickets(nonEditableFindings, {
+      ...(verifiedPlaybooks ? { playbooks: verifiedPlaybooks } : {}),
+    });
+    const targetTicketsDir = emitTicketsDir ? resolvePath(io.cwd, emitTicketsDir) : outDir;
+    if (!values['dry-run'] || emitTicketsRequested) {
+      if (!values['dry-run']) {
+        mkdirSync(targetTicketsDir, { recursive: true });
+        writeFileSync(path.join(targetTicketsDir, 'tickets.json'), `${JSON.stringify(ticketBundle, null, 2)}\n`);
+        writeFileSync(path.join(targetTicketsDir, 'tickets.md'), `${renderTicketBundleMarkdown(ticketBundle)}\n`);
+        ticketsOutDir = targetTicketsDir;
+      }
+    }
+  }
 
   if (!values['dry-run']) {
     if (res.proof) writeFileSync(path.join(outDir, 'remediation-proof.json'), `${JSON.stringify(res.proof, null, 2)}\n`);
@@ -526,6 +684,15 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
               }
             : null,
           pr: prPayload ? { branchName: prPayload.branchName, autoMergeAllowed: prPayload.autoMergeAllowed, requiresHumanApproval: prPayload.requiresHumanApproval } : null,
+          tickets: ticketBundle
+            ? {
+                totalTickets: ticketBundle.totalTickets,
+                byCategory: ticketBundle.byCategory,
+                outputDir: ticketsOutDir,
+              }
+            : null,
+          structuredOutput,
+          promptCaching,
           outputDir: values['dry-run'] ? null : outDir,
           publicKeyPath: pubKeyPath,
           ...(cedarPolicy ? { cedarPolicy } : {}),
@@ -561,6 +728,9 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       io.stdout.write(`  PR branch: ${prPayload.branchName} (autoMergeAllowed=${prPayload.autoMergeAllowed}, requiresHumanApproval=${prPayload.requiresHumanApproval})\n`);
     }
     if (cedarPolicy) io.stdout.write(`  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n`);
+    if (ticketBundle && ticketsOutDir) {
+      io.stdout.write(`  grounded tickets: ${ticketBundle.totalTickets} ticket(s) written to ${ticketsOutDir}\n`);
+    }
     if (!values['dry-run']) io.stdout.write(`  output: ${outDir}\n`);
   }
   return exitCode;

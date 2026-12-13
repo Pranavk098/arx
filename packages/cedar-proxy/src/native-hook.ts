@@ -14,6 +14,7 @@ import { appendAuditRecordToFile } from './audit.js';
 import { extractUrlsFromArgs } from './network-guard.js';
 import { cedarEngineVersion, evaluateNativeCedar, type MatchedCedarPolicy } from './policy.js';
 import { canonicalHostOf, parseShellCommand, resolveSensitiveGlobs } from './shell-ast.js';
+import type { OtelGenAiTracer } from './otel.js';
 
 export interface PreToolUseInput {
   hook_event_name?: string;
@@ -42,6 +43,8 @@ export interface NativeHookOptions {
   auditLogPath?: string;
   /** Harness name used as the resource server for built-in tools. Default `claude-code`. */
   harness?: string;
+  /** Optional zero-dep OTel GenAI tracer receiving one span per PreToolUse evaluation. */
+  otelTracer?: OtelGenAiTracer;
 }
 
 /**
@@ -390,16 +393,33 @@ export function evaluatePreToolUseHook(input: PreToolUseInput, opts: NativeHookO
   };
   if (matched !== undefined) output.matchedRule = matched.id;
 
+  const latencyMs = performance.now() - start;
+  const effect = decision === 'allow' ? 'PERMIT' : decision === 'ask' ? 'REQUIRE_HITL' : 'DENY';
+
   if (opts.auditLogPath !== undefined) {
     appendAuditRecordToFile(opts.auditLogPath, {
       serverId: server,
       toolName: tool,
       principalId: input.session_id ?? 'local',
       argsSha256: sha256Hex(canonicalJson(toolInput)),
-      effect: decision === 'allow' ? 'PERMIT' : decision === 'ask' ? 'REQUIRE_HITL' : 'DENY',
+      effect,
       reasons: [`HOOK-${decision.toUpperCase()}`],
       matchedRuleIds: matched !== undefined ? [matched.id] : [],
-      latencyMs: performance.now() - start,
+      latencyMs,
+    });
+  }
+  if (opts.otelTracer !== undefined) {
+    opts.otelTracer.recordToolSpan({
+      toolName: tool,
+      serverId: server,
+      principalId: input.session_id ?? 'local',
+      policyDecision: effect,
+      policyId: matched?.id,
+      firewallRedactions: 0,
+      argGuardViolations: 0,
+      durationMs: latencyMs,
+      statusCode: decision === 'allow' ? 'OK' : 'ERROR',
+      statusMessage: decision === 'allow' ? undefined : reason!,
     });
   }
   return output;

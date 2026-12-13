@@ -10,8 +10,10 @@
 import type { BundleSigner } from '@arx-sec/attest';
 import type { CapabilityIR, DeltaScorecard } from '@arx-sec/ir';
 import type { CounterfactualCheckResult, DeclaredScope } from '@arx-sec/verifier-kernel';
+import type { WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 import type { ContainerSpawnFn, IsolationMode } from './container-runner.js';
 import type { RuleControlLookup } from './discover-findings.js';
+import type { PlaybookBundlePayload, SignedPlaybookBundle } from './playbooks.js';
 import {
   runRemediationHarness,
   type CriticDriver,
@@ -21,7 +23,7 @@ import {
   type RemediationHarnessResult,
   type Tier0Options,
 } from './proposer.js';
-import { runIsolatedRepoCheck } from './repo-runner.js';
+import { runIsolatedRepoCheck, sanitizeTestOutputForFeedback } from './repo-runner.js';
 
 export interface RepairAttempt {
   attempt: number;
@@ -59,6 +61,14 @@ export interface BoundedRepairLoopInput {
   dockerBin?: string;
   /** Injectable container process spawner (tests). */
   spawnImpl?: ContainerSpawnFn;
+  /** Prebuilt cross-file workflow graph passed into ConfinedToolSurface for get_callers. */
+  workflowGraph?: WorkflowGraphIR;
+  /** Signed custom playbook bundle verified fail-closed before any LLM call. */
+  signedPlaybookBundle?: SignedPlaybookBundle;
+  /** SPKI PEM Ed25519 public key used to verify signedPlaybookBundle. */
+  playbookPublicKeyPem?: string;
+  /** Pre-verified playbook bundle payload. */
+  playbooks?: PlaybookBundlePayload;
 }
 
 export interface BoundedRepairLoopResult extends RemediationHarnessResult {
@@ -83,10 +93,14 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
           ...(input.dockerBin ? { dockerBin: input.dockerBin } : {}),
           ...(input.spawnImpl ? { spawnImpl: input.spawnImpl } : {}),
         });
-        // Surface the backend + exit code in the Kernel's A5 rejection reason (e.g. container fail-closed exit 125).
+        // Surface the backend + exit code + sanitized failure frames in the Kernel's A5 rejection reason.
         if (r.ok) return r;
         const tag = `${r.isolationBackend ?? 'host-isolated'} exit ${r.exitCode}`;
-        return { ...r, detail: r.detail ? `${tag}: ${r.detail}` : tag };
+        const safeDetail =
+          r.exitCode === 125 && r.detail?.includes('fail-closed')
+            ? r.detail
+            : (r.sanitizedFeedback?.text ?? sanitizeTestOutputForFeedback(r.detail, undefined).text);
+        return { ...r, detail: safeDetail ? `${tag}: ${safeDetail}` : tag };
       }
     : undefined;
 
@@ -109,6 +123,10 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
       ...(input.policyPack ? { policyPack: input.policyPack } : {}),
       ...(input.attestationOutDir ? { attestationOutDir: input.attestationOutDir } : {}),
       ...(input.now ? { now: input.now } : {}),
+      ...(input.workflowGraph ? { workflowGraph: input.workflowGraph } : {}),
+      ...(input.signedPlaybookBundle !== undefined ? { signedPlaybookBundle: input.signedPlaybookBundle } : {}),
+      ...(input.playbookPublicKeyPem ? { playbookPublicKeyPem: input.playbookPublicKeyPem } : {}),
+      ...(input.playbooks ? { playbooks: input.playbooks } : {}),
       ...(isolatedRepoCheck ? { isolatedRepoCheck } : {}),
       ...(input.afterFindingsCheck ? { afterFindingsCheck: input.afterFindingsCheck } : {}),
       ...(feedback && feedback.length > 0 ? { repairFeedback: feedback } : {}),
@@ -121,7 +139,18 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
 
     if (result.verdict === 'VERIFIED') break;
     if (result.proof === undefined) break; // never reached the Kernel; a deterministic re-run cannot change it
-    feedback = result.proof.rejectionReasons; // deterministic Kernel rejection only
+    // Sanitize any Gate-2 A5 test-runner stderr/stdout before feeding back into attempt N+1.
+    feedback = result.proof.rejectionReasons.map((reason) => {
+      const m = /^(gate2: A5 regression check failed(?:\s*\([^)]*\))?:\s*)([\s\S]*)$/.exec(reason);
+      if (!m) return reason;
+      const prefix = m[1]!;
+      const body = m[2]!;
+      const tagMatch = /^((?:container|host-isolated) exit \d+:\s*)([\s\S]*)$/.exec(body);
+      if (tagMatch) {
+        return `${prefix}${tagMatch[1]}${sanitizeTestOutputForFeedback(tagMatch[2], undefined).text}`;
+      }
+      return `${prefix}${sanitizeTestOutputForFeedback(body, undefined).text}`;
+    });
   }
 
   return { ...last!, attemptHistory, maxRepairAttempts };

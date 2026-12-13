@@ -11,7 +11,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { dssePreAuthEncoding, loadPublicKey, type DsseEnvelope } from '@arx-sec/attest';
 import { defaultFetch, type FetchLike } from './fetch.js';
 
-export type ExternalSignerAlgorithm = 'ed25519' | 'ecdsa-p256';
+export type ExternalSignerAlgorithm = 'ed25519' | 'ecdsa-p256' | 'ecdsa-p384' | 'rs256';
 export type ExternalSigningMode = 'customer-ca' | 'keyless-oidc';
 
 /** Pluggable external signer: customer KMS, HSM, or an OIDC-issued keyless key. */
@@ -19,7 +19,7 @@ export interface ExternalSignerAdapter {
   keyId: string;
   algorithm: ExternalSignerAlgorithm;
   signingMode: ExternalSigningMode;
-  /** Signs the DSSE v1 PAE bytes; returns raw signature bytes (DER for ECDSA P-256, raw 64B for Ed25519). */
+  /** Signs the DSSE v1 PAE bytes; returns signature bytes (DER for ECDSA, raw 64B for Ed25519, PKCS#1 v1.5 for RS256). */
   sign(paeBytes: Uint8Array): Promise<Uint8Array>;
   publicKeyPem(): Promise<string>;
 }

@@ -1,5 +1,6 @@
 export type {
   ToolAnnotations,
+  MtlsPrincipalContext,
   InvocationPrincipal,
   ToolInvocationRequest,
   PolicyDecision,
@@ -92,6 +93,7 @@ export {
   McpJsonRpcGate,
   createMcpJsonRpcGate,
   type McpJsonRpcGateOptions,
+  type TraceSpanContext,
   type GateOutcome,
   type JsonRpcErrorResponse,
 } from './stdio-proxy.js';
@@ -114,8 +116,51 @@ export {
 
 export {
   startHttpMcpProxy,
+  createHttpMcpProxy,
   type OAuthTokenCheck,
   type OAuthValidationResult,
+  type HttpMcpProxyTlsOptions,
   type HttpMcpProxyOptions,
   type HttpMcpProxyHandle,
 } from './http-proxy.js';
+
+export {
+  McpArgGuard,
+  loadSchemasFromMcpLock,
+  validateArgsAgainstSchema,
+  inspectToolArguments,
+  type JsonSchemaObject,
+  type ArgGuardViolationKind,
+  type ArgGuardViolation,
+  type ArgGuardOptions,
+  type ArgGuardResult,
+  type McpPinLockLike,
+  type PinnedToolEntryLike,
+  type PinnedServerEntryLike,
+  type LoadedMcpLockSchemas,
+  type ToolsListHydrationResult,
+} from './arg-guard.js';
+
+export {
+  OtelGenAiTracer,
+  parseTraceparent,
+  type OtlpAttributeValue,
+  type OtlpKeyValue,
+  type OtelSpanRecord,
+  type ParsedTraceparent,
+  type OtelGenAiTracerOptions,
+  type ToolSpanInput,
+} from './otel.js';
+
+export {
+  summarizeObservedTraffic,
+  diffObservedVsStaticGraph,
+  type StaticWorkflowSinkLike,
+  type StaticWorkflowNodeLike,
+  type StaticWorkflowGraphLike,
+  type ObservedTrafficSummary,
+  type GraphDiffKind,
+  type GraphDiffFinding,
+  type GraphDiffOptions,
+  type GraphDiffReport,
+} from './graph-diff.js';

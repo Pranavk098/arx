@@ -5,6 +5,7 @@
  * Also gates `resources/read` (sensitive URIs) and `prompts/get`, runs the tool-response
  * firewall on server results, and supports a non-blocking `observeOnly` shadow mode.
  */
+import { performance } from 'node:perf_hooks';
 import type { Readable, Writable } from 'node:stream';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { InvocationPrincipal, RuntimePolicyEvaluator, ToolAnnotations, ToolInvocationRequest } from './types.js';
@@ -12,6 +13,8 @@ import type { HashChainedAuditLog } from './audit.js';
 import { inspectToolResponse, type ResponseFirewallOptions } from './response-firewall.js';
 import type { ObservedInvocation, ObservedTrafficCollector } from './observe.js';
 import { extractUrlsFromArgs } from './network-guard.js';
+import { McpArgGuard, type ArgGuardOptions } from './arg-guard.js';
+import type { OtelGenAiTracer, OtelSpanRecord } from './otel.js';
 
 export interface JsonRpcErrorResponse {
   jsonrpc: '2.0';
@@ -22,6 +25,11 @@ export interface JsonRpcErrorResponse {
 export type GateOutcome =
   | { type: 'forward'; message: unknown }
   | { type: 'block'; response: JsonRpcErrorResponse };
+
+export interface TraceSpanContext {
+  traceId?: string;
+  parentSpanId?: string;
+}
 
 export interface McpJsonRpcGateOptions {
   serverId: string;
@@ -37,6 +45,10 @@ export interface McpJsonRpcGateOptions {
   observeCollector?: ObservedTrafficCollector;
   /** Shadow discovery mode: record every call/decision, forward everything, block nothing. */
   observeOnly?: boolean;
+  /** Runtime argument schema & deterministic payload guard (runs before Cedar policy evaluation). */
+  argGuard?: McpArgGuard | ArgGuardOptions;
+  /** Zero-dep OTel GenAI tracer recording `execute_tool` spans. */
+  otelTracer?: OtelGenAiTracer;
 }
 
 interface JsonRpcMessage {
@@ -59,6 +71,9 @@ export class McpJsonRpcGate {
   private readonly responseFirewall: ResponseFirewallOptions | false;
   private readonly observeCollector?: ObservedTrafficCollector;
   private readonly observeOnly: boolean;
+  private readonly argGuard?: McpArgGuard;
+  private readonly otelTracer?: OtelGenAiTracer;
+  private readonly pendingSpans = new Map<string, OtelSpanRecord>();
 
   constructor(opts: McpJsonRpcGateOptions) {
     this.serverId = opts.serverId;
@@ -71,11 +86,18 @@ export class McpJsonRpcGate {
     this.responseFirewall = opts.responseFirewall ?? { mode: 'redact' };
     this.observeCollector = opts.observeCollector;
     this.observeOnly = opts.observeOnly ?? false;
+    this.argGuard =
+      opts.argGuard === undefined
+        ? undefined
+        : opts.argGuard instanceof McpArgGuard
+          ? opts.argGuard
+          : new McpArgGuard(opts.argGuard);
+    this.otelTracer = opts.otelTracer;
   }
 
-  handleClientMessage(msg: unknown): GateOutcome {
+  handleClientMessage(msg: unknown, traceContext?: TraceSpanContext): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
-    if (msg.method === 'tools/call') return this.handleToolCall(msg);
+    if (msg.method === 'tools/call') return this.handleToolCall(msg, traceContext);
     if (msg.method === 'resources/read') return this.handleResourceRead(msg);
     if (msg.method === 'prompts/get') return this.handlePromptGet(msg);
     return { type: 'forward', message: msg };
@@ -111,16 +133,63 @@ export class McpJsonRpcGate {
     attachLinePipe(streams.serverInput, streams.clientOutput, streams.serverOutput, (msg) => this.handleServerMessage(msg));
   }
 
-  private handleToolCall(msg: JsonRpcMessage): GateOutcome {
+  private handleToolCall(msg: JsonRpcMessage, traceContext?: TraceSpanContext): GateOutcome {
+    const start = performance.now();
     const params = msg.params ?? {};
     const toolName = typeof params.name === 'string' ? params.name : '';
+    const rawArgs = params.arguments === undefined ? {} : params.arguments;
     const args = isPlainRecord(params.arguments) ? params.arguments : {};
     const hitlToken = typeof params.hitlToken === 'string' ? params.hitlToken : undefined;
+    const annotations = this.toolAnnotations.get(toolName);
+
+    if (this.argGuard !== undefined) {
+      const guardRes = this.argGuard.validate(toolName, rawArgs);
+      if (!guardRes.ok) {
+        const latencyMs = performance.now() - start;
+        const reasons = ['ARX_ARG_GUARD_DENIED', ...new Set(guardRes.violations.map((v) => v.kind))];
+        this.audit(toolName, args, 'DENY', reasons, [], latencyMs);
+        this.observe({
+          method: 'tools/call',
+          toolName,
+          argKeys: Object.keys(args),
+          hosts: hostsOf(rawArgs),
+          destructiveHint: annotations?.destructiveHint,
+          effect: 'DENY',
+        });
+        this.otelTracer?.recordToolSpan({
+          toolName,
+          toolCallId: msg.id,
+          serverId: this.serverId,
+          principalId: this.principal.id,
+          policyDecision: 'DENY',
+          policyId: 'ARX_ARG_GUARD_DENIED',
+          firewallRedactions: 0,
+          argGuardViolations: guardRes.violations.length,
+          durationMs: latencyMs,
+          traceId: traceContext?.traceId,
+          parentSpanId: traceContext?.parentSpanId,
+          statusCode: 'ERROR',
+          statusMessage: 'ARX_ARG_GUARD_DENIED',
+        });
+        if (!this.observeOnly) {
+          return {
+            type: 'block',
+            response: errorResponse(msg.id, -32003, 'ARX_ARG_GUARD_DENIED', {
+              effect: 'DENY',
+              reasons,
+              matchedRuleIds: [],
+              violations: guardRes.violations,
+            }),
+          };
+        }
+      }
+    }
+
     const req: ToolInvocationRequest = {
       serverId: this.serverId,
       toolName,
       arguments: args,
-      annotations: this.toolAnnotations.get(toolName),
+      annotations,
       principal: this.principal,
       hitlToken,
       method: 'tools/call',
@@ -135,7 +204,27 @@ export class McpJsonRpcGate {
       destructiveHint: req.annotations?.destructiveHint,
       effect: decision.effect,
     });
-    if (decision.effect === 'PERMIT' || this.observeOnly) return { type: 'forward', message: msg };
+    const span = this.otelTracer?.recordToolSpan({
+      toolName,
+      toolCallId: msg.id,
+      serverId: this.serverId,
+      principalId: this.principal.id,
+      policyDecision: decision.effect,
+      policyId: decision.matchedRuleIds[0] ?? decision.reasons[0],
+      firewallRedactions: 0,
+      argGuardViolations: 0,
+      durationMs: performance.now() - start,
+      traceId: traceContext?.traceId,
+      parentSpanId: traceContext?.parentSpanId,
+      statusCode: decision.effect === 'PERMIT' ? 'OK' : 'ERROR',
+      statusMessage: decision.effect === 'PERMIT' ? undefined : decision.reasons.join(', '),
+    });
+    if (decision.effect === 'PERMIT' || this.observeOnly) {
+      if (span !== undefined && msg.id !== undefined && msg.id !== null) {
+        this.trackPendingSpan(String(msg.id), span);
+      }
+      return { type: 'forward', message: msg };
+    }
     return {
       type: 'block',
       response: errorResponse(msg.id, -32003, 'CEDAR policy denied tool invocation', {
@@ -194,9 +283,20 @@ export class McpJsonRpcGate {
 
   private handleResultFirewall(msg: JsonRpcMessage, opts: ResponseFirewallOptions): GateOutcome {
     const result = inspectToolResponse(msg, opts);
-    if (result.action === 'allow') return { type: 'forward', message: msg };
+    const idKey = msg.id !== undefined && msg.id !== null ? String(msg.id) : undefined;
+    if (result.action === 'allow') {
+      if (idKey !== undefined) this.pendingSpans.delete(idKey);
+      return { type: 'forward', message: msg };
+    }
     const reasons = [...new Set(result.findings.map((f) => f.kind))];
     this.audit('response-firewall', {}, result.action === 'block' ? 'DENY' : 'REDACT', reasons, [], 0);
+    if (idKey !== undefined && this.otelTracer !== undefined) {
+      const span = this.pendingSpans.get(idKey);
+      if (span !== undefined) {
+        this.otelTracer.incrementFirewallRedactions(span, result.findings.length);
+        this.pendingSpans.delete(idKey);
+      }
+    }
     if (result.action === 'block') {
       if (this.observeOnly) return { type: 'forward', message: msg };
       return {
@@ -210,6 +310,14 @@ export class McpJsonRpcGate {
       };
     }
     return { type: 'forward', message: result.sanitizedMessage };
+  }
+
+  private trackPendingSpan(idKey: string, span: OtelSpanRecord): void {
+    if (this.pendingSpans.size >= 512) {
+      const oldest = this.pendingSpans.keys().next().value;
+      if (oldest !== undefined) this.pendingSpans.delete(oldest);
+    }
+    this.pendingSpans.set(idKey, span);
   }
 
   private audit(
@@ -238,20 +346,37 @@ export class McpJsonRpcGate {
   }
 
   private handleToolsList(msg: JsonRpcMessage): GateOutcome {
-    if (this.pinnedToolDigests === undefined) return { type: 'forward', message: msg };
     const tools = (msg.result as { tools: unknown[] }).tools;
-    const rug = findRugPull(tools, this.pinnedToolDigests);
-    if (rug !== null) {
-      if (this.observeOnly) return { type: 'forward', message: msg };
-      return {
-        type: 'block',
-        response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
-          effect: 'DENY',
-          reasons: ['ARX_RUGPULL_DETECTED'],
-          matchedRuleIds: [],
-          tool: rug,
-        }),
-      };
+    if (this.pinnedToolDigests !== undefined) {
+      const rug = findRugPull(tools, this.pinnedToolDigests);
+      if (rug !== null) {
+        if (this.observeOnly) return { type: 'forward', message: msg };
+        return {
+          type: 'block',
+          response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
+            effect: 'DENY',
+            reasons: ['ARX_RUGPULL_DETECTED'],
+            matchedRuleIds: [],
+            tool: rug,
+          }),
+        };
+      }
+    }
+    if (this.argGuard !== undefined) {
+      const hydration = this.argGuard.verifyAndHydrateToolsList(tools);
+      if (!hydration.ok) {
+        this.audit('tools/list', {}, 'DENY', ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH'], [], 0);
+        if (this.observeOnly) return { type: 'forward', message: msg };
+        return {
+          type: 'block',
+          response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
+            effect: 'DENY',
+            reasons: ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH'],
+            matchedRuleIds: [],
+            mismatches: hydration.mismatches,
+          }),
+        };
+      }
     }
     return { type: 'forward', message: msg };
   }

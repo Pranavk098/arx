@@ -8,9 +8,27 @@
  * caller credentials are stripped before forwarding by default.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { McpJsonRpcGate, type GateOutcome, type McpJsonRpcGateOptions } from './stdio-proxy.js';
+import type { TLSSocket } from 'node:tls';
+import { McpJsonRpcGate, type GateOutcome, type McpJsonRpcGateOptions, type TraceSpanContext } from './stdio-proxy.js';
 import { cedarEngineVersion } from './policy.js';
+import { McpArgGuard } from './arg-guard.js';
+import { parseTraceparent } from './otel.js';
+import type { InvocationPrincipal, MtlsPrincipalContext } from './types.js';
+
+export interface HttpMcpProxyTlsOptions {
+  /** PEM-encoded server certificate chain. */
+  certPem: string;
+  /** PEM-encoded server private key. */
+  keyPem: string;
+  /** PEM-encoded CA certificate(s) trusted to verify client certificates. */
+  caPem: string;
+  /** Require a CA-verified client certificate on every connection (default true). */
+  requireClientCert?: boolean;
+  /** Minimum TLS protocol version (default `'TLSv1.2'`). */
+  minVersion?: 'TLSv1.2' | 'TLSv1.3';
+}
 
 export type OAuthValidationResult =
   | { ok: true; principal: string; scopes: string[]; audience: string | string[] }
@@ -45,6 +63,8 @@ export interface HttpMcpProxyOptions {
   upstreamHeaders?: Record<string, string>;
   /** Max request body size in bytes (default 4 MiB). */
   maxRequestBytes?: number;
+  /** Optional TLS / mTLS server configuration (`node:https`). */
+  tls?: HttpMcpProxyTlsOptions;
 }
 
 export interface HttpMcpProxyHandle {
@@ -63,12 +83,31 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
   const pathPrefix = opts.pathPrefix ?? '/mcp';
   const stripAuth = opts.stripUpstreamAuth ?? true;
   const maxRequestBytes = opts.maxRequestBytes ?? 4 * 1024 * 1024;
-  const defaultGate = new McpJsonRpcGate(opts.gate);
+  const requireClientCert = opts.tls !== undefined ? (opts.tls.requireClientCert ?? true) : false;
+
+  if (opts.tls !== undefined) {
+    if (typeof opts.tls.certPem !== 'string' || opts.tls.certPem.trim() === '') {
+      throw new TypeError('TLS configuration requires non-empty certPem');
+    }
+    if (typeof opts.tls.keyPem !== 'string' || opts.tls.keyPem.trim() === '') {
+      throw new TypeError('TLS configuration requires non-empty keyPem');
+    }
+    if (requireClientCert && (typeof opts.tls.caPem !== 'string' || opts.tls.caPem.trim() === '')) {
+      throw new TypeError('mTLS requireClientCert=true requires non-empty caPem');
+    }
+  }
+
+  // Normalize argGuard once so hydrated schemas and regex caches are shared across per-request gates.
+  const baseGateOpts: McpJsonRpcGateOptions =
+    opts.gate.argGuard !== undefined && !(opts.gate.argGuard instanceof McpArgGuard)
+      ? { ...opts.gate, argGuard: new McpArgGuard(opts.gate.argGuard) }
+      : opts.gate;
+  const defaultGate = new McpJsonRpcGate(baseGateOpts);
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (req.method === 'GET' && path === '/healthz') {
-      sendJson(res, 200, { ok: true, mode: opts.gate.observeOnly === true ? 'observe' : 'enforce', cedarVersion: cedarEngineVersion() });
+      sendJson(res, 200, { ok: true, mode: baseGateOpts.observeOnly === true ? 'observe' : 'enforce', cedarVersion: cedarEngineVersion() });
       return;
     }
     if (path !== pathPrefix) {
@@ -76,7 +115,23 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
       return;
     }
 
-    let gate = defaultGate;
+    let principal: InvocationPrincipal = baseGateOpts.principal;
+    let principalChanged = false;
+
+    if (opts.tls !== undefined && requireClientCert) {
+      const mtls = verifyMtlsClient(req);
+      if (!mtls.ok) {
+        sendJson(res, 401, { error: mtls.error });
+        return;
+      }
+      principal = {
+        ...principal,
+        id: `mtls:${mtls.identity}`,
+        mtls: mtls.context,
+      };
+      principalChanged = true;
+    }
+
     if (opts.oauth !== undefined) {
       const auth = await authenticate(req, opts.oauth);
       if (!auth.ok) {
@@ -84,8 +139,11 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
         sendJson(res, auth.status, { error: auth.error });
         return;
       }
-      gate = new McpJsonRpcGate({ ...opts.gate, principal: { ...opts.gate.principal, id: auth.principal } });
+      principal = { ...principal, id: auth.principal };
+      principalChanged = true;
     }
+
+    const gate = principalChanged ? new McpJsonRpcGate({ ...baseGateOpts, principal }) : defaultGate;
 
     const abort = new AbortController();
     res.on('close', () => abort.abort());
@@ -104,7 +162,7 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
     }
   };
 
-  const server: Server = createServer((req, res) => {
+  const requestListener = (req: IncomingMessage, res: ServerResponse): void => {
     handler(req, res).catch((err: unknown) => {
       if (!res.headersSent) {
         sendJson(res, 502, rpcError(null, -32603, 'ARX proxy upstream error', { message: errorMessage(err) }));
@@ -112,7 +170,22 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
         res.destroy();
       }
     });
-  });
+  };
+
+  const server: Server | HttpsServer =
+    opts.tls !== undefined
+      ? createHttpsServer(
+          {
+            cert: opts.tls.certPem,
+            key: opts.tls.keyPem,
+            ca: opts.tls.caPem,
+            requestCert: requireClientCert,
+            rejectUnauthorized: requireClientCert,
+            minVersion: opts.tls.minVersion ?? 'TLSv1.2',
+          },
+          requestListener,
+        )
+      : createServer(requestListener);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -122,9 +195,10 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
     });
   });
   const port = (server.address() as AddressInfo).port;
+  const scheme = opts.tls !== undefined ? 'https' : 'http';
 
   return {
-    url: `http://${host.includes(':') ? `[${host}]` : host}:${port}`,
+    url: `${scheme}://${host.includes(':') ? `[${host}]` : host}:${port}`,
     host,
     port,
     close: () =>
@@ -134,6 +208,9 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
       }),
   };
 }
+
+/** Alias for `startHttpMcpProxy`. */
+export const createHttpMcpProxy = startHttpMcpProxy;
 
 interface UpstreamTarget {
   url: string;
@@ -165,7 +242,12 @@ async function handlePost(
     return;
   }
 
-  const outcome = gate.handleClientMessage(msg);
+  const rawTraceparent = typeof req.headers.traceparent === 'string' ? req.headers.traceparent : undefined;
+  const parsedTp = parseTraceparent(rawTraceparent);
+  const traceContext: TraceSpanContext | undefined =
+    parsedTp !== null ? { traceId: parsedTp.traceId, parentSpanId: parsedTp.spanId } : undefined;
+
+  const outcome = gate.handleClientMessage(msg, traceContext);
   if (outcome.type === 'block') {
     sendJson(res, 200, outcome.response);
     return;
@@ -274,6 +356,86 @@ function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarge
   const out = gateServerMessage(msg, gate, upstream);
   if (out === null) return null;
   return [...other, `data: ${JSON.stringify(out)}`].join('\n');
+}
+
+type MtlsOutcome =
+  | { ok: true; identity: string; context: MtlsPrincipalContext }
+  | { ok: false; error: string };
+
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
+/**
+ * Handler-level fail-closed verification of the TLS socket's verified peer certificate.
+ * Deliberately ignores any client-supplied headers (`X-Client-Cert`, `X-Forwarded-Client-Cert`, etc.).
+ */
+function verifyMtlsClient(req: IncomingMessage): MtlsOutcome {
+  const socket = req.socket as Partial<TLSSocket> | null | undefined;
+  if (socket === null || socket === undefined || socket.encrypted !== true || socket.authorized !== true) {
+    return { ok: false, error: 'mTLS client certificate is missing or unauthorized' };
+  }
+  if (typeof socket.getPeerCertificate !== 'function') {
+    return { ok: false, error: 'TLS socket cannot expose peer certificate' };
+  }
+  const peer = socket.getPeerCertificate(false);
+  if (peer === null || peer === undefined || typeof peer.fingerprint256 !== 'string' || peer.fingerprint256 === '') {
+    return { ok: false, error: 'mTLS peer certificate is empty' };
+  }
+
+  const validFrom = Date.parse(peer.valid_from);
+  const validTo = Date.parse(peer.valid_to);
+  const now = Date.now();
+  if (!Number.isFinite(validFrom) || !Number.isFinite(validTo) || now < validFrom || now > validTo) {
+    return { ok: false, error: 'mTLS peer certificate is expired or not yet valid' };
+  }
+
+  const rawCn = (peer.subject as unknown as Record<string, unknown> | undefined)?.CN;
+  if (Array.isArray(rawCn)) {
+    return { ok: false, error: 'mTLS peer certificate has ambiguous multi-value CN' };
+  }
+  let cn = '';
+  if (typeof rawCn === 'string') {
+    if (CONTROL_CHAR_RE.test(rawCn)) {
+      return { ok: false, error: 'mTLS peer certificate CN contains invalid control characters' };
+    }
+    cn = rawCn.trim();
+  }
+
+  const san: string[] = [];
+  if (typeof peer.subjectaltname === 'string' && peer.subjectaltname.trim() !== '') {
+    for (const part of peer.subjectaltname.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed === '') continue;
+      if (CONTROL_CHAR_RE.test(trimmed)) {
+        return { ok: false, error: 'mTLS peer certificate SAN contains invalid control characters' };
+      }
+      const colon = trimmed.indexOf(':');
+      if (colon > 0 && colon < trimmed.length - 1) {
+        san.push(trimmed);
+      }
+    }
+  }
+
+  const identity = cn !== '' ? cn : (san[0] ?? '');
+  if (identity === '') {
+    return { ok: false, error: 'mTLS peer certificate contains neither a valid CN nor SAN identity' };
+  }
+
+  const rawIssuerCn = (peer.issuer as unknown as Record<string, unknown> | undefined)?.CN;
+  const issuerCn =
+    typeof rawIssuerCn === 'string' && !CONTROL_CHAR_RE.test(rawIssuerCn) && rawIssuerCn.trim() !== ''
+      ? rawIssuerCn.trim()
+      : undefined;
+
+  return {
+    ok: true,
+    identity,
+    context: {
+      cn,
+      san,
+      fingerprint256: peer.fingerprint256,
+      ...(issuerCn !== undefined ? { issuerCn } : {}),
+    },
+  };
 }
 
 type AuthOutcome = { ok: true; principal: string } | { ok: false; status: 401 | 403; error: string; challenge: string };

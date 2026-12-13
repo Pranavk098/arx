@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.7.0';
+export const VERSION = '1.8.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -54,26 +54,33 @@ Commands:
                  Export and validate NIST OSCAL v1.1.2 assessment-results JSON.
   fix          <dir> [--live --model <id> [--provider <openai-compatible|anthropic>] [--base-url <url>] [--api-key-env <VAR>]]
                  [--critic-model <id> [--critic-provider <...>] [--critic-vendor <name>]] [--check-cmd <cmd>] [--max-repairs <n>] [--max-lines <n>]
+                 [--playbooks <bundle.json> --playbooks-pubkey <pem>] [--structured-output <auto|on|off>] [--no-prompt-cache] [--emit-tickets [dir]]
                  [--ignore <glob>]... [--no-arxignore] [--apply | --open-pr [--base-branch <ref>] [--remote <name>] [--ready] [--github-token-env <VAR>]]
                  [--isolation <host-isolated|container|auto>] [--container-image <img>] [--container-runtime <rt>] [--no-tier0-codemods]
                  [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
                  [--rules <arx.rules.yaml>] [--emit-cedar <out.cedar>]
                  Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills and mechanical WF-* findings — no LLM key needed —
                  or confined --live loop for code/MCP repos -> 4-Gate Kernel -> DSSE + OSCAL + HITL PR).
+                 --playbooks / --playbooks-pubkey: Ed25519-signed remediation playbook bundle (fails closed on tamper).
+                 --emit-tickets: emit byte-span grounded engineering tickets (JSON + Markdown) for A4-protected & architectural surfaces.
                  --rules / --emit-cedar (code/MCP repos only): enterprise policy pack and validated composite Cedar runtime policy.
   doctor       [--json] [--catalog <signed.json> --pubkey <pem>] [--check-llm] [--check-docker]
                  One-command readiness diagnostics, 100% offline by default (--check-llm probes GET /models, 3s timeout).
                  exit 0 ready / 1 a check failed. Secret env values are never printed.
   proxy        [--policy <policy.json>] [--audit-log <audit.ndjson>] [--hitl-secret-env <VAR>] [--tenant <id>]
                  [--server-slug <slug>] [--principal <id>] [--role <role>] [--input-file <req.ndjson>]
-                 [--observe] [--emit-cedar <out.cedar>] [--response-firewall <redact|block|off>]
-                 [--http --upstream <url> [--port <n>]] -- <cmd> [args...]
-                 Runtime MCP gateway: Cedar-gates every tools/call (deny -32003 / HITL required -32004)
-                 and appends a hash-chained NDJSON audit log. Default stdio mode spawns <cmd> without a shell.
-                 --http starts a Streamable HTTP/SSE reverse proxy for --upstream <url> on --port (default 8787).
+                 [--lock <arx.mcp.lock.json>] [--tools-schema <snapshots.json>] [--strict-args]
+                 [--otel-endpoint <url>] [--otel-ndjson <file.ndjson>]
+                 [--observe] [--emit-observed <file.json>] [--emit-cedar <out.cedar>] [--response-firewall <redact|block|off>]
+                 [--http --upstream <url> [--port <n>] [--mtls-cert <pem> --mtls-key <pem> --mtls-ca <pem> [--mtls-require-client]]] -- <cmd> [args...]
+                 Runtime MCP gateway: validates arguments against pinned schemas/SSRF/path/shell guards, Cedar-gates every tools/call
+                 (deny -32003 / HITL required -32004), emits OTel GenAI spans, and appends a hash-chained NDJSON audit log.
+                 --http starts a Streamable HTTP/SSE reverse proxy (optional mTLS via --mtls-*) for --upstream <url> on --port (default 8787).
                  --observe is shadow mode: forward everything while collecting observed tools/resources/hosts.
                  --emit-cedar writes a synthesized least-privilege Cedar policy from observed traffic on shutdown.
                  --response-firewall inspects tool responses: redact (default) / block / off.
+  proxy diff-graph --observed <summary.json|ndjson> --graph <workflow-graph.json> [--json] [--fail-on-dead]
+                 Diff live observed proxy traffic against a static WorkflowGraphIR JSON (exit 0 clean / 2 shadow tool or undeclared host drift).
   proxy verify-audit <audit.ndjson> [--json]
                  Verify a proxy audit chain offline (exit 0 ok / 5 tampered or corrupted).
   hook         <init|eval|sign|verify> [--harness claude] [--out <settings.json>] [--policy <file.cedar>] [--policy-sig <sig.json> --policy-pubkey <pem>] [--policy-sha256 <hex>] [--settings <settings.json>] [--key <priv.pem> | --generate-key] [--allow-host <host>]... [--audit-log <file.ndjson>] [--input <event.json>] [--json]
