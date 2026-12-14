@@ -11,7 +11,30 @@ export type WorkflowNodeKind =
   | 'mcp-server'
   | 'helper-fn'
   | 'llm-call'
-  | 'rag-query';
+  | 'rag-query'
+  | 'workflow'
+  | 'activity'
+  | 'iac-resource'
+  | 'api-operation';
+
+export type WorkflowLanguage = 'js' | 'py' | 'go' | 'hcl' | 'yaml' | 'openapi';
+
+export type WorkflowFramework =
+  | 'mcp'
+  | 'fastmcp'
+  | 'langgraph'
+  | 'crewai'
+  | 'openai-agents'
+  | 'anthropic-sdk'
+  | 'anthropic-agent-sdk'
+  | 'temporal'
+  | 'bedrock'
+  | 'vertex-ai'
+  | 'openapi'
+  | 'terraform'
+  | 'kubernetes'
+  | 'go-mcp'
+  | 'generic';
 
 export type WorkflowSinkKind =
   | 'shell-rce'
@@ -19,7 +42,8 @@ export type WorkflowSinkKind =
   | 'filesystem-io'
   | 'db-write'
   | 'llm-prompt'
-  | 'rag-retrieve';
+  | 'rag-retrieve'
+  | 'privileged-tool-call';
 
 export type WorkflowGuardKind =
   | 'ssrf-guard'
@@ -28,7 +52,8 @@ export type WorkflowGuardKind =
   | 'pii-redactor'
   | 'path-confinement'
   | 'schema-validation'
-  | 'tenant-filter';
+  | 'tenant-filter'
+  | 'prompt-injection-guard';
 
 /** Short config-style aliases accepted in `approvedSanitizers` (e.g. `{ ssrf: ['acmeSafeFetch'] }`). */
 export type ApprovedSanitizerAlias =
@@ -38,20 +63,36 @@ export type ApprovedSanitizerAlias =
   | 'piiRedactor'
   | 'pathConfinement'
   | 'schemaValidation'
-  | 'tenantFilter';
+  | 'tenantFilter'
+  | 'promptInjection';
 
 export type ApprovedSanitizers = Partial<Record<WorkflowGuardKind | ApprovedSanitizerAlias, readonly string[]>>;
+
+export interface TextFileInput {
+  readonly path: string;
+  readonly text: string;
+  readonly lines: readonly string[];
+}
+
+export interface ExtractedFinding {
+  ruleId: string;
+  startLine: number;
+  endLine: number;
+  byteOffset: number;
+  evidence: string;
+  checkDetail: string;
+}
 
 export interface WorkflowGraphNode {
   id: string; // "<filePath>::<symbolName>"
   filePath: string;
   symbolName: string;
   kind: WorkflowNodeKind;
-  language: 'js' | 'py';
+  language: WorkflowLanguage;
   startLine: number;
   endLine: number;
   exported: boolean;
-  framework?: 'mcp' | 'fastmcp' | 'langgraph' | 'crewai' | 'openai-agents' | 'anthropic-sdk' | 'generic';
+  framework?: WorkflowFramework;
   sinks: { kind: WorkflowSinkKind; line: number; evidence: string }[];
   guards: WorkflowGuardKind[];
   callees: { name: string; line: number; importedFrom?: string }[];
@@ -88,6 +129,23 @@ export interface CrossFileTaintMatch {
   sinkFile: string;
   sinkLine: number;
   callChain: string[]; // e.g. ['routes/tools.ts::handleRun', 'lib/shell.ts::execHelper']
+  evidence: string;
+  controlIds: readonly string[];
+}
+
+export interface CrossToolTaintMatch {
+  ruleId: 'WF-CROSS-TOOL-INJECTION';
+  severity: 'high';
+  sourceTool: string;
+  sinkKind: 'llm-prompt' | 'privileged-tool-call';
+  sinkSymbol: string;
+  entryFile: string;
+  entryLine: number;
+  entryByteOffset: number;
+  sinkFile: string;
+  sinkLine: number;
+  sinkByteOffset: number;
+  callChain: string[];
   evidence: string;
   controlIds: readonly string[];
 }

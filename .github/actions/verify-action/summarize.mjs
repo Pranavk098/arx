@@ -23,11 +23,25 @@ function readText(file) {
   return file && existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
 }
 
-/** Neutralise table-breaking characters and @-mentions in untrusted finding text. */
+/**
+ * Strips ANSI escapes, Unicode bidi overrides/isolates, and C0/C1 control chars, then
+ * neutralizes Markdown table/link/code/HTML delimiters and `@`-mentions in untrusted text.
+ * Escapes `\` FIRST so literal `\|` becomes `\\\|` instead of breaking out of GFM tables.
+ */
 const cell = (v) =>
   String(v ?? '')
-    .replace(/\r?\n/g, ' ')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b/g, '')
+    .replace(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF]/g, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
     .replace(/`/g, "'")
     .replace(/@/g, '@\u200b')
     .slice(0, 300);
@@ -112,25 +126,74 @@ function fixSection(env) {
   return parts.join('\n\n');
 }
 
+function attestSection(env) {
+  const json = readJson(env.ARX_ATTEST_JSON);
+  if (!json) return { text: '', verified: '', treeSha: '', diffSha: '' };
+  const verified = json.ok === true;
+  const gitBinding = json.gitBinding && typeof json.gitBinding === 'object' ? json.gitBinding : null;
+  const treeSha = typeof gitBinding?.gitTreeSha === 'string' ? gitBinding.gitTreeSha : '';
+  const diffSha = typeof gitBinding?.unifiedDiffSha256 === 'string' ? gitBinding.unifiedDiffSha256 : '';
+  const tier = json.derivedAssuranceLevel ?? json.assurance?.level ?? null;
+  const badgeIcon = verified ? '✅' : '❌';
+  const badgeStatus = verified ? 'VERIFIED' : `FAILED (exit ${json.exitCode ?? 5})`;
+  const metaParts = [`**Status:** ${badgeIcon} \`${cell(badgeStatus)}\``];
+  if (tier) metaParts.push(`**Assurance:** \`${cell(tier)}\``);
+  if (json.isolationBackend) {
+    metaParts.push(`**Isolation:** \`${cell(json.isolationBackend)}\` (${cell(json.isolationClass ?? 'unknown')})`);
+  }
+  if (treeSha) metaParts.push(`**Git tree:** \`${cell(treeSha.slice(0, 12))}\``);
+  if (diffSha) metaParts.push(`**Diff SHA-256:** \`${cell(diffSha.slice(0, 12))}\``);
+  const parts = ['### DSSE & Git Binding Verification (`arx verify`)', metaParts.join(' · ')];
+  if (!verified && Array.isArray(json.errors) && json.errors.length > 0) {
+    parts.push(
+      table(
+        ['Failed check'],
+        json.errors.map((err) => [cell(err)]),
+      ),
+    );
+  }
+  return {
+    text: parts.join('\n\n'),
+    verified: verified ? 'true' : 'false',
+    treeSha,
+    diffSha,
+  };
+}
+
 export function buildSummary(env) {
   const sections = [skillSection(env), codeSection(env), mcpSection(env)];
+  const attest = attestSection(env);
   const count = sections.reduce((n, s) => n + s.count, 0);
-  const verdict = env.ARX_VERDICT || 'unknown';
-  const icon = verdict === 'PASS' ? '✅' : '❌';
+  const rawVerdict = env.ARX_VERDICT || 'unknown';
+  const verdict = cell(rawVerdict);
+  const exitCode = cell(env.ARX_EXIT_CODE ?? '?');
+  const icon = rawVerdict === 'PASS' ? '✅' : '❌';
   const blocks = [
     MARKER,
-    `## ${icon} ARX verify — ${verdict} (exit ${env.ARX_EXIT_CODE ?? '?'})`,
+    `## ${icon} ARX verify — ${verdict} (exit ${exitCode})`,
     `Mode: \`${cell(env.ARX_MODE || 'skill')}\` · ${count} finding(s)`,
+    attest.text,
     ...sections.map((s) => s.text).filter(Boolean),
     fixSection(env),
     '<sub>Deterministic, self-hosted ARX gate. Control citations are mappings for reviewer evidence, not a compliance attestation.</sub>',
   ].filter(Boolean);
-  return { markdown: `${blocks.join('\n\n')}\n`, count };
+  return {
+    markdown: `${blocks.join('\n\n')}\n`,
+    count,
+    attestVerified: attest.verified,
+    attestTreeSha: attest.treeSha,
+    attestDiffSha: attest.diffSha,
+  };
 }
 
 if (process.env.ARX_SUMMARY_OUT) {
-  const { markdown, count } = buildSummary(process.env);
+  const { markdown, count, attestVerified, attestTreeSha, attestDiffSha } = buildSummary(process.env);
   if (process.env.ARX_SUMMARY_OUT) writeFileSync(process.env.ARX_SUMMARY_OUT, markdown);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `findings-count=${count}\n`);
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `findings-count=${count}\nattest-verified=${attestVerified}\nattest-tree-sha=${attestTreeSha}\nattest-diff-sha=${attestDiffSha}\n`,
+    );
+  }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
 }

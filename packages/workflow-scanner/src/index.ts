@@ -74,6 +74,7 @@ export {
 } from './policy-trust.js';
 export { buildRulesV2, WF_RULE_IDS_V2, type WfRuleIdV2, type WorkflowRuleV2 } from './rules-v2.js';
 export {
+  BASE_HOOK_POLICIES,
   generateCompositeCedarPolicy,
   type CompositeCedarInput,
   type CompositeCedarResult,

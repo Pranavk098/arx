@@ -6,6 +6,7 @@
 import { DeltaScorecardSchema, EVIDENCE_DISCLAIMER, type DeltaScorecard, type HardeningPatch } from '@arx-sec/ir';
 import { jsonDigest } from './canonical.js';
 import { assuranceLevelExceeds, deriveVerifiedAssuranceLevel, type EvidenceChainManifest } from './evidence-chain.js';
+import { validateGitBinding, type GitBindingEvidence } from './git-binding.js';
 import { IN_TOTO_STATEMENT_TYPE, type InTotoSubject } from './slsa.js';
 
 export const SCORECARD_PREDICATE_TYPE = 'https://arx-sec.dev/attestation/delta-scorecard/v0.1' as const;
@@ -174,6 +175,8 @@ export interface ScorecardPredicate {
   bundleMeta: BundleMeta | null;
   /** Verifiable evidence chain (v1.6+; absent in older bundles): digests + signed detector attestations. */
   evidenceChain?: EvidenceChainManifest;
+  /** Cryptographic Git tree & optional unified diff binding (v1.9+; omitted when absent). */
+  gitBinding?: GitBindingEvidence;
   evidenceDisclaimer: typeof EVIDENCE_DISCLAIMER;
 }
 
@@ -206,6 +209,8 @@ export interface GenerateInTotoScorecardInput {
   evidenceChain?: EvidenceChainManifest | null;
   /** Ed25519 key that detector attestations must verify against (required signatures when given). */
   evidenceChainPublicKeyPem?: string;
+  /** Optional cryptographic Git tree / diff binding; validated fail-closed before signing. */
+  gitBinding?: GitBindingEvidence | null;
 }
 
 export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): InTotoScorecardStatement {
@@ -239,6 +244,14 @@ export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): In
     }
   }
 
+  const gitBinding = input.gitBinding ?? undefined;
+  if (gitBinding !== undefined) {
+    const gitErrors = validateGitBinding(gitBinding);
+    if (gitErrors.length > 0) {
+      throw new Error(`generateInTotoScorecard: invalid gitBinding: ${gitErrors.join('; ')}`);
+    }
+  }
+
   return {
     _type: IN_TOTO_STATEMENT_TYPE,
     subject,
@@ -258,6 +271,7 @@ export function generateInTotoScorecard(input: GenerateInTotoScorecardInput): In
       evidence: input.evidence ?? null,
       bundleMeta: input.bundleMeta ?? null,
       ...(evidenceChain ? { evidenceChain } : {}),
+      ...(gitBinding ? { gitBinding } : {}),
       evidenceDisclaimer: EVIDENCE_DISCLAIMER,
     },
   };

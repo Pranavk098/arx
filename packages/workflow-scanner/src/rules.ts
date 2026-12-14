@@ -23,7 +23,7 @@ export const WF_RULE_IDS = {
 
 export type WfRuleId = (typeof WF_RULE_IDS)[keyof typeof WF_RULE_IDS];
 export type WfSeverity = 'critical' | 'high' | 'medium' | 'low';
-export type FileKind = 'js' | 'py' | 'yaml' | 'json';
+export type FileKind = 'js' | 'py' | 'go' | 'tf' | 'yaml' | 'json';
 
 /** Workflow-scanner risk vocabulary. Mapped onto the frozen `ProductionRisk` enum for proofs. */
 export type WfRiskClass =
@@ -78,7 +78,12 @@ export function isTestPath(relPath: string): boolean {
   const segments = relPath.split('/');
   const base = segments[segments.length - 1] ?? '';
   if (segments.slice(0, -1).some((s) => s === 'test' || s === 'tests' || s === '__tests__')) return true;
-  return /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(base) || /^test_.*\.py$/.test(base) || /_test\.py$/.test(base);
+  return (
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(base) ||
+    /^test_.*\.py$/.test(base) ||
+    /_test\.py$/.test(base) ||
+    /_test\.go$/.test(base)
+  );
 }
 
 /** A rule skips a test-shaped path only when the scanner did not force-include it. */
@@ -92,46 +97,57 @@ function escapeRe(s: string): string {
 
 export function isCommentLine(line: string, kind: FileKind): boolean {
   const t = line.trimStart();
-  if (kind === 'js') return t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
+  if (kind === 'js' || kind === 'go') return t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
+  if (kind === 'tf') return t.startsWith('#') || t.startsWith('//') || t.startsWith('/*') || t.startsWith('*');
   if (kind === 'py' || kind === 'yaml') return t.startsWith('#');
   return false;
 }
 
 /**
- * Blanks JS/Python comments and string contents, preserving length and newlines. The result
+ * Blanks JS/Python/Go/HCL comments and string contents, preserving length and newlines. The result
  * contains only real code tokens, so `name(` inside a string or comment is no longer visible.
  * Non-code kinds are returned unchanged.
  */
 export function maskBare(text: string, kind: FileKind): string {
-  if (kind !== 'js' && kind !== 'py') return text;
+  if (kind !== 'js' && kind !== 'py' && kind !== 'go' && kind !== 'tf') return text;
   const src = text.split('');
   const n = src.length;
   const blank = (from: number, to: number) => {
     for (let k = Math.max(0, from); k < Math.min(to, n); k++) if (src[k] !== '\n') src[k] = ' ';
   };
+  const slashComments = kind === 'js' || kind === 'go' || kind === 'tf';
+  const hashComments = kind === 'py' || kind === 'tf';
   let i = 0;
   while (i < n) {
     const c = src[i] as string;
     const d = src[i + 1];
-    if (kind === 'js' && c === '/' && d === '/') {
+    if (slashComments && c === '/' && d === '/') {
       const j = text.indexOf('\n', i);
       blank(i, j < 0 ? n : j);
       i = j < 0 ? n : j;
       continue;
     }
-    if (kind === 'js' && c === '/' && d === '*') {
+    if (slashComments && c === '/' && d === '*') {
       const j = text.indexOf('*/', i + 2);
       blank(i, j < 0 ? n : j + 2);
       i = j < 0 ? n : j + 2;
       continue;
     }
-    if (kind === 'py' && c === '#') {
+    if (hashComments && c === '#') {
       const j = text.indexOf('\n', i);
       blank(i, j < 0 ? n : j);
       i = j < 0 ? n : j;
       continue;
     }
-    if (c === '"' || c === "'" || (kind === 'js' && c === '`')) {
+    if (kind === 'go' && c === '`') {
+      // Go raw backtick string: no escape processing, spans newlines.
+      let j = i + 1;
+      while (j < n && text[j] !== '`') j++;
+      blank(i + 1, Math.min(j, n));
+      i = j < n ? j + 1 : n;
+      continue;
+    }
+    if (c === '"' || (c === "'" && kind !== 'tf') || (kind === 'js' && c === '`')) {
       const triple = kind === 'py' && text.startsWith(c.repeat(3), i);
       const close = triple ? c.repeat(3) : c;
       let j = i + close.length;
@@ -462,6 +478,8 @@ export function redactSecrets(text: string): string {
 }
 
 function detectHardcodedSecret(file: ScanFile): RuleMatch[] {
+  // Go hardcoded secrets are detected with full lexer awareness (skipping comments/runes) by analyzeGoFile.
+  if (file.kind === 'go') return [];
   const starts = lineStarts(file.lines);
   const out: RuleMatch[] = [];
   for (const hit of lineHits(file, SECRET_PATTERNS, false)) {

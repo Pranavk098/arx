@@ -34,8 +34,17 @@ import {
   type EnterpriseRulesConfig,
 } from './enterprise-rules.js';
 import { buildWorkflowGraph } from './graph/builder.js';
+import { traceCrossToolTaint } from './graph/cross-tool-taint.js';
+import {
+  extractAnthropicAgentSdk,
+  extractCloudAgentFrameworks,
+  extractOpenApiManifest,
+  extractTemporalWorkflows,
+} from './graph/framework-extractors.js';
+import { analyzeGoFile } from './graph/go-ast.js';
+import { extractIacFindings } from './graph/iac-extractor.js';
 import { traceCrossFileTaint } from './graph/taint-cross-file.js';
-import type { CrossFileTaintMatch, WorkflowGraphIR } from './graph/types.js';
+import type { CrossFileTaintMatch, CrossToolTaintMatch, ExtractedFinding, WorkflowGraphIR } from './graph/types.js';
 import { compileIgnoreMatcher, loadArxIgnore, parseIgnoreText, type IgnoreRule } from './ignore.js';
 import {
   extractTrustedExternalSanitizers,
@@ -49,6 +58,7 @@ import {
   isCommentLine,
   isTestPath,
   maskBare,
+  skipsForTest,
   WF_RULES,
   type FileKind,
   type RuleMatch,
@@ -150,6 +160,8 @@ const KIND_BY_EXT: Record<string, FileKind> = {
   '.mjs': 'js',
   '.cjs': 'js',
   '.py': 'py',
+  '.go': 'go',
+  '.tf': 'tf',
   '.yml': 'yaml',
   '.yaml': 'yaml',
   '.json': 'json',
@@ -316,30 +328,126 @@ function crossFileRule(m: CrossFileTaintMatch): ScanRule {
   };
 }
 
+function crossToolRule(m: CrossToolTaintMatch): ScanRule {
+  return {
+    id: m.ruleId,
+    title:
+      m.sinkKind === 'llm-prompt'
+        ? 'Untrusted tool output flows unsanitized into an LLM prompt'
+        : 'Untrusted tool output flows unsanitized into a privileged tool call',
+    severity: m.severity,
+    riskClass: 'prompt-injection',
+    productionRisk: 'sampling-hijack',
+    controlIds: m.controlIds,
+    check: `cross-tool taint (${m.sourceTool} -> ${m.sinkSymbol}) via ${m.callChain.join(' -> ')}`,
+    detect: () => [],
+  };
+}
+
+function extractedHit(
+  f: ExtractedFinding,
+  file: ScanFile,
+  catalog: ReadonlyMap<string, ScanRule>,
+): RawHit | null {
+  const base = catalog.get(f.ruleId);
+  if (!base) return null;
+  const rule: ScanRule = {
+    ...base,
+    check: f.checkDetail || base.check,
+    detect: () => [],
+  };
+  return {
+    rule,
+    file,
+    match: {
+      startLine: f.startLine,
+      endLine: f.endLine,
+      byteOffset: f.byteOffset,
+      evidence: f.evidence,
+    },
+  };
+}
+
 /**
- * Runs every per-file rule (+ custom deny patterns) and, unless disabled, the cross-file
- * WorkflowGraphIR taint trace. Pure: grounding/citation is left to the caller.
+ * Runs every per-file rule (+ custom deny patterns), E3.1 Go/IaC extractors, E3.2 enterprise
+ * framework/OpenAPI extractors, and, unless disabled, the cross-file WorkflowGraphIR taint trace
+ * and E3.3 cross-tool indirect prompt-injection taint analyzer. Pure: grounding/citation is left
+ * to the caller.
  */
 function collectHits(
   files: readonly ScanFile[],
   cfg: EnterpriseRulesConfig | null,
   opts: Pick<WorkflowScanOptions, 'rules' | 'crossFileTaint'>,
+  extraGraphTexts?: Readonly<Record<string, string>>,
 ): { hits: RawHit[]; graph: WorkflowGraphIR } {
-  const rules: readonly ScanRule[] = [...(opts.rules ?? [...WF_RULES, ...buildRulesV2(cfg)]), ...customDenyRules(cfg)];
+  const defaultCatalogRules: readonly ScanRule[] = [...WF_RULES, ...buildRulesV2(cfg)];
+  const ruleCatalog = new Map<string, ScanRule>(defaultCatalogRules.map((r) => [r.id, r]));
+  const allowedRuleIds: ReadonlySet<string> | null = opts.rules ? new Set<string>(opts.rules.map((r) => r.id)) : null;
+  const rules: readonly ScanRule[] = [...(opts.rules ?? defaultCatalogRules), ...customDenyRules(cfg)];
+
   const hits: RawHit[] = [];
   const byPath = new Map<string, ScanFile>();
-  const codeTexts: Record<string, string> = {};
+  const codeTexts: Record<string, string> = { ...(extraGraphTexts ?? {}) };
+
+  const pushExtracted = (file: ScanFile, extracted: readonly ExtractedFinding[]): void => {
+    for (const ef of extracted) {
+      if (allowedRuleIds && !allowedRuleIds.has(ef.ruleId)) continue;
+      const hit = extractedHit(ef, file, ruleCatalog);
+      if (!hit) continue;
+      const isSanitized = sanitizedByEnterprise(hit.rule.id, file, cfg);
+      if (isSanitized(hit.match)) continue;
+      hits.push(hit);
+    }
+  };
+
   for (const file of files) {
     byPath.set(file.path, file);
-    if (file.kind === 'js' || file.kind === 'py' || /(?:^|\/)[tj]sconfig(?:\.[^/]+)?\.json$/i.test(file.path)) {
+    if (
+      file.kind === 'js' ||
+      file.kind === 'py' ||
+      file.kind === 'go' ||
+      file.kind === 'tf' ||
+      file.kind === 'yaml' ||
+      file.kind === 'json'
+    ) {
       codeTexts[file.path] = file.text;
     }
+
     for (const rule of rules) {
+      // Terraform IAM analysis is owned by the HCL-aware extractor (which exempts Deny & aws_kms_key).
+      if (file.kind === 'tf' && rule.id === 'WF-CONFUSED-DEPUTY-IAM') continue;
       const isSanitized = sanitizedByEnterprise(rule.id, file, cfg);
       for (const match of rule.detect(file)) {
         if (isSanitized(match)) continue;
         hits.push({ rule, file, match });
       }
+    }
+
+    // E3.1: Go AST security findings
+    if (file.kind === 'go' && !skipsForTest(file)) {
+      const goFacts = analyzeGoFile(file.path, file.text, cfg?.approvedSanitizers);
+      pushExtracted(file, goFacts.findings);
+    }
+
+    // E3.1: Terraform HCL & Kubernetes multi-doc YAML extractors
+    if (file.kind === 'tf') {
+      pushExtracted(file, extractIacFindings(file, 'tf').findings);
+    } else if (file.kind === 'yaml' && !ENTERPRISE_RULES_FILES.has(file.path)) {
+      pushExtracted(file, extractIacFindings(file, 'yaml').findings);
+      pushExtracted(file, extractOpenApiManifest(file, 'yaml').findings);
+    } else if (
+      file.kind === 'json' &&
+      !ENTERPRISE_RULES_FILES.has(file.path) &&
+      !/(?:^|\/)(?:package|[tj]sconfig(?:\.[^/]+)?)\.json$/i.test(file.path)
+    ) {
+      pushExtracted(file, extractOpenApiManifest(file, 'json').findings);
+    }
+
+    // E3.2: Enterprise agentic framework extractors (Anthropic Agent SDK, Temporal, Bedrock, Vertex AI)
+    if ((file.kind === 'js' || file.kind === 'py') && !skipsForTest(file)) {
+      pushExtracted(file, extractAnthropicAgentSdk(file, file.kind).findings);
+      pushExtracted(file, extractTemporalWorkflows(file, file.kind).findings);
+      pushExtracted(file, extractCloudAgentFrameworks(file, file.kind).findings);
     }
   }
 
@@ -353,6 +461,42 @@ function collectHits(
         file,
         match: { startLine: m.entryLine, endLine: m.entryLine, byteOffset: m.entryByteOffset, evidence: m.evidence },
       });
+    }
+
+    // E3.3: AST & Graph Cross-Tool Indirect Prompt Injection Taint (`WF-CROSS-TOOL-INJECTION`)
+    if (!allowedRuleIds || allowedRuleIds.has('WF-CROSS-TOOL-INJECTION')) {
+      const crossToolMatches = traceCrossToolTaint(
+        graph,
+        codeTexts,
+        cfg ? { approvedSanitizers: cfg.approvedSanitizers } : {},
+      );
+      if (crossToolMatches.length > 0) {
+        // Prefer richer AST/cross-tool call-chain evidence over single-file regex fallback on the same file/line.
+        const astCovered = new Set<string>();
+        const astHits: RawHit[] = [];
+        for (const m of crossToolMatches) {
+          const file = byPath.get(m.sinkFile);
+          if (!file || skipsForTest(file)) continue;
+          for (let delta = -2; delta <= 2; delta++) {
+            astCovered.add(`${m.sinkFile}:${m.sinkLine + delta}`);
+          }
+          astHits.push({
+            rule: crossToolRule(m),
+            file,
+            match: {
+              startLine: m.sinkLine,
+              endLine: m.sinkLine,
+              byteOffset: m.sinkByteOffset,
+              evidence: m.evidence,
+            },
+          });
+        }
+        const filtered = hits.filter(
+          (h) => !(h.rule.id === 'WF-CROSS-TOOL-INJECTION' && astCovered.has(`${h.file.path}:${h.match.startLine}`)),
+        );
+        hits.length = 0;
+        hits.push(...astHits, ...filtered);
+      }
     }
   }
   return { hits, graph };
@@ -429,12 +573,16 @@ function excludeUnimportedTests(root: string, relPaths: string[]): string[] {
   const codeTexts: Record<string, string> = {};
   for (const rel of relPaths) {
     const kind = fileKindOf(rel);
-    if (kind !== 'js' && kind !== 'py') continue;
+    if (kind !== 'js' && kind !== 'py' && kind !== 'go') continue;
     const abs = path.join(root, rel);
     if (statSync(abs).size > DEFAULT_MAX_FILE_BYTES) continue;
     const decoded = decodeBlob(readFileSync(abs), rel);
     if (decoded.binary) continue;
     codeTexts[rel] = normalizeLf(decoded.text);
+  }
+  const goModAbs = path.join(root, 'go.mod');
+  if (existsSync(goModAbs) && statSync(goModAbs).isFile()) {
+    codeTexts['go.mod'] = normalizeLf(readFileSync(goModAbs, 'utf8'));
   }
   const imported = importedTestPaths(codeTexts);
   return [...nonTest, ...testPaths.filter((p) => imported.has(p))].sort();
@@ -577,7 +725,7 @@ export function scanWorkflowFiles(
   // Semantic sanitizer validation: a name defined nowhere in the repo must not suppress findings.
   if (opts.requireDefinedSanitizers && enterpriseConfig) {
     const repoTexts: Record<string, string> = {};
-    for (const f of scanFiles) if (f.kind === 'js' || f.kind === 'py') repoTexts[f.path] = f.text;
+    for (const f of scanFiles) if (f.kind === 'js' || f.kind === 'py' || f.kind === 'go') repoTexts[f.path] = f.text;
     const src = policySourceFor(root, opts, trust);
     const trustedExternalSanitizers =
       (enterpriseConfig as PolicyTrustRules).trustedExternalSanitizers ?? (src ? extractTrustedExternalSanitizers(src.text, src.path) : []);
@@ -592,7 +740,25 @@ export function scanWorkflowFiles(
     }
   }
 
-  const { hits, graph } = collectHits(scanFiles, enterpriseConfig, opts);
+  // Load any `go.mod` needed to resolve intra-repo Go module imports (not counted in filesScanned).
+  const extraGraphTexts: Record<string, string> = {};
+  if (scanFiles.some((f) => f.kind === 'go')) {
+    const goModDirs = new Set<string>(['']);
+    for (const f of scanFiles) {
+      if (f.kind !== 'go') continue;
+      const parts = f.path.split('/');
+      for (let k = 1; k < parts.length; k++) goModDirs.add(parts.slice(0, k).join('/'));
+    }
+    for (const dir of goModDirs) {
+      const relMod = dir ? `${dir}/go.mod` : 'go.mod';
+      const absMod = path.join(root, ...relMod.split('/'));
+      if (existsSync(absMod) && statSync(absMod).isFile()) {
+        extraGraphTexts[relMod] = normalizeLf(readFileSync(absMod, 'utf8'));
+      }
+    }
+  }
+
+  const { hits, graph } = collectHits(scanFiles, enterpriseConfig, opts, extraGraphTexts);
   for (const { rule, file, match: m } of hits) {
     const relPath = file.path;
     const findingId = `${rule.id}:${relPath}:${m.startLine}`;
@@ -683,10 +849,17 @@ export function scanWorkflowContent(
 
   // Import-aware test exclusion (A9): keep test-shaped files that non-test code imports.
   const codeTexts: Record<string, string> = {};
+  const extraGraphTexts: Record<string, string> = {};
   for (const relRaw of Object.keys(files)) {
     const relPath = relRaw.split(path.sep).join('/');
+    if (relPath === 'go.mod' || relPath.endsWith('/go.mod')) {
+      const normMod = normalizeLf(files[relRaw] ?? '');
+      codeTexts[relPath] = normMod;
+      extraGraphTexts[relPath] = normMod;
+      continue;
+    }
     const kind = fileKindOf(relPath);
-    if (kind === 'js' || kind === 'py') codeTexts[relPath] = normalizeLf(files[relRaw] ?? '');
+    if (kind === 'js' || kind === 'py' || kind === 'go') codeTexts[relPath] = normalizeLf(files[relRaw] ?? '');
   }
   const importedTests = opts.includeTests ? null : importedTestPaths(codeTexts);
 
@@ -701,7 +874,7 @@ export function scanWorkflowContent(
 
   // In-memory scan has no repo root, so only an explicit `enterpriseRules` config applies.
   if (opts.enterpriseRules) validateApprovedSanitizers(opts.enterpriseRules.approvedSanitizers, 'enterpriseRules');
-  const { hits, graph } = collectHits(scanFiles, opts.enterpriseRules ?? null, opts);
+  const { hits, graph } = collectHits(scanFiles, opts.enterpriseRules ?? null, opts, extraGraphTexts);
   for (const { rule, file, match: m } of hits) {
     const relPath = file.path;
     const findingId = `${rule.id}:${relPath}:${m.startLine}`;
@@ -786,7 +959,7 @@ export function buildWorkflowRepoIr(
     if (rel === entryRel) continue;
     const f = readNorm(rel);
     const k = fileKindOf(rel);
-    const isExec = k === 'js' || k === 'py';
+    const isExec = k === 'js' || k === 'py' || k === 'go';
     if (isExec) hasExec = true;
     const tokens = estimateTokens(f.text);
     textRefTokens += tokens;

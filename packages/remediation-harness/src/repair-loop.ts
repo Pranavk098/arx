@@ -9,6 +9,7 @@
  */
 import type { BundleSigner } from '@arx-sec/attest';
 import type { CapabilityIR, DeltaScorecard } from '@arx-sec/ir';
+import type { IsolationRuntimeProfile } from '@arx-sec/sandbox';
 import type { CounterfactualCheckResult, DeclaredScope } from '@arx-sec/verifier-kernel';
 import type { WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 import type { ContainerSpawnFn, IsolationMode } from './container-runner.js';
@@ -58,6 +59,8 @@ export interface BoundedRepairLoopInput {
   containerImage?: string;
   /** OCI runtime for the container (e.g. 'runsc' for gVisor). */
   containerRuntime?: string;
+  /** High-isolation runtime profile (`docker` | `gvisor` | `kata` | `firecracker`). */
+  runtimeProfile?: IsolationRuntimeProfile;
   dockerBin?: string;
   /** Injectable container process spawner (tests). */
   spawnImpl?: ContainerSpawnFn;
@@ -90,6 +93,7 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
           ...(input.isolationMode ? { isolationMode: input.isolationMode } : {}),
           ...(input.containerImage ? { containerImage: input.containerImage } : {}),
           ...(input.containerRuntime ? { containerRuntime: input.containerRuntime } : {}),
+          ...(input.runtimeProfile ? { runtimeProfile: input.runtimeProfile } : {}),
           ...(input.dockerBin ? { dockerBin: input.dockerBin } : {}),
           ...(input.spawnImpl ? { spawnImpl: input.spawnImpl } : {}),
         });
@@ -97,7 +101,7 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
         if (r.ok) return r;
         const tag = `${r.isolationBackend ?? 'host-isolated'} exit ${r.exitCode}`;
         const safeDetail =
-          r.exitCode === 125 && r.detail?.includes('fail-closed')
+          r.exitCode === 125 && (r.detail?.includes('fail-closed') || r.detail?.includes('runtime-unavailable'))
             ? r.detail
             : (r.sanitizedFeedback?.text ?? sanitizeTestOutputForFeedback(r.detail, undefined).text);
         return { ...r, detail: safeDetail ? `${tag}: ${safeDetail}` : tag };

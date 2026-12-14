@@ -277,10 +277,11 @@ export interface SanitizerValidationIssue {
   message: string;
 }
 
-const CODE_EXT_KIND: Record<string, 'js' | 'py'> = {
+const CODE_EXT_KIND: Record<string, 'js' | 'py' | 'go'> = {
   '.ts': 'js', '.tsx': 'js', '.mts': 'js', '.cts': 'js',
   '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
   '.py': 'py',
+  '.go': 'go',
 };
 
 function escapeRe(s: string): string {
@@ -292,9 +293,10 @@ function definitionPatterns(name: string): RegExp[] {
   const n = escapeRe(name);
   return [
     new RegExp(`\\b(?:function|def|class)\\s+${n}\\b`),
+    new RegExp(`\\bfunc\\s+(?:\\([^)]*\\)\\s*)?${n}\\b`), // Go package func or receiver method
     new RegExp(`\\b(?:const|let|var)\\s+${n}\\b`),
     new RegExp(`(?<![\\w$])${n}\\s*\\([^)]*\\)\\s*(?::[^={]+)?\\s*\\{`), // class/object method
-    new RegExp(`\\bimport\\b[^\\n]*\\b${n}\\b`), // JS import (incl. named imports)
+    new RegExp(`\\bimport\\b[^\\n]*\\b${n}\\b`), // JS/Go import (incl. named imports)
     new RegExp(`\\bfrom\\s+[\\w.]+\\s+import\\b[^\\n]*\\b${n}\\b`), // Python from-import
   ];
 }

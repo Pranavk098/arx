@@ -18,6 +18,8 @@ export interface CompositeCedarInput {
   findings: readonly { ruleId: string; path: string; evidence?: string }[];
   discoveredTools?: readonly { name: string; destructive?: boolean }[];
   allowHosts?: readonly string[];
+  /** Optional privileged sink tool names targeted by cross-tool injection chains. */
+  taintedSinkTools?: readonly string[];
 }
 
 export interface CompositeCedarResult {
@@ -32,6 +34,27 @@ const SSRF_RULES = ['WF-SSRF-UNVALIDATED', 'WF-CROSS-FILE-TAINT-SSRF'];
 const FS_RULES = ['WF-UNRESTRICTED-FILESYSTEM-TOOL'];
 const IAM_RULES = ['WF-CONFUSED-DEPUTY-IAM', 'WF-OVERPRIVILEGED-AGENT'];
 const HITL_RULES = ['WF-MISSING-HITL'];
+const CROSS_TOOL_RULES = ['WF-CROSS-TOOL-INJECTION', 'WF-PROMPT-INJECTION-SINK'];
+
+const DEFAULT_PRIVILEGED_HANDOFF_TOOLS = [
+  'exec',
+  'execSync',
+  'sendEmail',
+  'send_email',
+  'callTool',
+  'call_tool',
+  'deleteFile',
+  'delete_file',
+] as const;
+
+const CROSS_TOOL_INJECTION_MARKERS = [
+  '*ignore previous instructions*',
+  '*disregard prior instructions*',
+  '*forget all prior instructions*',
+  '*system prompt:*',
+  '*<|im_start|>system*',
+  '*[system override]*',
+] as const;
 
 const METADATA_HOSTS = ['169.254.169.254', 'metadata.google.internal', '100.100.100.200', '169.254.170.2', 'fd00:ec2::254'];
 
@@ -360,6 +383,31 @@ export function generateCompositeCedarPolicy(input: CompositeCedarInput): Compos
           'context.text like "*administratoraccess*"',
           'context.text like "*roles/owner*"',
         ])}`,
+      ),
+    );
+  }
+
+  const taintedSinkTools = [...new Set((input.taintedSinkTools ?? []).map((t) => t.trim()).filter(Boolean))];
+  if (has(CROSS_TOOL_RULES) || taintedSinkTools.length > 0) {
+    markCovered(CROSS_TOOL_RULES);
+    const handoffTools = taintedSinkTools.length > 0 ? taintedSinkTools : [...DEFAULT_PRIVILEGED_HANDOFF_TOOLS];
+    policies.push(
+      policy(
+        'deny-cross-tool-injection-markers',
+        'forbid',
+        'indirect prompt-injection override markers in tool arguments are blocked',
+        `["shell", "fetch", "write", "other"].contains(context.kind) &&\n  ${anyOf(
+          CROSS_TOOL_INJECTION_MARKERS.map((pat) => `context.text like ${cedarString(pat)}`),
+        )}`,
+      ),
+      policy(
+        'ask-cross-tool-privileged-handoff',
+        'forbid',
+        'privileged tool invocation after untrusted cross-tool input needs confirmation',
+        `["shell", "write", "fetch", "other"].contains(context.kind) &&\n  ${anyOf(
+          handoffTools.map((tool) => `resource.tool == ${cedarString(tool)}`),
+        )}`,
+        true,
       ),
     );
   }

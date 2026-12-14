@@ -14,16 +14,21 @@ import {
   applyVerifiedPatch,
   buildGroundedTickets,
   buildPrPayload,
+  CampaignConflictError,
+  CampaignGitError,
   createLiveCriticDriver,
   createLiveProposerDriver,
   partitionRemediableFindings,
+  planRemediationCampaign,
   publishVerifiedPr,
   renderTicketBundleMarkdown,
   runBoundedRepairLoop,
+  runRemediationCampaign,
   runRemediationHarness,
   verifyPlaybookBundle,
   type ApplyVerifiedPatchResult,
   type BoundedRepairLoopResult,
+  type CampaignFinding,
   type CriticDriver,
   type GroundedTicketBundle,
   type IsolationMode,
@@ -35,6 +40,7 @@ import {
   type RuleControlLookup,
   type SignedPlaybookBundle,
 } from '@arx-sec/remediation-harness';
+import { resolveRuntimeProfile, type RuntimeProfileSpec } from '@arx-sec/sandbox';
 import {
   DEFAULT_PROTECTED_PATTERNS,
   normalizeRelPath,
@@ -179,11 +185,16 @@ const FIX_VALUE_FLAGS = new Set([
   '--isolation',
   '--container-image',
   '--container-runtime',
+  '--runtime',
   '--rules',
   '--emit-cedar',
   '--playbooks',
   '--playbooks-pubkey',
   '--structured-output',
+  '--concurrency',
+  '--max-prs-per-owner',
+  '--max-findings-per-pr',
+  '--codeowners',
 ]);
 
 /** Extracts optional-value `--emit-tickets [dir]` before `util.parseArgs`. */
@@ -301,6 +312,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       isolation: { type: 'string' },
       'container-image': { type: 'string' },
       'container-runtime': { type: 'string' },
+      runtime: { type: 'string' },
       'no-tier0-codemods': { type: 'boolean' },
       rules: { type: 'string' },
       'emit-cedar': { type: 'string' },
@@ -308,12 +320,18 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
       'playbooks-pubkey': { type: 'string' },
       'structured-output': { type: 'string' },
       'no-prompt-cache': { type: 'boolean' },
+      campaign: { type: 'boolean' },
+      concurrency: { type: 'string' },
+      'max-prs-per-owner': { type: 'string' },
+      'max-findings-per-pr': { type: 'string' },
+      codeowners: { type: 'string' },
     },
     allowPositionals: true,
   });
 
   if (positionals.length !== 1) return fail(io, 'fix requires exactly one <dir>');
-  const isolationMode = (values.isolation ?? 'host-isolated').trim() as IsolationMode;
+  const explicitIsolation = values.isolation !== undefined;
+  let isolationMode = (values.isolation ?? 'host-isolated').trim() as IsolationMode;
   if (!ISOLATION_MODES.includes(isolationMode)) {
     return fail(io, `--isolation must be one of ${ISOLATION_MODES.join(', ')}, got "${values.isolation}"`);
   }
@@ -322,6 +340,79 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     return fail(io, `--structured-output must be one of ${STRUCTURED_OUTPUT_MODES.join(', ')}, got "${values['structured-output']}"`);
   }
   const promptCaching: boolean | 'auto' = values['no-prompt-cache'] ? false : 'auto';
+
+  let campaignConcurrency = 4;
+  if (values.concurrency !== undefined) {
+    const raw = values.concurrency.trim();
+    if (!/^\d+$/.test(raw)) {
+      return fail(io, `--concurrency must be an integer between 1 and 4, got "${values.concurrency}"`);
+    }
+    campaignConcurrency = Number.parseInt(raw, 10);
+    if (campaignConcurrency < 1 || campaignConcurrency > 4) {
+      return fail(io, `--concurrency must be an integer between 1 and 4, got "${values.concurrency}"`);
+    }
+  }
+
+  let maxPrsPerOwner = 2;
+  if (values['max-prs-per-owner'] !== undefined) {
+    const raw = values['max-prs-per-owner'].trim();
+    if (!/^\d+$/.test(raw) || Number.parseInt(raw, 10) < 1) {
+      return fail(io, `--max-prs-per-owner must be a positive integer, got "${values['max-prs-per-owner']}"`);
+    }
+    maxPrsPerOwner = Number.parseInt(raw, 10);
+  }
+
+  let maxFindingsPerPr = 10;
+  if (values['max-findings-per-pr'] !== undefined) {
+    const raw = values['max-findings-per-pr'].trim();
+    if (!/^\d+$/.test(raw) || Number.parseInt(raw, 10) < 1) {
+      return fail(io, `--max-findings-per-pr must be a positive integer, got "${values['max-findings-per-pr']}"`);
+    }
+    maxFindingsPerPr = Number.parseInt(raw, 10);
+  }
+
+  let effectiveContainerRuntime: string | undefined = values['container-runtime'];
+  let resolvedRuntimeSpec: RuntimeProfileSpec | undefined;
+  if (values.runtime !== undefined) {
+    try {
+      resolvedRuntimeSpec = resolveRuntimeProfile(values.runtime.trim());
+    } catch (e) {
+      return fail(io, `--runtime invalid: ${(e as Error).message}`);
+    }
+    if (values['container-runtime'] !== undefined) {
+      let containerRuntimeSpec: RuntimeProfileSpec;
+      try {
+        containerRuntimeSpec = resolveRuntimeProfile(values['container-runtime'].trim());
+      } catch (e) {
+        return fail(io, `--container-runtime invalid: ${(e as Error).message}`);
+      }
+      if (containerRuntimeSpec.profile !== resolvedRuntimeSpec.profile) {
+        return fail(
+          io,
+          `conflicting --runtime "${values.runtime}" (${resolvedRuntimeSpec.profile}) and --container-runtime "${values['container-runtime']}" (${containerRuntimeSpec.profile})`,
+        );
+      }
+    } else if (resolvedRuntimeSpec.ociRuntime) {
+      effectiveContainerRuntime = resolvedRuntimeSpec.ociRuntime;
+    } else if (resolvedRuntimeSpec.profile === 'firecracker') {
+      effectiveContainerRuntime = 'firecracker';
+    }
+  } else if (values['container-runtime'] !== undefined) {
+    try {
+      resolvedRuntimeSpec = resolveRuntimeProfile(values['container-runtime'].trim());
+    } catch {
+      /* custom OCI runtime name validated downstream in container-runner */
+    }
+  }
+
+  if (values.runtime !== undefined || values['container-runtime'] !== undefined) {
+    if (explicitIsolation && isolationMode === 'host-isolated') {
+      return fail(io, '--runtime / --container-runtime cannot be combined with --isolation host-isolated (refusing bare-host downgrade)');
+    }
+    if (!explicitIsolation) {
+      isolationMode = 'container';
+    }
+  }
 
   let signedPlaybookBundle: SignedPlaybookBundle | undefined;
   let playbookPublicKeyPem: string | undefined;
@@ -370,15 +461,18 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   let codemodRes: Tier0CodemodResult | undefined;
   let tier0Solved = false;
   let cedarPolicy: EmittedCedarPolicy | null = null;
+  let enterpriseRules: EnterpriseRulesConfig | null = null;
+  let maxLines = 250;
+  let scanSeverityMap = new Map<string, string>();
 
   if (isSkillRepo) {
     if (values.rules || values['emit-cedar']) return fail(io, '--rules and --emit-cedar apply only to code/MCP/workflow repos');
+    if (values.campaign) return fail(io, '--campaign applies only to code/MCP/workflow repos');
     ir = await ingestSkillDir(targetDir, { repoSpdx: null });
   } else {
     ir = buildWorkflowRepoIr(targetDir, { includeTests, ...(ignorePatterns ? { ignorePatterns } : {}), respectArxignore });
     let scan: ReturnType<typeof scanWorkflowRepo>;
     // Loaded once so the pre-scan and the Gate-3 after-scans judge with the same policy pack.
-    let enterpriseRules: EnterpriseRulesConfig | null;
     try {
       enterpriseRules = loadEnterpriseRules(targetDir, values.rules ? resolvePath(io.cwd, values.rules) : undefined);
       scan = scanWorkflowRepo(targetDir, {
@@ -389,6 +483,9 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
         enterpriseRules,
       });
       workflowGraph = scan.graph;
+      for (const f of scan.findings) {
+        scanSeverityMap.set(`${f.ruleId}|${normalizeRelPath(f.path)}|${f.startLine}`, f.severity);
+      }
       if (values['emit-cedar']) cedarPolicy = emitCompositeCedar(targetDir, scan.findings, resolvePath(io.cwd, values['emit-cedar']));
     } catch (e) {
       return fail(io, (e as Error).message);
@@ -407,7 +504,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
     }
     preFindings = remediable;
     const targeted = new Set(remediable.map((f) => `${f.ruleId}|${normalizeRelPath(f.artifact.path)}`));
-    const maxLines = values['max-lines'] ? Number.parseInt(values['max-lines'], 10) : 250;
+    maxLines = values['max-lines'] ? Number.parseInt(values['max-lines'], 10) : 250;
     if (!Number.isFinite(maxLines) || maxLines < 1) return fail(io, '--max-lines must be a positive integer');
     changeScope = {
       allowedFiles: [...new Set(remediable.map((f) => normalizeRelPath(f.artifact.path)))].sort(),
@@ -529,13 +626,276 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const isolationOpts = {
     isolationMode,
     ...(values['container-image'] ? { containerImage: values['container-image'] } : {}),
-    ...(values['container-runtime'] ? { containerRuntime: values['container-runtime'] } : {}),
+    ...(effectiveContainerRuntime ? { containerRuntime: effectiveContainerRuntime } : {}),
+    ...(resolvedRuntimeSpec ? { runtimeProfile: resolvedRuntimeSpec.profile } : {}),
   };
   const sharedV18Opts = {
     ...(workflowGraph ? { workflowGraph } : {}),
     ...(signedPlaybookBundle && playbookPublicKeyPem ? { signedPlaybookBundle, playbookPublicKeyPem } : {}),
     ...(verifiedPlaybooks ? { playbooks: verifiedPlaybooks } : {}),
   };
+
+  if (values.campaign) {
+    let codeownersText: string | undefined;
+    let codeownersSource: string | null = null;
+    if (values.codeowners) {
+      const explicitPath = resolvePath(io.cwd, values.codeowners);
+      if (!existsSync(explicitPath)) return fail(io, `--codeowners file not found: ${values.codeowners}`);
+      codeownersText = readFileSync(explicitPath, 'utf8');
+      codeownersSource = explicitPath;
+    } else {
+      for (const candidate of [
+        path.join(targetDir, '.github', 'CODEOWNERS'),
+        path.join(targetDir, 'CODEOWNERS'),
+        path.join(targetDir, 'docs', 'CODEOWNERS'),
+      ]) {
+        if (existsSync(candidate)) {
+          codeownersText = readFileSync(candidate, 'utf8');
+          codeownersSource = candidate;
+          break;
+        }
+      }
+    }
+
+    interface CampaignProofFinding extends CampaignFinding {
+      proof: FindingProof;
+    }
+    const campaignFindings: CampaignProofFinding[] = (preFindings ?? []).map((proof) => {
+      const rel = normalizeRelPath(proof.artifact.path);
+      const sev = scanSeverityMap.get(`${proof.ruleId}|${rel}|${proof.artifact.startLine}`) ?? 'high';
+      return {
+        ruleId: proof.ruleId,
+        path: rel,
+        severity: sev,
+        findingId: proof.findingId,
+        startLine: proof.artifact.startLine,
+        proof,
+      };
+    });
+
+    const plan = planRemediationCampaign(campaignFindings, {
+      ...(codeownersText !== undefined ? { codeownersText } : {}),
+      maxPrsPerOwnerPerWeek: maxPrsPerOwner,
+      maxFindingsPerPr,
+    });
+
+    let campaignRes;
+    try {
+      campaignRes = await runRemediationCampaign({
+        repoRoot: targetDir,
+        plan,
+        baseRef: values['base-branch'] ?? 'HEAD',
+        maxConcurrency: campaignConcurrency,
+        dryRun: Boolean(values['dry-run']),
+        apply: Boolean(values.apply) && !values['dry-run'],
+        ...(checkCommand ? { checkCommand, ...isolationOpts } : {}),
+        async executeBatch({ batch, worktreeDir }) {
+          const batchFindings = batch.findings.map((f) => f.proof);
+          const batchIr = buildWorkflowRepoIr(worktreeDir, {
+            includeTests,
+            ...(ignorePatterns ? { ignorePatterns } : {}),
+            respectArxignore,
+          });
+          const batchTargeted = new Set(batchFindings.map((f) => `${f.ruleId}|${normalizeRelPath(f.artifact.path)}`));
+          const batchScope: DeclaredScope = {
+            allowedFiles: [...batch.files].sort(),
+            maxLinesChanged: maxLines,
+            allowNewDependencies: false,
+            allowNewUrls: false,
+          };
+          const batchAllowedSet = new Set(batch.files.map(normalizeRelPath));
+          const batchAfterCheck = async (afterFiles: Readonly<Record<string, string>>): Promise<CounterfactualCheckResult> => {
+            const scopedFiles: Record<string, string> = {};
+            for (const [k, v] of Object.entries(afterFiles)) {
+              const norm = normalizeRelPath(k);
+              if (batchAllowedSet.has(norm) && !isProtectedPath(norm)) scopedFiles[norm] = v;
+            }
+            const after = scanWorkflowContent(scopedFiles, { controlLookup, includeTests, enterpriseRules });
+            const stillFiring = after.findings.filter((f) => batchTargeted.has(`${f.ruleId}|${normalizeRelPath(f.path)}`));
+            const blocking = after.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');
+            const ok = stillFiring.length === 0 && blocking.length === 0;
+            return {
+              ok,
+              afterVerdict: ok ? 'PASS' : 'FAIL',
+              nonZeroExitTrials: 0,
+              detail: ok
+                ? `0 WF-* findings remaining in batch ${batch.batchId}`
+                : `${stillFiring.length} targeted + ${blocking.length} blocking WF-* finding(s) remain in batch ${batch.batchId}`,
+            };
+          };
+
+          let batchCodemod: Tier0CodemodResult | undefined;
+          let batchTier0Solved = false;
+          if (!values['no-tier0-codemods'] && batchFindings.length > 0) {
+            const batchBefore: Record<string, string> = {};
+            for (const rel of batchScope.allowedFiles) {
+              const abs = path.join(worktreeDir, ...rel.split('/'));
+              if (existsSync(abs)) batchBefore[rel] = readFileSync(abs, 'utf8');
+            }
+            batchCodemod = applyTier0WorkflowCodemods(batchBefore, batchFindings, { isProtectedPath });
+            const afterScan = scanWorkflowContent(batchCodemod.afterFiles, { controlLookup, includeTests, enterpriseRules }).findings;
+            batchTier0Solved = afterScan.length === 0 && batchCodemod.changedFiles.length > 0;
+          }
+
+          const batchAttestDir =
+            !values['dry-run'] && privateKeyPem ? path.join(outDir, 'campaign', batch.batchId, 'attest') : undefined;
+
+          let batchRes: RemediationHarnessResult;
+          if (batchTier0Solved && batchCodemod) {
+            batchRes = await runBoundedRepairLoop({
+              skillDir: worktreeDir,
+              ir: batchIr,
+              controlLookup,
+              proposer: createTier0CodemodProposer(batchCodemod),
+              findings: batchFindings,
+              changeScope: batchScope,
+              ...sharedV18Opts,
+              tier0: { enabled: false },
+              policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+              ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+              attestationOutDir: batchAttestDir,
+              afterFindingsCheck: batchAfterCheck,
+              maxRepairAttempts: 1,
+              scorecard: scorecardFn,
+            });
+          } else if (proposer) {
+            batchRes = await runBoundedRepairLoop({
+              skillDir: worktreeDir,
+              ir: batchIr,
+              controlLookup,
+              proposer,
+              ...(critic ? { critic } : {}),
+              findings: batchFindings,
+              changeScope: batchScope,
+              ...sharedV18Opts,
+              tier0: { enabled: false },
+              policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+              ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+              attestationOutDir: batchAttestDir,
+              afterFindingsCheck: batchAfterCheck,
+              maxRepairAttempts,
+              scorecard: scorecardFn,
+            });
+          } else {
+            batchRes = await runRemediationHarness({
+              skillDir: worktreeDir,
+              ir: batchIr,
+              controlLookup,
+              findings: batchFindings,
+              changeScope: batchScope,
+              ...sharedV18Opts,
+              tier0: { enabled: false },
+              policyPack: typeof policyPack === 'string' ? policyPack : undefined,
+              ...(privateKeyPem ? { signer: { privateKeyPem } } : {}),
+              attestationOutDir: batchAttestDir,
+              afterFindingsCheck: batchAfterCheck,
+              scorecard: scorecardFn,
+            });
+          }
+
+          const changedAfter: Record<string, string> = {};
+          if (batchRes.verdict === 'VERIFIED' && batchRes.afterFiles) {
+            for (const rel of batch.files) {
+              const norm = normalizeRelPath(rel);
+              const afterText = batchRes.afterFiles[norm];
+              if (afterText !== undefined && batchRes.beforeFiles[norm] !== afterText) {
+                changedAfter[norm] = afterText;
+              }
+            }
+          }
+          return {
+            verdict: batchRes.verdict,
+            afterFiles: changedAfter,
+            harnessResult: batchRes,
+            rejectionReasons: [...batchRes.harnessRejectionReasons, ...(batchRes.proof?.rejectionReasons ?? [])],
+          };
+        },
+      });
+    } catch (e) {
+      if (e instanceof CampaignGitError || e instanceof CampaignConflictError) {
+        return fail(io, e.message);
+      }
+      throw e;
+    }
+
+    const campaignSummary = {
+      mode: 'campaign' as const,
+      slug: ir.identity.slug,
+      verdict: campaignRes.verdict,
+      exitCode: campaignRes.exitCode,
+      dryRun: campaignRes.dryRun,
+      applied: campaignRes.applied,
+      baseRef: campaignRes.baseRef,
+      baseCommitSha: campaignRes.baseCommitSha,
+      concurrency: campaignRes.concurrency,
+      codeownersSource,
+      runtimeProfile: resolvedRuntimeSpec?.profile ?? null,
+      limits: plan.limits,
+      totals: plan.totals,
+      batches: campaignRes.batches.map((b) => ({
+        batchId: b.batchId,
+        owner: b.owner,
+        module: b.module,
+        branchName: b.branchName,
+        plannedFiles: b.plannedFiles,
+        changedFiles: b.changedFiles,
+        findingsCount: b.findingsCount,
+        verdict: b.verdict,
+        proofDigestSha256: b.proofDigestSha256,
+        envelopeSha256: b.envelopeSha256,
+        autoMergeAllowed: b.autoMergeAllowed,
+        requiresHumanApproval: b.requiresHumanApproval,
+        draft: b.draft,
+        rejectionReasons: b.rejectionReasons,
+      })),
+      deferredBatches: campaignRes.deferredBatches.map((b) => ({
+        batchId: b.batchId,
+        owner: b.owner,
+        module: b.module,
+        week: b.week,
+        files: b.files,
+        findingCount: b.findingCount,
+      })),
+      mergedFiles: campaignRes.mergedFiles,
+      conflictFiles: campaignRes.conflictFiles,
+      driftedFiles: campaignRes.driftedFiles,
+      integrationCheck: campaignRes.integrationCheck,
+      rejectionReasons: campaignRes.rejectionReasons,
+      humanReviewRequired,
+      autoMergeAllowed: campaignRes.autoMergeAllowed,
+      requiresHumanApproval: campaignRes.requiresHumanApproval,
+      draft: campaignRes.draft,
+      outputDir: values['dry-run'] ? null : outDir,
+      publicKeyPath: pubKeyPath,
+    };
+
+    if (!values['dry-run']) {
+      writeFileSync(path.join(outDir, 'campaign-result.json'), `${JSON.stringify(campaignSummary, null, 2)}\n`);
+    }
+
+    if (values.json) {
+      io.stdout.write(`${JSON.stringify(campaignSummary, null, 2)}\n`);
+    } else {
+      io.stdout.write(
+        `arx fix --campaign ${campaignRes.verdict} (exit ${campaignRes.exitCode}, dryRun=${campaignRes.dryRun}, concurrency=${campaignRes.concurrency})\n`,
+      );
+      io.stdout.write(
+        `  base: ${campaignRes.baseRef} (${campaignRes.baseCommitSha.slice(0, 12)}), scheduled batches: ${campaignRes.batches.length}, deferred: ${campaignRes.deferredBatches.length}\n`,
+      );
+      for (const b of campaignRes.batches) {
+        io.stdout.write(
+          `  - ${b.batchId} [${b.owner}] ${b.verdict} branch=${b.branchName} changed=${b.changedFiles.length} autoMergeAllowed=${b.autoMergeAllowed}\n`,
+        );
+      }
+      if (campaignRes.conflictFiles.length > 0) {
+        io.stdout.write(`  conflicts: ${campaignRes.conflictFiles.join(', ')}\n`);
+      }
+      if (campaignRes.driftedFiles.length > 0) {
+        io.stdout.write(`  drifted (TOCTOU): ${campaignRes.driftedFiles.join(', ')}\n`);
+      }
+    }
+    return campaignRes.exitCode;
+  }
 
   if (tier0Solved && codemodRes) {
     // 100% deterministically solved: same Kernel/attestation/apply path, zero LLM calls.

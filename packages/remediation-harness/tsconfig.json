@@ -13,6 +13,7 @@
     { "path": "../attest" },
     { "path": "../control-registry" },
     { "path": "../oscal-export" },
+    { "path": "../sandbox" },
     { "path": "../verifier-kernel" },
     { "path": "../workflow-scanner" }
   ]

@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -13,7 +13,7 @@ Commands:
   scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>]
                  [--base-ref <git-ref>] [--no-trust-repo-config] [--policy-sig <sig.json> --policy-pubkey <pem>]
                  [--changed-since <git-ref>] [--cache-dir <dir>] [--baseline <file>] [--write-baseline <file>] [--emit-suggestions <file>]
-                 [--emit-cedar <out.cedar>] [--graph <out.json>]]
+                 [--gitlab-codequality <file>] [--gitlab-mr-comment <file>] [--emit-cedar <out.cedar>] [--graph <out.json>]]
                [--discover] [--policy <pack|path>] [--allow-host <host>] [--json] [--markdown] [--sarif <file>] [--out <file>]
                  L1 deterministic static gate (SKILLCLASH graph when >=2 skills), or --code for multi-language agent/MCP repos. exit 0 PASS / 2 FAIL_L1.
                  --rules loads an enterprise policy pack (approvedSanitizers, protectedDataClasses, customDenyPatterns);
@@ -39,10 +39,12 @@ Commands:
                  [--timeout-ms <n>] [--unsafe-isolated-home]
                  Behavioral evaluation (L1 short-circuits first). Add --dry-run-l1 for offline L1 only.
                  Skills with bundled scripts or high/critical L1 findings require --backend docker (S6).
-  attest       <dir...> --scorecard <json> [--patch <hardening-patch.json>] [--key <pem> | --generate-key] [--out <dir>] [--json]
-                 Emit an offline-verifiable CycloneDX 1.6 + SLSA v1 + in-toto v1 + DSSE attestation bundle.
-  verify       <bundle-dir> --pubkey <public.pem> [--require-os-isolation] [--json]
-                 Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper, invalid, or env-redirected smoke when --require-os-isolation is set).
+  attest       <dir...> --scorecard <json> [--patch <hardening-patch.json>] [--git-repo <dir> [--base-ref <ref>] [--diff-file <path>] [--allow-dirty]]
+                 [--key <pem> | --generate-key] [--out <dir>] [--json]
+                 Emit an offline-verifiable CycloneDX 1.6 + SLSA v1 + in-toto v1 + DSSE attestation bundle (with optional Git tree/diff SHA binding).
+  verify       <bundle-dir> --pubkey <public.pem> [--require-os-isolation] [--verify-git-binding] [--expected-tree-sha <sha>]
+                 [--expected-diff-sha <sha>] [--verify-git-repo <dir> [--base-ref <ref>]] [--json]
+                 Verify an attestation bundle 100% offline (exit 0 ok / 5 tamper, invalid, Git tree/diff drift, or unisolated smoke).
   mcp          <scan|pin|check-drift> <mcp.json> [--tools <snapshots.json>] [--lock <lock.json>] [--out <file>] [--json]
                  Scan MCP servers (Line-Jumping, shadowing, sampling hijack) and verify TOFU tools/list locks.
   skill        <pin|check-drift> [dir...] [--discover] [--out <file>] [--lock <arx.skills.lock.json>] [--json]
@@ -56,7 +58,8 @@ Commands:
                  [--critic-model <id> [--critic-provider <...>] [--critic-vendor <name>]] [--check-cmd <cmd>] [--max-repairs <n>] [--max-lines <n>]
                  [--playbooks <bundle.json> --playbooks-pubkey <pem>] [--structured-output <auto|on|off>] [--no-prompt-cache] [--emit-tickets [dir]]
                  [--ignore <glob>]... [--no-arxignore] [--apply | --open-pr [--base-branch <ref>] [--remote <name>] [--ready] [--github-token-env <VAR>]]
-                 [--isolation <host-isolated|container|auto>] [--container-image <img>] [--container-runtime <rt>] [--no-tier0-codemods]
+                 [--campaign [--concurrency <n>] [--max-prs-per-owner <n>] [--max-findings-per-pr <n>] [--codeowners <path>]]
+                 [--isolation <host-isolated|container|auto>] [--container-image <img>] [--runtime <docker|gvisor|kata|firecracker>] [--container-runtime <rt>] [--no-tier0-codemods]
                  [--catalog <signed.json> --pubkey <pem>] [--key <priv.pem> | --generate-key] [--pr] [--dry-run] [--out <dir>] [--json]
                  [--rules <arx.rules.yaml>] [--emit-cedar <out.cedar>]
                  Proof-Carrying Remediation Harness (Tier-0 deterministic-first for skills and mechanical WF-* findings — no LLM key needed —

@@ -58,6 +58,12 @@ Full copy-paste workflows: [`docs/guides/GITHUB-ACTIONS.md`](../../../docs/guide
 | `fail-on-warning` | `false` | Fail on a non-zero result even in `pr-screen` mode. |
 | `comment-pr` | `true` | Post one sticky summary comment on the PR (updated in place on every push). |
 | `working-directory` | `.` | Working directory for the scan. |
+| `verify-git-binding` | `false` | Verify the signed DSSE bundle against the checked-out Git tree SHA (and optional unified diff SHA-256), failing closed (exit `5`) on drift. |
+| `attest-bundle` | `''` | Path to an ARX DSSE attestation bundle directory to verify offline. |
+| `attest-pubkey` | `''` | Path to the PEM public key or X.509 certificate for `arx verify`. |
+| `expected-tree-sha` | `''` | Expected Git tree SHA (defaults to `git rev-parse HEAD^{tree}` when `verify-git-binding` is `true`). |
+| `expected-diff-sha` | `''` | Optional expected LF-normalized unified diff SHA-256 hex digest. |
+| `require-os-isolation` | `false` | Pass `--require-os-isolation` to `arx verify`, rejecting non-OS-isolated scorecards (exit `5`). |
 
 ## Outputs
 
@@ -71,6 +77,27 @@ Full copy-paste workflows: [`docs/guides/GITHUB-ACTIONS.md`](../../../docs/guide
 | `code-verdict` | `PASS` / `FAIL_L1` from `arx scan --code` (empty if it did not run). |
 | `code-sarif-path` | Code/workflow SARIF 2.1.0 report (empty if it did not run). |
 | `findings-count` | Total findings plus MCP drift events. |
+| `attest-verified` | `'true'` or `'false'` when DSSE attestation verification ran (empty otherwise). |
+| `attest-tree-sha` | Verified signed Git tree SHA from the DSSE attestation bundle. |
+| `attest-diff-sha` | Verified signed unified diff SHA-256 from the DSSE attestation bundle. |
+
+### DSSE & Git tree merge gate
+
+Combine branch protection with `verify-git-binding: 'true'` so merges fail closed (exit `5`) if
+the PR commit tree drifts even 1 byte from the DSSE-signed attestation bundle:
+
+```yaml
+- uses: Pranavk098/arx/.github/actions/verify-action@v1
+  with:
+    mode: code
+    verify-git-binding: 'true'
+    attest-bundle: '.arx/attest/my-agent'
+    attest-pubkey: 'keys/arx-attest.pub.pem'
+    require-os-isolation: 'true'
+```
+
+DSSE verification binds signed evidence artifacts to an exact Git tree digest and optional diff
+digest; it is cryptographic provenance for reviewer evidence, not a legal or audit attestation.
 
 All inputs reach the shell through environment variables, never through `${{ inputs.* }}` inside
 `run:` scripts, so a crafted input value cannot inject shell commands.

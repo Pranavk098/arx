@@ -38,6 +38,11 @@ import {
   type EvidenceChainManifest,
 } from './evidence-chain.js';
 import {
+  verifyGitBinding,
+  type GitBindingEvidence,
+  type GitBindingExecFn,
+} from './git-binding.js';
+import {
   generateInTotoScorecard,
   SCORECARD_PREDICATE_TYPE,
   validateAssuranceEvidence,
@@ -88,6 +93,8 @@ export interface CreateAttestationBundleInput {
   evidenceChain?: EvidenceChainManifest | null;
   /** Ed25519 key for detector attestations; defaults to the signer's public key when the signer is Ed25519. */
   detectorPublicKeyPem?: string;
+  /** Optional cryptographic Git tree & diff binding (v1.9+); omitted from signed predicate when absent. */
+  gitBinding?: GitBindingEvidence | null;
   /** When set, all five files are written here. */
   outputDir?: string;
 }
@@ -154,6 +161,7 @@ export function createAttestationBundle(input: CreateAttestationBundleInput): Cr
       (input.evidenceChain && algorithm === 'ed25519'
         ? createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString()
         : undefined),
+    gitBinding: input.gitBinding ?? null,
   });
   const statementText = canonicalDocument(statement);
 
@@ -247,14 +255,24 @@ export interface VerifyAttestationBundleResult {
   declaredAssuranceLevel?: AssuranceLevel;
   /** The signed scorecard's `isolation.backend`, whenever the signed statement was readable. */
   isolationBackend?: string;
-  /** `os-isolated` (docker / container / microvm / userns) or `env-redirected-smoke` (isolated-home or unknown). */
+  /** `os-isolated` (docker / container / microvm / userns / gvisor / kata / firecracker) or `env-redirected-smoke`. */
   isolationClass?: IsolationClass;
+  /** Verified cryptographic Git tree & diff binding from the signed statement (v1.9+), when present and valid. */
+  gitBinding?: GitBindingEvidence;
 }
 
 /** Isolation class of a scorecard backend. `env-redirected-smoke` is benign smoke-test isolation, never a clean room. */
 export type IsolationClass = 'os-isolated' | 'env-redirected-smoke';
 
-export const OS_ISOLATED_BACKENDS: readonly string[] = ['docker', 'container', 'microvm', 'userns'];
+export const OS_ISOLATED_BACKENDS: readonly string[] = [
+  'docker',
+  'container',
+  'microvm',
+  'userns',
+  'gvisor',
+  'kata',
+  'firecracker',
+];
 
 export function isolationClassOf(backend: unknown): IsolationClass {
   return typeof backend === 'string' && OS_ISOLATED_BACKENDS.includes(backend) ? 'os-isolated' : 'env-redirected-smoke';
@@ -270,6 +288,20 @@ export interface VerifyAttestationBundleOptions {
   detectorPublicKeyPem?: string;
   /** Fail (`isolation-os-required`, exit 5) unless the signed scorecard ran in an OS-isolated backend. */
   requireOsIsolation?: boolean;
+  /** Fail (exit 5) unless the signed statement carries a valid `gitBinding`. */
+  requireGitBinding?: boolean;
+  /** Fail (exit 5) unless the signed `gitBinding.gitTreeSha` matches this lowercase hex SHA (timing-safe). */
+  expectedTreeSha?: string;
+  /** Fail (exit 5) unless the signed `gitBinding.unifiedDiffSha256` matches this lowercase 64-hex SHA-256 (timing-safe). */
+  expectedDiffSha?: string;
+  /** Local repository directory to capture and compare against the signed `gitBinding`. */
+  verifyGitRepoDir?: string;
+  /** Optional base ref for unified diff capture when verifying against `verifyGitRepoDir`. */
+  verifyGitBaseRef?: string;
+  /** Allow verifying a signed `gitBinding` captured from a dirty working tree (default: `false`). */
+  allowDirtyBinding?: boolean;
+  /** Injectable git command executor for offline tests. */
+  gitExec?: GitBindingExecFn;
 }
 
 /** Alias: the attestation-bundle verification options. */
@@ -300,6 +332,7 @@ export function verifyAttestationBundle(
   let declaredAssuranceLevel: AssuranceLevel | undefined;
   let isolationBackend: string | undefined;
   let isolationClass: IsolationClass | undefined;
+  let verifiedGitBinding: GitBindingEvidence | undefined;
   const finish = (bundle?: AttestationBundle, assurance?: AssuranceEvidence): VerifyAttestationBundleResult => {
     const errors = checks.filter((c) => !c.ok).map((c) => (c.detail ? `${c.name}: ${c.detail}` : c.name));
     const ok = errors.length === 0;
@@ -311,6 +344,7 @@ export function verifyAttestationBundle(
     if (declaredAssuranceLevel !== undefined) res.declaredAssuranceLevel = declaredAssuranceLevel;
     if (isolationBackend !== undefined) res.isolationBackend = isolationBackend;
     if (isolationClass !== undefined) res.isolationClass = isolationClass;
+    if (verifiedGitBinding !== undefined) res.gitBinding = verifiedGitBinding;
     return res;
   };
 
@@ -458,6 +492,22 @@ export function verifyAttestationBundle(
       osOk,
       osOk ? `backend ${isolationBackend}` : `backend ${isolationBackend ?? 'unknown'} is ${isolationClass ?? 'env-redirected-smoke'} (benign smoke-test isolation), not OS-isolated`,
     );
+  }
+
+  // 8. Cryptographic Git tree & diff binding (v1.9+): backward-compatible with v1.2–v1.8 bundles
+  // when no git-binding verification options are requested; fails closed (exit 5) on any drift.
+  const gitChecks = verifyGitBinding(p?.gitBinding, {
+    requireGitBinding: opts.requireGitBinding,
+    expectedTreeSha: opts.expectedTreeSha,
+    expectedDiffSha: opts.expectedDiffSha,
+    verifyGitRepoDir: opts.verifyGitRepoDir,
+    baseRef: opts.verifyGitBaseRef,
+    allowDirtyBinding: opts.allowDirtyBinding,
+    gitExec: opts.gitExec,
+  });
+  for (const gc of gitChecks) check(gc.name, gc.ok, gc.detail);
+  if (p?.gitBinding !== undefined && gitChecks.some((c) => c.name === 'git-binding-valid' && c.ok)) {
+    verifiedGitBinding = p.gitBinding;
   }
 
   return finish(bundle, verifiedAssurance);

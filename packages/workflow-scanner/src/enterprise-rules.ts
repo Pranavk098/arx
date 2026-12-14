@@ -21,6 +21,7 @@ export interface ApprovedSanitizersConfig {
   pathConfinement?: string[];
   tenantFilter?: string[];
   outputValidator?: string[];
+  promptInjection?: string[];
 }
 
 export interface CustomDenyPattern {
@@ -53,6 +54,7 @@ const FORBIDDEN_SANITIZER_NAMES = new Set(
   [
     'fetch', 'axios', 'got', 'undici', 'requests', 'urllib',
     'exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync',
+    'exec.Command', 'exec.CommandContext', 'http.Get', 'os.ReadFile',
     'system', 'popen', 'open', 'readFile', 'readFileSync',
     'eval', 'Function', 'String', 'Number', 'Boolean', 'Object', 'Array', 'JSON',
     'console', 'log',
@@ -101,6 +103,7 @@ const ApprovedSanitizersSchema = z.object({
   pathConfinement: z.array(z.string()).optional(),
   tenantFilter: z.array(z.string()).optional(),
   outputValidator: z.array(z.string()).optional(),
+  promptInjection: z.array(z.string()).optional(),
 });
 
 const CustomDenyPatternSchema = z.object({

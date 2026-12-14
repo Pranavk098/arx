@@ -24,7 +24,7 @@ export const MAX_DEPTH = 4;
 const RCE_CONTROLS = ['OWASP-ASI02', 'OWASP-ASI05', 'NIST-SP-800-218A-PW.4', 'EU-AI-ACT-ART-15', 'PCI-DSS-4.0.1-6.3'] as const;
 const SSRF_CONTROLS = ['SOC2-CC6.1', 'EU-AI-ACT-ART-15', 'HIPAA-164.312-E', 'GDPR-ART-32'] as const;
 
-const ENTRY_KINDS: ReadonlySet<WorkflowGraphNode['kind']> = new Set(['tool-handler', 'mcp-server', 'agent']);
+const ENTRY_KINDS: ReadonlySet<WorkflowGraphNode['kind']> = new Set(['tool-handler', 'mcp-server', 'agent', 'workflow']);
 const TRACKED: ReadonlySet<WorkflowSinkKind> = new Set(['shell-rce', 'http-ssrf']);
 
 function escapeRe(s: string): string {
@@ -37,7 +37,7 @@ function acceptsParams(node: WorkflowGraphNode, text: string | undefined): boole
   const lines = text.split('\n').slice(node.startLine - 1, node.endLine).join('\n');
   const name = escapeRe(node.symbolName);
   const sig = new RegExp(
-    `(?:\\bfunction\\s*\\*?\\s*${name}|\\bdef\\s+${name}|\\b${name}\\s*(?::[^=\\n]+)?=\\s*(?:async\\s+)?(?:function\\b[^(]*)?)\\s*(?:<[^>(]*>)?\\s*\\(([^)]*)\\)`,
+    `(?:\\bfunction\\s*\\*?\\s*${name}|\\bdef\\s+${name}|\\bfunc\\s+(?:\\([^)]*\\)\\s*)?${name.split('\\.').pop() ?? name}|\\b${name}\\s*(?::[^=\\n]+)?=\\s*(?:async\\s+)?(?:function\\b[^(]*)?)\\s*(?:[<\\[][^>(\\]]*[>\\]])?\\s*\\(([^)]*)\\)`,
   ).exec(lines);
   if (sig) return (sig[1] ?? '').replace(/\b(?:self|cls)\b\s*,?/g, '').trim() !== '';
   // `const name = arg => ...`
@@ -240,9 +240,10 @@ function callSiteOffset(entry: WorkflowGraphNode, next: WorkflowGraphNode, line:
   const lineStart = starts[line - 1] ?? 0;
   const lineText = text.slice(lineStart, starts[line] ?? text.length);
   const onLine = entry.callees.filter((c) => c.line === line);
+  const nextLeaf = next.symbolName.split('.').pop() ?? next.symbolName;
   const pick =
     onLine.find((c) => c.importedFrom === next.filePath) ??
-    onLine.find((c) => c.name.split('.').pop() === next.symbolName) ??
+    onLine.find((c) => c.name.split('.').pop() === next.symbolName || c.name.split('.').pop() === nextLeaf) ??
     onLine.find((c) => c.importedFrom === undefined && next.filePath === entry.filePath) ??
     onLine[0];
   const col = pick ? new RegExp(`(?<![\\w$.])${escapeRe(pick.name)}(?![\\w$])`).exec(lineText)?.index : undefined;

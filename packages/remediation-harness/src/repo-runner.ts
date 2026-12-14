@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { resolveRuntimeProfile, type IsolationRuntimeProfile } from '@arx-sec/sandbox';
 import { normalizeLf, normalizeRelPath, sanitizeUntrustedText, type RegressionCheckResult } from '@arx-sec/verifier-kernel';
 import { redactSecrets } from '@arx-sec/workflow-scanner';
 import { isDockerAvailable, runContainerizedRepoCheck, type ContainerSpawnFn, type IsolationMode } from './container-runner.js';
@@ -49,6 +50,8 @@ export interface IsolatedRepoCheckInput {
   isolationMode?: IsolationMode;
   containerImage?: string;
   containerRuntime?: string;
+  /** High-isolation runtime profile (`docker` | `gvisor` | `kata` | `firecracker`). Fails closed exit 125 if unavailable. */
+  runtimeProfile?: IsolationRuntimeProfile;
   dockerBin?: string;
   spawnImpl?: ContainerSpawnFn;
 }
@@ -416,19 +419,35 @@ function copyRepoToScratch(input: IsolatedRepoCheckInput, linkNodeModules: boole
   }
 }
 
+/** Resolves an explicit runtimeProfile, or infers one when containerRuntime matches a known isolation profile alias. */
+function resolveRequestedRuntimeProfile(input: IsolatedRepoCheckInput): IsolationRuntimeProfile | undefined {
+  if (input.runtimeProfile !== undefined) return input.runtimeProfile;
+  if (input.containerRuntime === undefined) return undefined;
+  try {
+    return resolveRuntimeProfile(input.containerRuntime).profile;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Materializes the throwaway copy and runs the check inside a hardened container. */
 function runInContainer(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
   const { base, dir } = copyRepoToScratch(input, false);
+  const runtimeProfile = resolveRequestedRuntimeProfile(input);
   try {
     const res = runContainerizedRepoCheck({
       workDir: dir,
       command: input.command,
       ...(input.containerImage ? { image: input.containerImage } : {}),
       ...(input.containerRuntime ? { runtime: input.containerRuntime } : {}),
+      ...(runtimeProfile ? { runtimeProfile } : {}),
       ...(input.dockerBin ? { dockerBin: input.dockerBin } : {}),
       ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.spawnImpl ? { spawnImpl: input.spawnImpl } : {}),
     });
+    if (res.exitCode === 125 && res.detail?.includes('runtime-unavailable')) {
+      return res;
+    }
     const sanitizedFeedback = sanitizeTestOutputForFeedback(res.detail, undefined);
     return {
       ...res,
@@ -474,19 +493,39 @@ function runHostIsolated(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult
 }
 
 export function runIsolatedRepoCheck(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
-  const mode = input.isolationMode ?? 'host-isolated';
-  if (mode === 'container') {
+  const explicitRuntime = input.runtimeProfile !== undefined || input.containerRuntime !== undefined;
+  const mode: IsolationMode = input.isolationMode ?? (explicitRuntime ? 'container' : 'host-isolated');
+
+  // Fail closed: explicit container/microVM runtime must NEVER silently downgrade to bare host.
+  if (mode === 'host-isolated' && explicitRuntime) {
+    return {
+      ok: false,
+      regressions: 1,
+      exitCode: 125,
+      isolationBackend: 'container',
+      detail: 'runtime-unavailable: explicit container/microVM runtime cannot run in host-isolated mode (fail-closed)',
+    };
+  }
+
+  if (mode === 'container' || (mode === 'auto' && explicitRuntime)) {
+    const resolvedProfile = resolveRequestedRuntimeProfile(input);
+    if (resolvedProfile === 'firecracker') {
+      return runInContainer(input);
+    }
     if (!isDockerAvailable(input.dockerBin, input.spawnImpl)) {
       return {
         ok: false,
         regressions: 1,
         exitCode: 125,
         isolationBackend: 'container',
-        detail: 'container isolation requested but Docker daemon is unavailable (fail-closed)',
+        detail: explicitRuntime
+          ? `runtime-unavailable: requested runtime "${input.runtimeProfile ?? input.containerRuntime}" unavailable because Docker daemon is unreachable (fail-closed)`
+          : 'container isolation requested but Docker daemon is unavailable (fail-closed)',
       };
     }
     return runInContainer(input);
   }
+
   if (mode === 'auto' && isDockerAvailable(input.dockerBin, input.spawnImpl)) {
     return runInContainer(input);
   }

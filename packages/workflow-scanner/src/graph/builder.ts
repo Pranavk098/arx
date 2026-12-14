@@ -15,6 +15,14 @@
  * A `tsconfig.json` / `jsconfig.json` in `files` contributes `paths` / `baseUrl` aliases.
  */
 import { normalizeLf } from '@arx-sec/verifier-kernel';
+import {
+  extractAnthropicAgentSdk,
+  extractCloudAgentFrameworks,
+  extractOpenApiManifest,
+  extractTemporalWorkflows,
+} from './framework-extractors.js';
+import { analyzeGoFile, type GoFileFacts, parseGoModModule } from './go-ast.js';
+import { extractIacFindings } from './iac-extractor.js';
 import { analyzePyFile } from './py-ast.js';
 import {
   analyzeTsFile,
@@ -49,13 +57,14 @@ export interface BuildWorkflowGraphOptions {
   approvedSanitizers?: ApprovedSanitizers;
 }
 
-type Lang = 'js' | 'py';
+type Lang = 'js' | 'py' | 'go';
 type Framework = NonNullable<WorkflowGraphNode['framework']>;
 
 const JS_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
 export function languageOf(filePath: string): Lang | null {
   if (filePath.endsWith('.py')) return 'py';
+  if (filePath.endsWith('.go')) return 'go';
   return JS_EXTS.some((e) => filePath.endsWith(e)) && !filePath.endsWith('.d.ts') ? 'js' : null;
 }
 
@@ -101,11 +110,12 @@ function mask(src: string, lang: Lang): Masked {
   const code = src.split('');
   const bare = src.split('');
   const n = src.length;
+  const slashComments = lang === 'js' || lang === 'go';
   let i = 0;
   while (i < n) {
     const c = src[i];
     const d = src[i + 1];
-    const lineComment = lang === 'js' ? c === '/' && d === '/' : c === '#';
+    const lineComment = slashComments ? c === '/' && d === '/' : c === '#';
     if (lineComment) {
       let j = src.indexOf('\n', i);
       if (j < 0) j = n;
@@ -114,12 +124,19 @@ function mask(src: string, lang: Lang): Masked {
       i = j;
       continue;
     }
-    if (lang === 'js' && c === '/' && d === '*') {
+    if (slashComments && c === '/' && d === '*') {
       let j = src.indexOf('*/', i + 2);
       j = j < 0 ? n : j + 2;
       blank(code, i, j);
       blank(bare, i, j);
       i = j;
+      continue;
+    }
+    if (lang === 'go' && c === '`') {
+      let j = i + 1;
+      while (j < n && src[j] !== '`') j++;
+      blank(bare, i + 1, Math.min(j, n));
+      i = j < n ? j + 1 : n;
       continue;
     }
     if (c === '"' || c === "'" || (lang === 'js' && c === '`')) {
@@ -196,8 +213,12 @@ interface FileInfo {
   rawNodes: RawNode[];
   /** Local names imported/required from `child_process` -> `exec` (always dangerous) or `shell` (shell-context). */
   cpAliases: Map<string, 'exec' | 'shell'>;
-  /** AST facts (`ts-ast.ts` / `py-ast.ts`). */
+  /** AST facts (`ts-ast.ts` / `py-ast.ts` / `go-ast.ts`). */
   facts: FileFacts;
+  /** Go-specific facts when `lang === 'go'`. */
+  goFacts?: GoFileFacts;
+  /** Go import alias -> repo-relative target package directory. */
+  goDirAliases: Map<string, string>;
 }
 
 function detectFramework(code: string): Framework {
@@ -640,6 +661,11 @@ const GUARDS: readonly { kind: WorkflowGuardKind; re: RegExp; alias: string }[] 
   { kind: 'path-confinement', re: /\b(?:confineRelPath|is_relative_to)\s*\(/, alias: 'pathConfinement' },
   { kind: 'schema-validation', re: /\b(?:safeParse|validateSchema|model_validate)\s*\(/, alias: 'schemaValidation' },
   { kind: 'tenant-filter', re: /\b(?:tenant_id|tenantId|org_id)\s*:|\bnamespace\s*:|\bfilter\s*=/, alias: 'tenantFilter' },
+  {
+    kind: 'prompt-injection-guard',
+    re: /\b(?:sanitizeUntrustedText|sanitize_untrusted_text|wrapUntrustedData|wrap_untrusted_data|stripControlChars|strip_control_chars|escapePrompt|escape_prompt|delimitUntrusted|delimit_untrusted|stripHiddenUnicode|strip_hidden_unicode)\s*\(/,
+    alias: 'promptInjection',
+  },
 ];
 
 function escapeRe(s: string): string {
@@ -778,8 +804,38 @@ const SSRF_PY = /^(?:requests(?:\.\w+)*\.(?:get|post|put|patch|delete|head|optio
 const SSRF_JS = /^(?:axios(?:\.\w+)*\.(?:default|get|post|put|patch|delete|head|options|request)|got(?:\.\w+)*\.(?:default|get|post|put|patch|delete|head|stream)|node-fetch\.default|undici\.(?:request|fetch|stream)|https?\.(?:get|request))$/;
 
 /** Sink kind implied by an AST module call (renamed / namespaced imports the text patterns miss). */
-function moduleCallSink(c: AstCall, lang: Lang): WorkflowSinkKind | null {
+function moduleCallSink(c: AstCall, lang: Lang, goFindings?: readonly { ruleId: string; startLine: number }[]): WorkflowSinkKind | null {
   const mc = c.moduleCall;
+  if (lang === 'go') {
+    if (mc?.module === 'os/exec' && (mc.member === 'Command' || mc.member === 'CommandContext')) {
+      const hasRce =
+        (goFindings?.some((f) => f.ruleId === 'WF-RCE-SHELL' && f.startLine === c.line) ?? false) ||
+        c.args.some((a) => a.flow.rce !== 0);
+      return hasRce ? 'shell-rce' : null;
+    }
+    if ((mc?.module === 'syscall' && mc.member === 'Exec') || (mc?.module === 'os' && mc.member === 'StartProcess')) {
+      const hasRce =
+        (goFindings?.some((f) => f.ruleId === 'WF-RCE-SHELL' && f.startLine === c.line) ?? false) ||
+        c.args.some((a) => a.flow.rce !== 0);
+      return hasRce ? 'shell-rce' : null;
+    }
+    if (
+      (mc?.module === 'net/http' && /^(?:Get|Post|PostForm|Head|NewRequest|NewRequestWithContext)$/.test(mc.member)) ||
+      /\.Do$/.test(c.calleeText)
+    ) {
+      const hasSsrf =
+        (goFindings?.some((f) => f.ruleId === 'WF-SSRF-UNVALIDATED' && f.startLine === c.line) ?? false) ||
+        c.args.some((a) => a.flow.ssrf !== 0);
+      return hasSsrf ? 'http-ssrf' : null;
+    }
+    if (
+      (mc?.module === 'os' && /^(?:ReadFile|Open|WriteFile|OpenFile|Create|Remove|RemoveAll)$/.test(mc.member)) ||
+      (mc?.module === 'io/ioutil' && /^(?:ReadFile|WriteFile)$/.test(mc.member))
+    ) {
+      return 'filesystem-io';
+    }
+    return null;
+  }
   if (!mc) return null;
   const full = `${mc.module}.${mc.member}`;
   if (lang === 'js') {
@@ -797,18 +853,31 @@ function moduleCallSink(c: AstCall, lang: Lang): WorkflowSinkKind | null {
 
 /** True when the AST call is the sink that the text detector reported (same kind). */
 function callIsSink(c: AstCall, kind: WorkflowSinkKind, info: FileInfo): boolean {
-  if (moduleCallSink(c, info.lang) === kind) return true;
+  if (moduleCallSink(c, info.lang, info.goFacts?.findings) === kind) return true;
+  if (info.lang === 'go') return false;
   const probe = `${c.calleeText}(`;
   if (SINKS.some((p) => p.kind === kind && new RegExp(p.re.source, p.re.flags.replace('g', '')).test(probe))) return true;
   if (REQUIRE_SINKS.some((p) => p.kind === kind && new RegExp(p.re.source).test(probe))) return true;
   return kind === 'shell-rce' && info.cpAliases.has(c.calleeText);
 }
 
-/** Flow into a sink call: SSRF counts only the URL position (first arg / `url=`), RCE every argument. */
+/** Flow into a sink call: SSRF counts only the URL position (first arg / `url=` / Go NewRequest index), RCE every argument. */
 function sinkArgFlow(c: AstCall, kind: WorkflowSinkKind): FlowMask {
   let acc = EMPTY_FLOW;
+  const goUrlIdx =
+    c.moduleCall?.module === 'net/http'
+      ? c.moduleCall.member === 'NewRequest'
+        ? 1
+        : c.moduleCall.member === 'NewRequestWithContext'
+          ? 2
+          : 0
+      : -1;
   c.args.forEach((a, j) => {
-    if (kind !== 'http-ssrf' || a.star || (a.name === undefined && j === 0) || a.name === 'url' || /\.request$/.test(c.calleeText)) {
+    const isUrlArg =
+      goUrlIdx >= 0
+        ? j === goUrlIdx
+        : a.star || (a.name === undefined && j === 0) || a.name === 'url' || /\.request$/.test(c.calleeText);
+    if (kind !== 'http-ssrf' || isUrlArg) {
       acc = orFlow(acc, a.flow);
     }
   });
@@ -825,6 +894,11 @@ export function buildWorkflowGraph(
   const sanitizers = sanitizersFor(opts.approvedSanitizers);
   const infos = new Map<string, FileInfo>();
   const tsconfigs: TsPathConfig[] = [];
+  const goMods: { dir: string; module: string }[] = [];
+  const goPkgFiles = new Map<string, string[]>();
+  const extraNodes: WorkflowGraphNode[] = [];
+  let extraGraphFileCount = 0;
+
   for (const [rawPath, rawText] of Object.entries(files)) {
     const p = normalizeGraphPath(rawPath);
     if (/(?:^|\/)(?:tsconfig|jsconfig)\.json$/.test(p)) {
@@ -832,10 +906,66 @@ export function buildWorkflowGraph(
       if (cfg) tsconfigs.push(cfg);
       continue;
     }
+    if (p === 'go.mod' || p.endsWith('/go.mod')) {
+      const mod = parseGoModModule(rawText);
+      if (mod) goMods.push({ dir: posixDirname(p), module: mod });
+      continue;
+    }
+    if (p.endsWith('.tf')) {
+      const text = normalizeLf(rawText);
+      const res = extractIacFindings({ path: p, text, lines: text.split('\n') }, 'tf');
+      extraNodes.push(...res.nodes);
+      extraGraphFileCount++;
+      continue;
+    }
+    if ((p.endsWith('.yaml') || p.endsWith('.yml')) && !/(?:^|\/)arx\.rules\.ya?ml$/i.test(p)) {
+      const text = normalizeLf(rawText);
+      const fileIn = { path: p, text, lines: text.split('\n') };
+      const iac = extractIacFindings(fileIn, 'yaml');
+      const oapi = extractOpenApiManifest(fileIn, 'yaml');
+      if (iac.nodes.length + oapi.nodes.length > 0) {
+        extraNodes.push(...iac.nodes, ...oapi.nodes);
+        extraGraphFileCount++;
+      }
+      continue;
+    }
+    if (p.endsWith('.json') && !/(?:^|\/)(?:package|arx\.rules)\.json$/i.test(p)) {
+      const text = normalizeLf(rawText);
+      const oapi = extractOpenApiManifest({ path: p, text, lines: text.split('\n') }, 'json');
+      if (oapi.nodes.length > 0) {
+        extraNodes.push(...oapi.nodes);
+        extraGraphFileCount++;
+      }
+      continue;
+    }
     const lang = languageOf(p);
     if (!lang) continue;
     const text = normalizeLf(rawText);
     const masked = mask(text, lang);
+    if (lang === 'go') {
+      const goFacts = analyzeGoFile(p, text, opts.approvedSanitizers);
+      const dir = posixDirname(p);
+      const pkgList = goPkgFiles.get(dir) ?? [];
+      pkgList.push(p);
+      goPkgFiles.set(dir, pkgList);
+      infos.set(p, {
+        path: p,
+        lang,
+        text,
+        masked,
+        starts: lineStartOffsets(text),
+        framework: goFacts.framework,
+        aliases: new Map(),
+        starExports: [],
+        defaultExport: null,
+        rawNodes: [],
+        cpAliases: new Map(),
+        facts: goFacts,
+        goFacts,
+        goDirAliases: new Map(),
+      });
+      continue;
+    }
     infos.set(p, {
       path: p,
       lang,
@@ -849,12 +979,33 @@ export function buildWorkflowGraph(
       rawNodes: [],
       cpAliases: new Map(),
       facts: lang === 'js' ? analyzeTsFile(p, text, sanitizers) : analyzePyFile(text, sanitizers),
+      goDirAliases: new Map(),
     });
   }
+  for (const list of goPkgFiles.values()) list.sort();
+  goMods.sort((a, b) => b.dir.length - a.dir.length || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
   const keys = new Set(infos.keys());
   const paths = [...keys].sort();
   // Deepest tsconfig first, so the nearest one wins.
   tsconfigs.sort((a, b) => b.dir.length - a.dir.length || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
+
+  const resolveGoImportDir = (fromFile: string, impPath: string): string | null => {
+    for (const gm of goMods) {
+      if (gm.dir !== '' && !fromFile.startsWith(`${gm.dir}/`)) continue;
+      if (impPath === gm.module && goPkgFiles.has(gm.dir)) return gm.dir;
+      if (impPath.startsWith(`${gm.module}/`)) {
+        const rel = impPath.slice(gm.module.length + 1);
+        const candidate = gm.dir ? `${gm.dir}/${rel}` : rel;
+        if (goPkgFiles.has(candidate)) return candidate;
+      }
+    }
+    if (goPkgFiles.has(impPath)) return impPath;
+    // Fallback: match a repo directory whose suffix equals the last segment(s) of the import path
+    for (const dir of goPkgFiles.keys()) {
+      if (dir !== '' && impPath.endsWith(`/${dir}`)) return dir;
+    }
+    return null;
+  };
 
   const resolveSpec: SpecResolver = (fromFile, spec) => {
     const rel = resolveJsSpecifier(fromFile, spec, keys);
@@ -873,6 +1024,48 @@ export function buildWorkflowGraph(
   const imports: WorkflowImportEdge[] = [];
   for (const p of paths) {
     const info = infos.get(p) as FileInfo;
+    if (info.lang === 'go') {
+      for (const imp of info.facts.imports) {
+        if (imp.local === '_') continue;
+        const targetDir = resolveGoImportDir(p, imp.spec);
+        if (targetDir === null) continue;
+        info.goDirAliases.set(imp.local, targetDir);
+        for (const toFile of goPkgFiles.get(targetDir) ?? []) {
+          imports.push({ fromFile: p, toFile, importedSymbol: '*', localAlias: imp.local, line: imp.line });
+        }
+      }
+      const haveGo = new Set<string>();
+      for (const u of info.facts.units) {
+        if (u.kind === 'anonymous') {
+          const sym = `handler@L${u.startLine}`;
+          if (!haveGo.has(sym)) {
+            haveGo.add(sym);
+            info.rawNodes.push({
+              symbolName: sym,
+              kind: 'tool-handler',
+              startOff: u.startOffset,
+              endOff: u.endOffset,
+              exported: false,
+              countReferences: false,
+              isFunction: false,
+            });
+          }
+          continue;
+        }
+        if (u.name === '' || haveGo.has(u.name)) continue;
+        haveGo.add(u.name);
+        info.rawNodes.push({
+          symbolName: u.name,
+          kind: null,
+          startOff: u.startOffset,
+          endOff: u.endOffset,
+          exported: u.exported,
+          countReferences: false,
+          isFunction: true,
+        });
+      }
+      continue;
+    }
     parseImports(info, keys, imports, resolveSpec);
     if (info.lang === 'js') {
       collectJsCpAliases(info);
@@ -913,13 +1106,16 @@ export function buildWorkflowGraph(
       const endLine = lineIndexOf(info.starts, Math.max(raw.endOff - 1, raw.startOff)) + 1;
       const unit = unitFor(info, raw, startLine, endLine);
       // A text-detected RCE/SSRF "sink" with no AST call on its line is a declaration such as a
-      // method named `exec(cmd) {`, not a call.
-      const sinks = detectSinks(info, raw.startOff, raw.endOff).filter(
-        (sk) => !unit || !raw.isFunction || !TRACKED_SINKS.has(sk.kind) || unit.calls.some((c) => c.line === sk.line),
-      );
-      // Renamed / namespaced module calls the text patterns miss (`proc.execSync`, `sp.run`).
+      // method named `exec(cmd) {`, not a call. For Go, sinks come strictly from the Go AST.
+      const sinks =
+        info.lang === 'go'
+          ? []
+          : detectSinks(info, raw.startOff, raw.endOff).filter(
+              (sk) => !unit || !raw.isFunction || !TRACKED_SINKS.has(sk.kind) || unit.calls.some((c) => c.line === sk.line),
+            );
+      // Renamed / namespaced module calls the text patterns miss (`proc.execSync`, `sp.run`, Go `osexec.Command`).
       for (const c of unit?.calls ?? []) {
-        const kind = moduleCallSink(c, info.lang);
+        const kind = moduleCallSink(c, info.lang, info.goFacts?.findings);
         if (!kind || sinks.some((s) => s.kind === kind && s.line === c.line)) continue;
         sinks.push({ kind, line: c.line, evidence: (info.text.split('\n')[c.line - 1] ?? '').trim().slice(0, 200) });
       }
@@ -980,9 +1176,49 @@ export function buildWorkflowGraph(
     return null;
   };
 
+  /** Resolve a Go symbol in a target directory (or same-package sibling files). */
+  const resolveGoInDir = (dir: string, symbol: string, requirePkg?: string): { id: string; file: string } | null => {
+    for (const f of goPkgFiles.get(dir) ?? []) {
+      const targetInfo = infos.get(f);
+      if (requirePkg !== undefined && targetInfo?.goFacts?.packageName !== requirePkg) continue;
+      if (nodes.has(`${f}::${symbol}`)) return { id: `${f}::${symbol}`, file: f };
+      // Match receiver method `*.Symbol`
+      for (const id of nodes.keys()) {
+        if (id.startsWith(`${f}::`) && id.endsWith(`.${symbol}`)) return { id, file: f };
+      }
+    }
+    return null;
+  };
+
   /** Resolve a (possibly dotted) local name used in `file` to `{ target node id, importedFrom }`. */
   const resolveName = (info: FileInfo, name: string): { id: string | null; importedFrom?: string } | null => {
     const segs = name.split('.');
+    if (info.lang === 'go') {
+      if (segs.length === 1) {
+        if (nodes.has(`${info.path}::${name}`)) return { id: `${info.path}::${name}` };
+        // Dot-imported package lookup
+        const dotDir = info.goDirAliases.get('.');
+        if (dotDir !== undefined) {
+          const hit = resolveGoInDir(dotDir, name);
+          if (hit) return { id: hit.id, importedFrom: hit.file };
+        }
+        // Same-package sibling `.go` file in the same directory
+        const sib = resolveGoInDir(posixDirname(info.path), name, info.goFacts?.packageName);
+        if (sib && sib.file !== info.path) return { id: sib.id, importedFrom: sib.file };
+        return null;
+      }
+      const pkgAlias = segs[0] as string;
+      const sym = segs[segs.length - 1] as string;
+      const targetDir = info.goDirAliases.get(pkgAlias);
+      if (targetDir !== undefined) {
+        const hit = resolveGoInDir(targetDir, sym);
+        if (hit) return { id: hit.id, importedFrom: hit.file };
+      }
+      // Receiver method call `s.Method` in same file or same-package sibling
+      const samePkg = resolveGoInDir(posixDirname(info.path), sym, info.goFacts?.packageName);
+      if (samePkg) return samePkg.file === info.path ? { id: samePkg.id } : { id: samePkg.id, importedFrom: samePkg.file };
+      return null;
+    }
     if (segs.length === 1) {
       const alias = info.aliases.get(name);
       if (alias && alias.symbol !== '*') return { id: resolveSymbol(alias.toFile, alias.symbol), importedFrom: alias.toFile };
@@ -1034,6 +1270,7 @@ export function buildWorkflowGraph(
       case 'new':
         return resolveOwnerMember(info, b.className, d.prop);
       case 'ident': {
+        if (info.lang === 'go') return resolveName(info, `${b.name}.${d.prop}`);
         const alias = info.aliases.get(b.name);
         if (alias?.symbol === '*') return { id: resolveSymbol(alias.toFile, d.prop), importedFrom: alias.toFile };
         return resolveOwnerMember(info, b.name, d.prop);
@@ -1122,10 +1359,48 @@ export function buildWorkflowGraph(
     node.callees.sort((a, b) => a.line - b.line || a.name.localeCompare(b.name));
   }
 
+  // Enrich JS/TS/Py files with E3.2 framework extractors (Anthropic Agent SDK, Temporal, Bedrock, Vertex AI)
+  // without altering sinks on existing nodes.
+  for (const p of paths) {
+    const info = infos.get(p) as FileInfo;
+    if (info.lang !== 'js' && info.lang !== 'py') continue;
+    const fileInput = { path: p, text: info.text, lines: info.text.split('\n') };
+    const results = [
+      extractAnthropicAgentSdk(fileInput, info.lang),
+      extractTemporalWorkflows(fileInput, info.lang),
+      extractCloudAgentFrameworks(fileInput, info.lang),
+    ];
+    for (const res of results) {
+      if (res.framework) {
+        for (const n of nodes.values()) {
+          if (n.filePath === p && n.framework === 'generic') n.framework = res.framework;
+        }
+      }
+      for (const fnNode of res.nodes) {
+        const existing = nodes.get(fnNode.id);
+        if (existing) {
+          if (existing.kind === 'helper-fn') existing.kind = fnNode.kind;
+          if (existing.framework === 'generic' && fnNode.framework) existing.framework = fnNode.framework;
+        } else {
+          nodes.set(fnNode.id, fnNode);
+        }
+      }
+      for (const reg of res.toolRegistrations) {
+        const existing = nodes.get(`${p}::${reg.handler}`);
+        if (existing && existing.kind === 'helper-fn') existing.kind = reg.kind;
+      }
+    }
+  }
+
+  // Add E3.1 IaC (`iac-resource`) and E3.2 OpenAPI (`api-operation`) nodes.
+  for (const en of extraNodes) {
+    if (!nodes.has(en.id)) nodes.set(en.id, en);
+  }
+
   const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   const graph: WorkflowGraphIR = {
     graphVersion: '1',
-    fileCount: infos.size,
+    fileCount: infos.size + extraGraphFileCount,
     nodes: [...nodes.values()].sort((a, b) => cmp(a.id, b.id)),
     imports: imports.sort(
       (a, b) => cmp(a.fromFile, b.fromFile) || a.line - b.line || cmp(a.localAlias, b.localAlias) || cmp(a.toFile, b.toFile),

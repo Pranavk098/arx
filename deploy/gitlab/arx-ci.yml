@@ -1,0 +1,78 @@
+# ARX Native GitLab CI Merge Gate & CodeQuality Template
+#
+# Include this template in `.gitlab-ci.yml` to run deterministic ARX code/workflow scanning
+# with native GitLab CodeQuality reports and offline DSSE + Git tree/diff verification.
+#
+# Example `.gitlab-ci.yml`:
+#   include:
+#     - local: deploy/gitlab/arx-ci.yml
+#   variables:
+#     ARX_BUNDLE_DIR: ".arx/attest/agent-bundle"
+#     ARX_PUBKEY_PATH: "keys/arx-attest.pub.pem"
+#
+# Scope note: ARX produces deterministic security findings and cryptographic provenance
+# evidence for reviewer sign-off; it does not replace independent security audits.
+
+variables:
+  ARX_NODE_IMAGE: "node:24-slim"
+  ARX_CLI_VERSION: "1.x"
+  ARX_CODE_PATH: "."
+  ARX_BUNDLE_DIR: ""
+  ARX_PUBKEY_PATH: ""
+
+.arx_base:
+  image: "${ARX_NODE_IMAGE}"
+  before_script:
+    - npm install --global "@arx-sec/cli@${ARX_CLI_VERSION}"
+
+arx:scan:
+  extends: .arx_base
+  stage: test
+  allow_failure: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - |
+      set -euo pipefail
+      scan_args=(--code "${ARX_CODE_PATH}" --gitlab-codequality gl-code-quality-report.json --gitlab-mr-comment arx-mr-comment.md --sarif arx.sarif)
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git -c core.autocrlf=false fetch --no-tags --depth=50 origin -- "refs/heads/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}:refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        scan_args+=(--changed-since "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}")
+      fi
+      arx scan "${scan_args[@]}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - gl-code-quality-report.json
+      - arx-mr-comment.md
+      - arx.sarif
+    reports:
+      codequality: gl-code-quality-report.json
+
+arx:verify:
+  extends: .arx_base
+  stage: test
+  allow_failure: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $ARX_BUNDLE_DIR != "" && $ARX_PUBKEY_PATH != ""'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $ARX_BUNDLE_DIR != "" && $ARX_PUBKEY_PATH != ""'
+  script:
+    - |
+      set -euo pipefail
+      verify_args=(--pubkey "${ARX_PUBKEY_PATH}" --verify-git-repo . --json)
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git -c core.autocrlf=false fetch --no-tags --depth=50 origin -- "refs/heads/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}:refs/remotes/origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+        verify_args+=(--base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}")
+      fi
+      report_tmp="$(mktemp)"
+      verify_code=0
+      arx verify "${ARX_BUNDLE_DIR}" "${verify_args[@]}" > "${report_tmp}" || verify_code=$?
+      mv "${report_tmp}" arx-verify-report.json
+      exit "${verify_code}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - arx-verify-report.json

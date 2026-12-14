@@ -71,6 +71,30 @@ inputs:
     description: 'Working directory for the scan'
     required: false
     default: '.'
+  verify-git-binding:
+    description: "'true' verifies the signed DSSE bundle against the checked-out Git tree SHA (and optional unified diff SHA-256), failing closed (exit 5) on drift"
+    required: false
+    default: 'false'
+  attest-bundle:
+    description: 'Path to an ARX DSSE attestation bundle directory to verify offline'
+    required: false
+    default: ''
+  attest-pubkey:
+    description: 'Path to the PEM public key or X.509 certificate used to verify the DSSE attestation bundle'
+    required: false
+    default: ''
+  expected-tree-sha:
+    description: 'Expected Git tree SHA (defaults to `git rev-parse HEAD^{tree}` when verify-git-binding is true)'
+    required: false
+    default: ''
+  expected-diff-sha:
+    description: 'Optional expected LF-normalized unified diff SHA-256 hex digest'
+    required: false
+    default: ''
+  require-os-isolation:
+    description: "'true' passes --require-os-isolation to `arx verify`, rejecting non-OS-isolated scorecards (exit 5)"
+    required: false
+    default: 'false'
 outputs:
   verdict:
     description: 'PASS or FAIL_L1 (overall, across every scanner that ran)'
@@ -96,6 +120,15 @@ outputs:
   findings-count:
     description: 'Total findings (plus MCP drift events) across every scanner that ran'
     value: ${{ steps.report.outputs.findings-count }}
+  attest-verified:
+    description: "'true' or 'false' when DSSE attestation verification ran (empty otherwise)"
+    value: ${{ steps.report.outputs.attest-verified }}
+  attest-tree-sha:
+    description: 'Verified signed Git tree SHA from the DSSE attestation bundle (empty when absent)'
+    value: ${{ steps.report.outputs.attest-tree-sha }}
+  attest-diff-sha:
+    description: 'Verified signed unified diff SHA-256 from the DSSE attestation bundle (empty when absent)'
+    value: ${{ steps.report.outputs.attest-diff-sha }}
 runs:
   using: composite
   steps:
@@ -126,6 +159,12 @@ runs:
         ARX_MCP_TOOLS: ${{ inputs.mcp-tools }}
         ARX_MCP_LOCK: ${{ inputs.mcp-lock }}
         ARX_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        ARX_VERIFY_GIT_BINDING: ${{ inputs.verify-git-binding }}
+        ARX_ATTEST_BUNDLE: ${{ inputs.attest-bundle }}
+        ARX_ATTEST_PUBKEY: ${{ inputs.attest-pubkey }}
+        ARX_EXPECTED_TREE_SHA: ${{ inputs.expected-tree-sha }}
+        ARX_EXPECTED_DIFF_SHA: ${{ inputs.expected-diff-sha }}
+        ARX_REQUIRE_OS_ISOLATION: ${{ inputs.require-os-isolation }}
       run: |
         out="$RUNNER_TEMP/arx"
         sarif_dir="$out/sarif"
@@ -141,6 +180,7 @@ runs:
           *) echo "::error::ARX: unknown mode '$ARX_MODE' (expected skill | code | mcp | all)"; exit 1 ;;
         esac
         if [ "$ARX_FAIL_ON_WARNING" = "true" ]; then blocking=true; fi
+        if [ "$ARX_VERIFY_GIT_BINDING" = "true" ]; then blocking=true; fi
 
         overall=0
         record() { if [ "$overall" = "0" ] && [ "$1" != "0" ]; then overall="$1"; fi; }
@@ -188,6 +228,44 @@ runs:
           record "$mcp_code"
           if [ -z "$primary_json" ]; then primary_json="$mcp_json"; fi
           echo "mcp-json=$mcp_json" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [ "$ARX_VERIFY_GIT_BINDING" = "true" ] || [ -n "$ARX_ATTEST_BUNDLE" ]; then
+          attest_json="$out/attest-verify.json"
+          if [ -z "$ARX_ATTEST_BUNDLE" ] || [ -z "$ARX_ATTEST_PUBKEY" ]; then
+            printf '%s\n' '{"ok":false,"exitCode":5,"checks":[{"name":"attest-inputs","ok":false,"detail":"attest-bundle and attest-pubkey are required when verify-git-binding is enabled"}],"errors":["attest-inputs: attest-bundle and attest-pubkey are required when verify-git-binding is enabled"]}' > "$attest_json"
+            record 5
+          else
+            tree_sha="$ARX_EXPECTED_TREE_SHA"
+            if [ -z "$tree_sha" ] && [ "$ARX_VERIFY_GIT_BINDING" = "true" ]; then
+              if ! tree_sha="$(git -c core.autocrlf=false rev-parse --verify 'HEAD^{tree}' 2>/dev/null)" || [ -z "$tree_sha" ]; then
+                echo "::error::ARX: failed to resolve HEAD^{tree} via git rev-parse while verify-git-binding is enabled" >&2
+                printf '%s\n' '{"ok":false,"exitCode":5,"checks":[{"name":"git-tree-resolve","ok":false,"detail":"failed to resolve HEAD^{tree} via git rev-parse"}],"errors":["git-tree-resolve: failed to resolve HEAD^{tree} via git rev-parse"]}' > "$attest_json"
+                echo "attest-json=$attest_json" >> "$GITHUB_OUTPUT"
+                echo "exit-code=5" >> "$GITHUB_OUTPUT"
+                echo "verdict=FAIL_L1" >> "$GITHUB_OUTPUT"
+                echo "blocking=true" >> "$GITHUB_OUTPUT"
+                exit 5
+              fi
+            fi
+            verify_args=(--pubkey "$ARX_ATTEST_PUBKEY" --json)
+            if [ "$ARX_VERIFY_GIT_BINDING" = "true" ]; then
+              verify_args+=(--verify-git-binding)
+            fi
+            if [ -n "$tree_sha" ]; then
+              verify_args+=(--expected-tree-sha "$tree_sha")
+            fi
+            if [ -n "$ARX_EXPECTED_DIFF_SHA" ]; then
+              verify_args+=(--expected-diff-sha "$ARX_EXPECTED_DIFF_SHA")
+            fi
+            if [ "$ARX_REQUIRE_OS_ISOLATION" = "true" ]; then
+              verify_args+=(--require-os-isolation)
+            fi
+            verify_code=0
+            arx verify "$ARX_ATTEST_BUNDLE" "${verify_args[@]}" > "$attest_json" || verify_code=$?
+            record "$verify_code"
+          fi
+          echo "attest-json=$attest_json" >> "$GITHUB_OUTPUT"
         fi
 
         echo "exit-code=$overall" >> "$GITHUB_OUTPUT"
@@ -253,6 +331,7 @@ runs:
         ARX_SKILL_JSON: ${{ steps.scan.outputs.skill-json }}
         ARX_CODE_JSON: ${{ steps.scan.outputs.code-json }}
         ARX_MCP_JSON: ${{ steps.scan.outputs.mcp-json }}
+        ARX_ATTEST_JSON: ${{ steps.scan.outputs.attest-json }}
         ARX_FIX_DIR: ${{ steps.fix.outputs.fix-dir }}
       run: node "$GITHUB_ACTION_PATH/summarize.mjs"
 

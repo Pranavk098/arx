@@ -114,3 +114,19 @@ export {
   type SarifResult,
   type SarifRule,
 } from './sarif.js';
+export {
+  captureGitBinding,
+  computeDeterministicTreeDigest,
+  computeUnifiedDiffSha256,
+  GIT_BINDING_SCHEMA_VERSION,
+  normalizeDiffForHash,
+  validateGitBinding,
+  verifyGitBinding,
+  type CaptureGitBindingOptions,
+  type GitBindingEvidence,
+  type GitBindingExecFn,
+  type GitBindingExecResult,
+  type GitBindingTreeDigestMode,
+  type GitBindingVerifyCheck,
+  type VerifyGitBindingOptions,
+} from './git-binding.js';

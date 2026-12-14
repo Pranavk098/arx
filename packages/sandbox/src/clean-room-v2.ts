@@ -482,11 +482,12 @@ export function buildTransparentEgressSpec(opts: TransparentEgressOptions): Tran
 
 export type IsolationClass = 'os-isolated' | 'env-redirected-smoke';
 
-export const OS_ISOLATED_BACKENDS = ['docker', 'container', 'microvm', 'userns'] as const;
+export const OS_ISOLATED_BACKENDS = ['docker', 'container', 'microvm', 'userns', 'gvisor', 'kata', 'firecracker'] as const;
 
 /**
- * `docker | container | microvm | userns` → `os-isolated`. `isolated-home` (and any unknown backend) →
- * `env-redirected-smoke`: benign smoke-test isolation only, never equivalent to an OS-isolated clean room.
+ * `docker | container | microvm | userns | gvisor | kata | firecracker` → `os-isolated`.
+ * `isolated-home` (and any unknown backend) → `env-redirected-smoke`: benign smoke-test isolation
+ * only, never equivalent to an OS-isolated clean room.
  */
 export function classifyIsolationBackend(backend: string): IsolationClass {
   return (OS_ISOLATED_BACKENDS as readonly string[]).includes(backend) ? 'os-isolated' : 'env-redirected-smoke';

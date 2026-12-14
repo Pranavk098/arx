@@ -218,9 +218,10 @@ describe('parseWormConfigFromEnv (fail closed)', () => {
         }) as never,
       },
     );
-    const now = new Date('2026-12-07T00:00:00.000Z');
+    const now = new Date(Date.now() + 86_400_000);
+    const expectedRetainUntil = new Date(now.getTime() + 7 * 86_400_000).toISOString();
     const r = await adapter.putEvidence({ tenantId: 'tenant-a', kind: 'approval', artifactId: 'abc', payload: { a: 1 }, now });
-    expect(r).toEqual({ key: 'tenants/tenant-a/approval/abc.json', sha256: sha256Hex('{"a":1}'), retainUntil: '2026-12-14T00:00:00.000Z', mode: 's3' });
+    expect(r).toEqual({ key: 'tenants/tenant-a/approval/abc.json', sha256: sha256Hex('{"a":1}'), retainUntil: expectedRetainUntil, mode: 's3' });
     expect(calls[0]!.url).toBe('https://evidence.s3.us-east-1.amazonaws.com/tenants/tenant-a/approval/abc.json');
     expect(calls[0]!.headers['x-amz-object-lock-mode']).toBe('COMPLIANCE');
     expect(calls[0]!.headers.Authorization).toMatch(/^AWS4-HMAC-SHA256 /);
