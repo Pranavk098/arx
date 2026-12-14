@@ -30,6 +30,7 @@ import { buildPolicyBundle, DEFAULT_POLICY_BUNDLE_TTL_MS, signPolicyBundle } fro
 import type { ApprovalRecord, ApprovalStatus, CapabilityRecord, ControlPlaneStore, Role } from './store.js';
 import { dashboardCsp, renderDashboardHtml } from './ui.js';
 import type { ControlPlaneWormAdapter, WormEvidenceInput, WormEvidenceReceipt } from './worm-sink.js';
+import { JOB_KINDS, isJobKind, isJobStatus, type DurableJobQueue } from './job-queue.js';
 
 export interface ControlPlaneServerOptions {
   store: ControlPlaneStore;
@@ -43,6 +44,8 @@ export interface ControlPlaneServerOptions {
   now?: () => Date;
   /** Immutable WORM evidence store; omitted or mode 'off' disables WORM persistence. */
   worm?: ControlPlaneWormAdapter;
+  /** Durable job queue; omitted disables the `/api/v1/jobs` and `/api/v1/deliveries` routes (503). */
+  jobQueue?: DurableJobQueue;
 }
 
 export interface ControlPlaneServer {
@@ -123,10 +126,25 @@ const SsoBody = z.object({
 const LinkUserBody = z.object({
   externalId: Name,
 });
+const EnqueueJobBody = z.object({
+  kind: z.enum(JOB_KINDS),
+  payload: z.unknown(),
+  idempotencyKey: z.string().min(1).max(200).optional(),
+  maxAttempts: z.number().int().min(1).max(100).optional(),
+});
 const PolicyBundlePutBody = z.object({
   cedarRules: z.array(z.unknown()),
   mcpToolLocks: z.record(z.string(), z.string()),
 });
+
+/** Parses an optional `limit` query parameter (1–500). */
+function parseLimit(url: URL): number | undefined {
+  const raw = url.searchParams.get('limit');
+  if (raw === null) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 500) throw new HttpError(400, 'limit must be an integer between 1 and 500');
+  return n;
+}
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -517,6 +535,78 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
         if (worm) await persistToWorm(actor, worm, { tenantId, kind: 'policy-bundle', artifactId: `revision-${revision}`, payload: signed, now });
         return send(res, 200, signed, 'application/json; charset=utf-8', { ETag: `"${bundle.bundleSha256}"` });
       }
+    }
+
+    if (path === '/api/v1/jobs' || path.startsWith('/api/v1/jobs/') || path === '/api/v1/deliveries' || path.startsWith('/api/v1/deliveries/')) {
+      return jobRoutes(req, res, url, path, method, actor);
+    }
+
+    throw new HttpError(404, 'not found');
+  }
+
+  /** Tenant-isolated job queue + delivery receipt routes; every lookup binds the actor's tenant. */
+  async function jobRoutes(req: IncomingMessage, res: ServerResponse, url: URL, path: string, method: string, actor: Actor): Promise<void> {
+    const q = opts.jobQueue;
+    if (!q) return send(res, 503, { error: 'job_queue_disabled' });
+
+    if (path === '/api/v1/jobs') {
+      if (method === 'GET') {
+        const tenantId = authorize(actor, url, 'list');
+        const status = url.searchParams.get('status');
+        const kind = url.searchParams.get('kind');
+        if (status !== null && !isJobStatus(status)) throw new HttpError(400, 'invalid status filter');
+        if (kind !== null && !isJobKind(kind)) throw new HttpError(400, 'invalid kind filter');
+        const limit = parseLimit(url);
+        const jobs = await q.listJobs(tenantId, { ...(status ? { status } : {}), ...(kind ? { kind } : {}), ...(limit !== undefined ? { limit } : {}) });
+        return send(res, 200, { jobs, counts: await q.jobCountsByStatus(tenantId) });
+      }
+      if (method === 'POST') {
+        const tenantId = authorize(actor, url, 'manage-jobs');
+        const body = parse(EnqueueJobBody, await readJson(req, maxBody));
+        const out = await q.enqueue(tenantId, {
+          kind: body.kind,
+          payload: body.payload,
+          ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
+          ...(body.maxAttempts !== undefined ? { maxAttempts: body.maxAttempts } : {}),
+        });
+        return send(res, out.deduplicated ? 200 : 201, out);
+      }
+    }
+
+    const retryMatch = /^\/api\/v1\/jobs\/([^/]+)\/retry$/.exec(path);
+    if (retryMatch && method === 'POST') {
+      const tenantId = authorize(actor, url, 'manage-jobs');
+      const jobId = decodeURIComponent(retryMatch[1]!);
+      const before = await q.getJob(tenantId, jobId);
+      if (!before) throw new HttpError(404, 'job not found');
+      const job = await q.requeue(tenantId, jobId);
+      if (!job) throw new HttpError(409, `job is ${before.status}; only DLQ or FAILED jobs can be retried`);
+      audit(actor, 'job.dlq.retried', `job/${jobId}`, { kind: job.kind, previousStatus: before.status, previousAttempt: before.attempt, lastError: before.lastError });
+      return send(res, 200, { job });
+    }
+
+    const jobMatch = /^\/api\/v1\/jobs\/([^/]+)$/.exec(path);
+    if (jobMatch && method === 'GET') {
+      const tenantId = authorize(actor, url, 'list');
+      const jobId = decodeURIComponent(jobMatch[1]!);
+      const job = await q.getJob(tenantId, jobId);
+      if (!job) throw new HttpError(404, 'job not found');
+      return send(res, 200, { job, receipts: await q.listDeliveryReceipts(tenantId, { jobId }) });
+    }
+
+    if (path === '/api/v1/deliveries' && method === 'GET') {
+      const tenantId = authorize(actor, url, 'list');
+      const jobId = url.searchParams.get('jobId');
+      const limit = parseLimit(url);
+      return send(res, 200, { receipts: await q.listDeliveryReceipts(tenantId, { ...(jobId ? { jobId } : {}), ...(limit !== undefined ? { limit } : {}) }) });
+    }
+
+    const deliveryMatch = /^\/api\/v1\/deliveries\/([^/]+)$/.exec(path);
+    if (deliveryMatch && method === 'GET') {
+      const tenantId = authorize(actor, url, 'list');
+      const receipt = await q.getDeliveryReceipt(tenantId, decodeURIComponent(deliveryMatch[1]!));
+      if (!receipt) throw new HttpError(404, 'delivery receipt not found');
+      return send(res, 200, { receipt });
     }
 
     throw new HttpError(404, 'not found');

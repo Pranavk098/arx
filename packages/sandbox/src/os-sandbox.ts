@@ -6,7 +6,8 @@
  *   linux  — bubblewrap (namespaces + tmpfs / /dev/null masks) with a Landlock/seccomp policy descriptor;
  *            fallback: hardened `docker run`.
  *   darwin — `sandbox-exec -p <Seatbelt profile>`; fallback: hardened `docker run`.
- *   win32  — AppContainer + Job Object profile applied by an `arx-appcontainer-launcher` helper on PATH;
+ *   win32  — AppContainer + Job Object profile applied by an `arx-appcontainer-launcher` helper on PATH, or —
+ *            when that helper is absent — by the built-in PowerShell/Win32 harness (`windows-launcher.ts`);
  *            fallback: hardened `docker run`.
  *
  * Plans are pure and deterministic given injected `homeDir` / `pathKind` / `realpath`. Execution FAILS
@@ -17,6 +18,13 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { runProcess, type ExecResult } from './process.js';
+import {
+  probeWindowsLauncherCapabilities,
+  runWindowsConfined,
+  windowsHarnessArgs,
+  type WindowsLauncherDiagnostics,
+  type WindowsLauncherExecFn,
+} from './windows-launcher.js';
 
 export type OsSandboxPlatform = 'linux' | 'darwin' | 'win32';
 export type OsSandboxBackend = 'bwrap' | 'docker' | 'sandbox-exec' | 'windows-job-appcontainer';
@@ -67,6 +75,10 @@ export interface OsSandboxOptions {
   pathKind?: (p: string) => PathKind;
   /** Injectable realpath (Seatbelt matches resolved paths, e.g. /var -> /private/var). */
   realpath?: (p: string) => string;
+  /** Memory cap in MiB (Windows job memory limit / docker `--memory`; not enforced by bwrap or Seatbelt). */
+  memoryMb?: number;
+  /** Hard CPU cap in percent of total CPU, 1..100 (Windows job CPU rate / docker `--cpus`; not enforced by bwrap or Seatbelt). */
+  cpuPercent?: number;
 }
 
 export interface DeniedPath {
@@ -92,7 +104,7 @@ export interface LandlockPolicy {
 export interface WindowsConfinementProfile {
   kind: 'windows-appcontainer-job';
   appContainer: { name: string; capabilities: string[] };
-  job: { limitFlags: string[]; activeProcessLimit: number; jobMemoryLimitBytes: number; uiRestrictions: string[] };
+  job: { limitFlags: string[]; activeProcessLimit: number; jobMemoryLimitBytes: number; uiRestrictions: string[]; cpuRatePercent?: number };
   wfp: { layer: string[]; action: 'block'; direction: 'outbound'; condition: 'appcontainer-sid' } | null;
   aclDeny: { spec: string; path: string; access: 'GENERIC_ALL'; trustee: 'appcontainer-sid' }[];
   aclGrant: { path: string; access: 'MODIFY'; trustee: 'appcontainer-sid' }[];
@@ -284,8 +296,9 @@ export function generateWindowsConfinementProfile(opts: OsSandboxOptions, denied
     job: {
       limitFlags: ['JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE', 'JOB_OBJECT_LIMIT_ACTIVE_PROCESS', 'JOB_OBJECT_LIMIT_JOB_MEMORY', 'JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION'],
       activeProcessLimit: 64,
-      jobMemoryLimitBytes: 2 * 1024 * 1024 * 1024,
+      jobMemoryLimitBytes: (opts.memoryMb ?? 2048) * 1024 * 1024,
       uiRestrictions: ['JOB_OBJECT_UILIMIT_DESKTOP', 'JOB_OBJECT_UILIMIT_EXITWINDOWS', 'JOB_OBJECT_UILIMIT_GLOBALATOMS', 'JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS'],
+      ...(opts.cpuPercent !== undefined ? { cpuRatePercent: opts.cpuPercent } : {}),
     },
     wfp: opts.allowNetwork ? null : { layer: ['FWPM_LAYER_ALE_AUTH_CONNECT_V4', 'FWPM_LAYER_ALE_AUTH_CONNECT_V6'], action: 'block', direction: 'outbound', condition: 'appcontainer-sid' },
     aclDeny: denied.map((d) => ({ spec: toSpec(d), path: d.path, access: 'GENERIC_ALL', trustee: 'appcontainer-sid' })),
@@ -313,6 +326,8 @@ export function generateDockerArgs(opts: OsSandboxOptions, denied = resolveDenie
     '--cap-drop=ALL',
     '--security-opt=no-new-privileges',
     '--pids-limit=128',
+    ...(opts.memoryMb !== undefined ? [`--memory=${opts.memoryMb}m`] : []),
+    ...(opts.cpuPercent !== undefined ? [`--cpus=${(opts.cpuPercent / 100).toFixed(2)}`] : []),
     '--user=10001:10001',
     '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m',
     '-v', `${opts.cwd}:/workspace:rw`,
@@ -367,6 +382,11 @@ export interface OsSandboxCapabilities {
   /** Usable backends for this platform, most preferred first. Empty => fail closed. */
   available: OsSandboxBackend[];
   preferred: OsSandboxBackend | null;
+  /**
+   * Which Windows confinement launcher backs `windows-job-appcontainer`: the native helper binary on PATH
+   * (preferred), the built-in PowerShell/Win32 harness, or none.
+   */
+  windowsLauncher: 'native' | 'builtin' | null;
 }
 
 export type WhichFn = (name: string) => string | null;
@@ -393,8 +413,15 @@ export function defaultWhich(name: string, env: NodeJS.ProcessEnv = process.env)
   return null;
 }
 
-/** Detects the OS confinement primitives present on this host. Never throws. */
-export function probeOsSandboxCapabilities(platform: OsSandboxPlatform, whichFn: WhichFn = (n) => defaultWhich(n)): OsSandboxCapabilities {
+/**
+ * Detects the OS confinement primitives present on this host. Never throws. On win32 the built-in launcher
+ * counts only when the HOST is Windows (`hostPlatform`, default `process.platform`) and PowerShell is found.
+ */
+export function probeOsSandboxCapabilities(
+  platform: OsSandboxPlatform,
+  whichFn: WhichFn = (n) => defaultWhich(n),
+  hostPlatform: NodeJS.Platform = process.platform,
+): OsSandboxCapabilities {
   const has = (name: string) => {
     try {
       return Boolean(whichFn(name));
@@ -402,14 +429,17 @@ export function probeOsSandboxCapabilities(platform: OsSandboxPlatform, whichFn:
       return false;
     }
   };
+  const safeWhich: WhichFn = (n) => (has(n) ? whichFn(n) : null);
+  const windowsLauncher =
+    platform !== 'win32' ? null : has(WINDOWS_LAUNCHER) ? 'native' : probeWindowsLauncherCapabilities({ hostPlatform, whichFn: safeWhich }).available ? 'builtin' : null;
   const primitives: Record<OsSandboxBackend, boolean> = {
     bwrap: platform === 'linux' && has('bwrap'),
     'sandbox-exec': platform === 'darwin' && has('sandbox-exec'),
-    'windows-job-appcontainer': platform === 'win32' && has(WINDOWS_LAUNCHER),
+    'windows-job-appcontainer': windowsLauncher !== null,
     docker: has('docker'),
   };
   const available = [PRIMARY[platform], 'docker' as const].filter((b) => primitives[b]);
-  return { platform, primitives, available, preferred: available[0] ?? null };
+  return { platform, primitives, available, preferred: available[0] ?? null, windowsLauncher };
 }
 
 export type OsSandboxExecFn = (cmd: string, args: readonly string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number }) => Promise<ExecResult>;
@@ -420,6 +450,12 @@ export interface RunInOsSandboxOptions extends OsSandboxOptions {
   osSandbox?: true;
   timeoutMs?: number;
   whichFn?: WhichFn;
+  /** Host platform override (tests). Default `process.platform`. */
+  hostPlatform?: NodeJS.Platform;
+  /** Exec seam for the built-in Windows launcher (tests). */
+  windowsLauncherExec?: WindowsLauncherExecFn;
+  /** Built-in Windows launcher only: opt-in low-integrity restricted-token fallback. Default false. */
+  allowFallbackToRestrictedToken?: boolean;
 }
 
 export type OsSandboxFailureReason = 'os-sandbox-unavailable' | 'spawn-error' | 'timeout' | 'nonzero-exit';
@@ -433,6 +469,8 @@ export interface OsSandboxRunResult {
   plan: OsSandboxPlan | null;
   stdout: string;
   stderr: string;
+  /** Built-in Windows launcher diagnostics; null for every other backend. */
+  diagnostics: WindowsLauncherDiagnostics | null;
 }
 
 /**
@@ -440,7 +478,7 @@ export interface OsSandboxRunResult {
  * command is not executed and the result is `{ ok: false, exitCode: 125, reason: 'os-sandbox-unavailable' }`.
  */
 export async function runInOsSandbox(opts: RunInOsSandboxOptions, execFn: OsSandboxExecFn = runProcess): Promise<OsSandboxRunResult> {
-  const capabilities = probeOsSandboxCapabilities(opts.platform, opts.whichFn);
+  const capabilities = probeOsSandboxCapabilities(opts.platform, opts.whichFn, opts.hostPlatform);
   const backend = opts.backend ? (capabilities.available.includes(opts.backend) ? opts.backend : null) : capabilities.preferred;
   if (backend === null) {
     return {
@@ -452,21 +490,48 @@ export async function runInOsSandbox(opts: RunInOsSandboxOptions, execFn: OsSand
       plan: null,
       stdout: '',
       stderr: `os-sandbox-unavailable: no OS confinement primitive (${opts.backend ?? [PRIMARY[opts.platform], 'docker'].join(' / ')}) found on this ${opts.platform} host; refusing to run on the bare host\n`,
+      diagnostics: null,
     };
   }
   const plan = buildOsSandboxPlan({ ...opts, backend });
+  if (backend === 'windows-job-appcontainer' && capabilities.windowsLauncher === 'builtin') {
+    const profile = plan.windowsProfile!;
+    const r = await runWindowsConfined(
+      {
+        command: opts.command,
+        args: opts.args ?? [],
+        cwd: opts.cwd,
+        env: plan.env,
+        allowNetwork: opts.allowNetwork === true,
+        activeProcessLimit: profile.job.activeProcessLimit,
+        appContainerName: profile.appContainer.name,
+        // Enforced by the harness (explicit DENY ACEs inside cwd), not just reported by --print-profile.
+        aclDeny: profile.aclDeny.map((d) => d.path),
+        ...(opts.homeDir !== undefined ? { userProfileDir: opts.homeDir } : {}),
+        ...(opts.memoryMb !== undefined ? { memoryMb: opts.memoryMb } : {}),
+        ...(opts.cpuPercent !== undefined ? { cpuPercent: opts.cpuPercent } : {}),
+        ...(opts.allowFallbackToRestrictedToken ? { allowFallbackToRestrictedToken: true } : {}),
+        ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+        ...(opts.hostPlatform ? { hostPlatform: opts.hostPlatform } : {}),
+        ...(opts.whichFn ? { whichFn: opts.whichFn } : {}),
+      },
+      opts.windowsLauncherExec,
+    );
+    const builtinPlan: OsSandboxPlan = { ...plan, executable: r.diagnostics.powershell ?? 'powershell', argv: windowsHarnessArgs() };
+    return { ok: r.ok, exitCode: r.exitCode, reason: r.reason, backend, capabilities, plan: builtinPlan, stdout: r.stdout, stderr: r.stderr, diagnostics: r.diagnostics };
+  }
   let res: ExecResult;
   try {
     res = await execFn(plan.executable, plan.argv, { cwd: opts.cwd, env: plan.env, timeoutMs: opts.timeoutMs ?? 600_000 });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return { ok: false, exitCode: OS_SANDBOX_UNAVAILABLE_EXIT, reason: 'spawn-error', backend, capabilities, plan, stdout: '', stderr: `${message}\n` };
+    return { ok: false, exitCode: OS_SANDBOX_UNAVAILABLE_EXIT, reason: 'spawn-error', backend, capabilities, plan, stdout: '', stderr: `${message}\n`, diagnostics: null };
   }
   if (res.spawnError !== null) {
-    return { ok: false, exitCode: OS_SANDBOX_UNAVAILABLE_EXIT, reason: 'spawn-error', backend, capabilities, plan, stdout: res.stdout, stderr: `${res.stderr}${res.spawnError}\n` };
+    return { ok: false, exitCode: OS_SANDBOX_UNAVAILABLE_EXIT, reason: 'spawn-error', backend, capabilities, plan, stdout: res.stdout, stderr: `${res.stderr}${res.spawnError}\n`, diagnostics: null };
   }
   if (res.timedOut || res.exitCode === null) {
-    return { ok: false, exitCode: 124, reason: 'timeout', backend, capabilities, plan, stdout: res.stdout, stderr: res.stderr };
+    return { ok: false, exitCode: 124, reason: 'timeout', backend, capabilities, plan, stdout: res.stdout, stderr: res.stderr, diagnostics: null };
   }
-  return { ok: res.exitCode === 0, exitCode: res.exitCode, reason: res.exitCode === 0 ? null : 'nonzero-exit', backend, capabilities, plan, stdout: res.stdout, stderr: res.stderr };
+  return { ok: res.exitCode === 0, exitCode: res.exitCode, reason: res.exitCode === 0 ? null : 'nonzero-exit', backend, capabilities, plan, stdout: res.stdout, stderr: res.stderr, diagnostics: null };
 }

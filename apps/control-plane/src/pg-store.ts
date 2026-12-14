@@ -34,8 +34,17 @@ export interface PgQueryResult<Row = Record<string, unknown>> {
 
 export interface PgQueryExecutor {
   query<Row = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<PgQueryResult<Row>>;
+  /**
+   * Runs `fn` inside BEGIN..COMMIT on one dedicated connection (ROLLBACK if it throws). Pooled
+   * executors must provide it: raw BEGIN through a shared pool's `query()` is not isolated.
+   */
+  transaction?<T>(fn: (tx: PgQueryExecutor) => Promise<T>): Promise<T>;
   close?(): Promise<void>;
 }
+
+/** JSONB parameter: always serialized explicitly, so arrays are never sent as Postgres array literals. */
+const jsonb = (v: unknown): string => JSON.stringify(v ?? null);
+const optJsonb = (v: unknown): string | null => (v === null || v === undefined ? null : JSON.stringify(v));
 
 /** Idempotent DDL for the seven tables plus the audit tenant index. */
 export const POSTGRES_SCHEMA_DDL: readonly string[] = [
@@ -293,13 +302,13 @@ export class PostgresControlPlaneStore {
     if (existing.rows.length > 0) {
       const res = await this.exec.query(
         'UPDATE users SET external_id = $1, email = $2, display_name = $3, role = $4, active = $5, groups_json = $6, updated_at = $7 WHERE tenant_id = $8 AND id = $9 RETURNING *',
-        [externalId, email, displayName, role, active, groups, ts, tenantId, id],
+        [externalId, email, displayName, role, active, jsonb(groups), ts, tenantId, id],
       );
       row = res.rows[0]!;
     } else {
       const res = await this.exec.query(
         'INSERT INTO users (id, tenant_id, external_id, email, display_name, role, active, groups_json, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
-        [id, tenantId, externalId, email, displayName, role, active, groups, ts, ts],
+        [id, tenantId, externalId, email, displayName, role, active, jsonb(groups), ts, ts],
       );
       row = res.rows[0]!;
     }
@@ -347,13 +356,13 @@ export class PostgresControlPlaneStore {
     if (existing.rows.length > 0) {
       const res = await this.exec.query(
         'UPDATE capabilities SET ir_id = $1, owner = $2, policy_pack_id = $3, verdict = $4, ir_json = $5, pin_lock_json = $6, updated_at = $7 WHERE tenant_id = $8 AND id = $9 RETURNING *',
-        [c.ir.id, c.owner, c.policyPackId, c.verdict, c.ir, c.pinLock, ts, tenantId, id],
+        [c.ir.id, c.owner, c.policyPackId, c.verdict, jsonb(c.ir), optJsonb(c.pinLock), ts, tenantId, id],
       );
       row = res.rows[0]!;
     } else {
       const res = await this.exec.query(
         'INSERT INTO capabilities (id, tenant_id, kind, slug, ir_id, owner, environment, policy_pack_id, verdict, ir_json, pin_lock_json, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *',
-        [id, tenantId, c.ir.kind, c.ir.identity.slug, c.ir.id, c.owner, c.environment, c.policyPackId, c.verdict, c.ir, c.pinLock, ts],
+        [id, tenantId, c.ir.kind, c.ir.identity.slug, c.ir.id, c.owner, c.environment, c.policyPackId, c.verdict, jsonb(c.ir), optJsonb(c.pinLock), ts],
       );
       row = res.rows[0]!;
     }
@@ -449,7 +458,7 @@ export class PostgresControlPlaneStore {
     await this.exec.query('INSERT INTO policy_bundles (tenant_id, revision, bundle_json, bundle_sha256, updated_at, updated_by) VALUES ($1, $2, $3, $4, $5, $6)', [
       tenantId,
       b.revision,
-      b.bundle,
+      jsonb(b.bundle),
       b.bundleSha256,
       b.updatedAt,
       b.updatedBy,
@@ -463,11 +472,10 @@ export class PostgresControlPlaneStore {
 
   // ── hash-chained audit log ─────────────────────────────────────────────────
   async appendAudit(tenantId: string, e: { actorId: string; action: string; resource: string; detail?: unknown; now?: Date }): Promise<AuditEntry> {
-    await this.exec.query('BEGIN');
-    try {
+    const append = async (tx: PgQueryExecutor): Promise<AuditEntry> => {
       // Serialize per-tenant appends so concurrent replicas never fork the SHA-256 chain.
-      await this.exec.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
-      const tail = await this.exec.query('SELECT entry_hash FROM audit_log WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 1 FOR UPDATE', [tenantId]);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [tenantId]);
+      const tail = await tx.query('SELECT entry_hash FROM audit_log WHERE tenant_id = $1 ORDER BY seq DESC LIMIT 1 FOR UPDATE', [tenantId]);
       const prevHash = tail.rows[0] ? str(tail.rows[0].entry_hash) : GENESIS_HASH;
       const base = {
         tenantId,
@@ -479,12 +487,20 @@ export class PostgresControlPlaneStore {
         prevHash,
       };
       const entryHash = auditEntryHash(base);
-      const res = await this.exec.query(
+      const res = await tx.query(
         'INSERT INTO audit_log (tenant_id, ts, actor_id, action, resource, detail_json, prev_hash, entry_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
-        [tenantId, base.ts, base.actorId, base.action, base.resource, base.detail, prevHash, entryHash],
+        [tenantId, base.ts, base.actorId, base.action, base.resource, jsonb(base.detail), prevHash, entryHash],
       );
-      await this.exec.query('COMMIT');
       return { seq: Number(res.rows[0]!.seq), ...base, entryHash };
+    };
+    // Pooled executors: a dedicated connection, so no concurrent request lands in this transaction.
+    if (this.exec.transaction) return this.exec.transaction(append);
+    // Minimal single-connection executors (tests, injected clients) without `transaction`.
+    await this.exec.query('BEGIN');
+    try {
+      const entry = await append(this.exec);
+      await this.exec.query('COMMIT');
+      return entry;
     } catch (err) {
       await this.exec.query('ROLLBACK').catch(() => undefined);
       throw err;

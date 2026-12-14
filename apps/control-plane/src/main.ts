@@ -11,6 +11,8 @@
 import { readFileSync } from 'node:fs';
 import { TenantKeyring } from './approvals.js';
 import type { TrustedIdpConfig } from './auth.js';
+import { createEvidenceDeliveryWorker } from './delivery-worker.js';
+import { createSqliteJobQueue } from './job-queue.js';
 import { createControlPlaneServer } from './server.js';
 import { ControlPlaneStore } from './store.js';
 import { createControlPlaneWormAdapter, parseWormConfigFromEnv, type ControlPlaneWormAdapter } from './worm-sink.js';
@@ -18,6 +20,7 @@ import { createControlPlaneWormAdapter, parseWormConfigFromEnv, type ControlPlan
 interface FileConfig {
   trustedIdps?: TrustedIdpConfig[];
   tenantSigningKeys?: Record<string, string>;
+  deliveryAllowedHosts?: Record<string, string[]>;
 }
 
 const env = process.env;
@@ -39,15 +42,31 @@ try {
 }
 
 const store = new ControlPlaneStore(env.ARX_CP_DB ?? 'control-plane.sqlite');
-const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [], worm });
+const jobQueue = createSqliteJobQueue(store);
+await jobQueue.initSchema();
+const deliveryWorker = createEvidenceDeliveryWorker({
+  queue: jobQueue,
+  keyring,
+  workerId: `cp-${process.pid}`,
+  allowedHosts: (tenantId) => config.deliveryAllowedHosts?.[tenantId] ?? [],
+  onAudit: (tenantId, event) => {
+    store.appendAudit(tenantId, { actorId: `worker:cp-${process.pid}`, action: event.action, resource: event.resource, detail: event.detail });
+  },
+});
+if (env.ARX_CP_DELIVERY_WORKER !== 'off') deliveryWorker.start(Number(env.ARX_CP_DELIVERY_POLL_MS ?? 2_000));
+
+const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [], worm, jobQueue });
 const { url } = await cp.listen(Number(env.ARX_CP_PORT ?? 8080), env.ARX_CP_HOST ?? '127.0.0.1');
 console.log(`ARX control plane listening on ${url} (WORM evidence: ${worm.mode})`);
 
 const shutdown = (): void => {
-  void cp.close().finally(() => {
-    store.close();
-    process.exit(0);
-  });
+  void cp
+    .close()
+    .then(() => deliveryWorker.stop(10_000))
+    .finally(() => {
+      store.close();
+      process.exit(0);
+    });
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

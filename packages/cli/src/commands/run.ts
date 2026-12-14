@@ -1,11 +1,12 @@
 /**
  * `arx run --os-sandbox [--platform <auto|linux|darwin|win32>] [--cwd <dir>] [--deny-path <p>]...
- *          [--allow-network] [--print-profile] [--json] -- <cmd> [args...]`
+ *          [--allow-network] [--memory-mb <n>] [--cpu-percent <1-100>] [--print-profile] [--json] -- <cmd> [args...]`
  *
  * Confines `<cmd>` and its whole process tree with an OS-level sandbox (bwrap / Seatbelt /
  * AppContainer+Job, hardened Docker as fallback). `--print-profile` prints the generated plan and
  * exits 0 without executing. Execution fails closed: with no confinement primitive available the
  * command is never run on the bare host (exit 1; the library result carries exit 125).
+ * `--memory-mb` / `--cpu-percent` are enforced by the Windows Job Object and the docker fallback only.
  */
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
@@ -51,6 +52,8 @@ export async function runCommand(args: string[], io: CliIo): Promise<ExitCode> {
       cwd: { type: 'string' },
       'deny-path': { type: 'string', multiple: true },
       'allow-network': { type: 'boolean' },
+      'memory-mb': { type: 'string' },
+      'cpu-percent': { type: 'string' },
       'print-profile': { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -63,6 +66,15 @@ export async function runCommand(args: string[], io: CliIo): Promise<ExitCode> {
   const platform = (requested === 'auto' ? process.platform : requested) as OsSandboxPlatform;
   if (!PLATFORMS.includes(platform)) return fail(io, `run: unsupported --platform "${requested}" (expected auto, linux, darwin or win32)`);
   if (!values['print-profile'] && cmd.length === 0) return fail(io, 'run requires a command after "--"');
+  const intFlag = (raw: string | undefined, max: number): number | null | undefined => {
+    if (raw === undefined) return undefined;
+    const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isSafeInteger(n) && n >= 1 && n <= max ? n : null;
+  };
+  const memoryMb = intFlag(values['memory-mb'], 1024 * 1024);
+  if (memoryMb === null) return fail(io, `run: --memory-mb must be a positive integer (got ${JSON.stringify(values['memory-mb'])})`);
+  const cpuPercent = intFlag(values['cpu-percent'], 100);
+  if (cpuPercent === null) return fail(io, `run: --cpu-percent must be an integer from 1 to 100 (got ${JSON.stringify(values['cpu-percent'])})`);
 
   const env = io.env ?? process.env;
   const opts = {
@@ -71,6 +83,8 @@ export async function runCommand(args: string[], io: CliIo): Promise<ExitCode> {
     ...(cmd.length > 0 ? { command: cmd[0]!, args: cmd.slice(1) } : {}),
     denyPaths: values['deny-path'] ?? [],
     allowNetwork: values['allow-network'] === true,
+    ...(memoryMb !== undefined ? { memoryMb } : {}),
+    ...(cpuPercent !== undefined ? { cpuPercent } : {}),
     homeDir: (process.platform === 'win32' ? env.USERPROFILE : env.HOME) ?? homedir(),
     env,
     ...(rio.osSandboxPathKind ? { pathKind: rio.osSandboxPathKind } : {}),
@@ -85,7 +99,7 @@ export async function runCommand(args: string[], io: CliIo): Promise<ExitCode> {
 
   const result = await runInOsSandbox({ ...opts, command: cmd[0]!, osSandbox: true, ...(rio.osSandboxWhich ? { whichFn: rio.osSandboxWhich } : {}) }, rio.osSandboxExec);
   if (values.json) {
-    io.stdout.write(`${JSON.stringify({ ok: result.ok, exitCode: result.exitCode, reason: result.reason, backend: result.backend, capabilities: result.capabilities, stdout: result.stdout, stderr: result.stderr }, null, 2)}\n`);
+    io.stdout.write(`${JSON.stringify({ ok: result.ok, exitCode: result.exitCode, reason: result.reason, backend: result.backend, capabilities: result.capabilities, diagnostics: result.diagnostics, stdout: result.stdout, stderr: result.stderr }, null, 2)}\n`);
   } else {
     io.stdout.write(result.stdout);
     io.stderr.write(result.stderr);

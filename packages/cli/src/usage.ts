@@ -1,5 +1,5 @@
 /** CLI version + full usage text documenting every subcommand and the frozen exit-code table. */
-export const VERSION = '1.9.0';
+export const VERSION = '2.0.0';
 
 export const HELP_TEXT = `arx ${VERSION} — self-hosted agent skill & MCP verification CLI
 
@@ -91,7 +91,8 @@ Commands:
   audit-pack   --out <dir> [--catalog <signed.json> --pubkey <pem>] [--attest-pubkey <pem>] [--oscal <oscal.json>]
                  [--attest-dir <bundle-dir>]... [--audit-log <audit.ndjson>]... [--sbom <sbom.cdx.json>] [--release-window <label>] [--json]
                  Verify and bundle signed catalog, OSCAL 1.1.2, DSSE bundles, proxy audit chains, SBOM, Column A/B summary, and offline verify-pack.mjs.
-  run          --os-sandbox [--platform <auto|linux|darwin|win32>] [--cwd <dir>] [--deny-path <p>]... [--allow-network] [--print-profile] [--json] -- <cmd> [args...]
+  run          --os-sandbox [--platform <auto|linux|darwin|win32>] [--cwd <dir>] [--deny-path <p>]... [--allow-network]
+                 [--memory-mb <n>] [--cpu-percent <n>] [--print-profile] [--json] -- <cmd> [args...]
                  Execute a command inside a platform-native OS sandbox (Linux bwrap/Landlock, macOS Seatbelt, Windows AppContainer/Job) — fails closed when unavailable.
   help, --help              Show this usage.
 

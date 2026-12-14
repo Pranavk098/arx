@@ -33,7 +33,7 @@ jobs:
         run: node benchmarks/run-benchmark.mjs --mode offline
       - name: Run 5-repo remediation replay benchmark
         run: node benchmarks/remediation/run-remediation-bench.mjs --mode replay
-      - name: Run Watchman 25/25 adversarial release gate
+      - name: Run Watchman 30/30 adversarial release gate
         run: node benchmarks/watchman/validate-watchman.mjs
       - name: Run frozen held-out precision/recall & paraphrase benchmark
         run: npm run benchmark:precision-recall
@@ -44,3 +44,53 @@ jobs:
       - name: Frozen JSON Schemas are up to date
         if: matrix.os == 'ubuntu-latest'
         run: npm run schemas:export && git diff --exit-code -- packages/ir/schemas
+
+  deploy-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+      - name: Validate Helm render, terraform fmt and manifests (strict, no skipped checks)
+        run: node deploy/validate-deploy.mjs --strict
+
+  postgres-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: arx
+          POSTGRES_PASSWORD: arx
+          POSTGRES_DB: arx_test
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arx -d arx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Live Postgres 16 suite (SCRAM-SHA-256, zero-dependency wire executor)
+        env:
+          ARX_TEST_POSTGRES_URL: postgres://arx:arx@127.0.0.1:5432/arx_test
+          ARX_TEST_POSTGRES_REQUIRED: '1'
+        run: npx vitest run apps/control-plane/test/pg-live.test.ts

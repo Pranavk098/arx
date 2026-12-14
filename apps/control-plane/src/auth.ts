@@ -361,11 +361,12 @@ export const ACTIONS = [
   'drift-scan',
   'scim-manage',
   'link-user',
+  'manage-jobs',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
 const READ: Action[] = ['list', 'export-oscal', 'verify-audit'];
-const REVIEW: Action[] = [...READ, 'decide-approval', 'drift-scan'];
+const REVIEW: Action[] = [...READ, 'decide-approval', 'drift-scan', 'manage-jobs'];
 
 export const RBAC_MATRIX: Readonly<Record<Role, ReadonlySet<Action>>> = {
   viewer: new Set(READ),

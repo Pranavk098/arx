@@ -3,6 +3,7 @@ export * from './canaries.js';
 export * from './shims.js';
 export * from './provider.js';
 export * from './os-sandbox.js';
+export * from './windows-launcher.js';
 export * from './clean-room-v2.js';
 export * from './docker.js';
 export * from './microvm.js';

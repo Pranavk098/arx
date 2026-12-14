@@ -9,11 +9,14 @@
  *   terraform  Object Lock / retention lock / immutability policy, key rotation, private networks
  *   airgap     mirror manifest matches the workspace packages
  *   wording    no forbidden warranty wording anywhere under deploy/
+ *   hclfmt     canonical HCL layout (2-space nesting, aligned `=`) so `terraform fmt -check` passes
+ *   cleanroom  deploy/docker/clean-room/ (when present): non-root uid, setpriv drop, no /opt/arx tells
  *
  * When helm or terraform is on PATH the same invariants are also checked on the rendered
  * release and on `terraform fmt -check`; otherwise those checks are reported as skipped.
+ * With --strict any skipped check fails the run (CI installs helm and terraform).
  *
- * Usage: node deploy/validate-deploy.mjs [--root <repo root>] [--verbose]
+ * Usage: node deploy/validate-deploy.mjs [--root <repo root>] [--verbose] [--strict]
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -27,6 +30,7 @@ const ROOT = path.resolve(rootArg >= 0 ? args[rootArg + 1] : path.join(path.dirn
 const DEPLOY = path.join(ROOT, 'deploy');
 const CHART = path.join(DEPLOY, 'helm', 'arx');
 const VERBOSE = args.includes('--verbose');
+const STRICT = args.includes('--strict');
 
 const HELM_FILES = [
   'Chart.yaml', 'values.yaml', 'values-airgap.yaml',
@@ -250,6 +254,71 @@ function balanced(code) {
   return stack.length === 0;
 }
 
+/**
+ * Static approximation of `terraform fmt`: LF endings, no tabs or trailing blanks, two spaces per
+ * open bracket line, and `=` aligned one space past the longest key across each run of consecutive
+ * single-line attributes at the same depth. Returns the offending `line: reason` strings.
+ */
+function hclFormatIssues(text) {
+  const issues = [];
+  if (text.includes('\r')) issues.push('CRLF line endings');
+  if (!text.endsWith('\n') || text.endsWith('\n\n')) issues.push('file must end with exactly one newline');
+  const lines = text.split('\n');
+  const stack = [];
+  let heredoc = null;
+  let group = [];
+  const flush = () => {
+    if (group.length > 1) {
+      const width = Math.max(...group.map((g) => g.key.length));
+      for (const g of group) if (g.eq !== g.indent + width + 1) issues.push(`${g.n}: "=" not aligned with its neighbours`);
+    } else if (group.length === 1 && group[0].eq !== group[0].indent + group[0].key.length + 1) {
+      issues.push(`${group[0].n}: expected exactly one space before "="`);
+    }
+    group = [];
+  };
+  lines.forEach((line, i) => {
+    const n = i + 1;
+    if (heredoc) {
+      if (line.trim() === heredoc) heredoc = null;
+      return;
+    }
+    if (/[ \t]+$/.test(line)) issues.push(`${n}: trailing whitespace`);
+    if (/^\s*\t/.test(line)) issues.push(`${n}: tab indentation`);
+    const body = line.trim();
+    if (body === '') {
+      flush();
+      return;
+    }
+    let lead = 0;
+    while (lead < body.length && '}])'.includes(body[lead])) {
+      stack.pop();
+      lead++;
+    }
+    const level = new Set(stack).size;
+    const indent = line.length - line.trimStart().length;
+    if (indent !== level * 2) issues.push(`${n}: indent ${indent}, expected ${level * 2}`);
+    const code = hclCode(body);
+    for (let j = lead; j < code.length; j++) {
+      const c = code[j];
+      if (c === '"') j = endOfString(code, j) - 1;
+      else if ('{[('.includes(c)) stack.push(n);
+      else if ('}])'.includes(c)) stack.pop();
+    }
+    const doc = /<<-?([A-Z_]+)\s*$/.exec(code);
+    if (doc) heredoc = doc[1];
+    const attr = /^("[^"]*"|[\w-]+)(\s*)=(?!=)(\s*)/.exec(code);
+    const singleLine = new Set(stack).size === level && !stack.includes(n);
+    if (attr && singleLine && !doc) {
+      if (attr[3] !== ' ') issues.push(`${n}: expected exactly one space after "="`);
+      group.push({ n, key: attr[1], indent, eq: indent + attr[1].length + attr[2].length });
+    } else {
+      flush();
+    }
+  });
+  flush();
+  return issues;
+}
+
 const run = (cmd, argv) => spawnSync(cmd, argv, { encoding: 'utf8' });
 const toolStatus = (r) => (r.error ? 'missing' : r.status);
 
@@ -339,8 +408,8 @@ if (missing.length) {
 }
 
 const chart = parseYaml(read('helm/arx/Chart.yaml'))[0];
-check(chart?.name === 'arx' && chart?.version === '1.9.0' && String(chart?.appVersion) === '1.9.0' && chart?.apiVersion === 'v2', 'files',
-  'Chart.yaml: arx 1.9.0, appVersion 1.9.0 (apiVersion v2)', JSON.stringify(chart));
+check(chart?.name === 'arx' && chart?.version === '2.0.0' && String(chart?.appVersion) === '2.0.0' && chart?.apiVersion === 'v2', 'files',
+  'Chart.yaml: arx 2.0.0, appVersion 2.0.0 (apiVersion v2)', JSON.stringify(chart));
 
 let values;
 let airgap;
@@ -488,14 +557,52 @@ if (values && airgap) {
   }
 }
 
+for (const m of TERRAFORM_MODULES) {
+  const dir = path.join(DEPLOY, 'terraform', m);
+  const issues = readdirSync(dir).filter((f) => f.endsWith('.tf'))
+    .flatMap((f) => hclFormatIssues(readFileSync(path.join(dir, f), 'utf8')).map((issue) => `${f}:${issue}`));
+  check(issues.length === 0, 'hclfmt', `terraform/${m}: canonical HCL formatting (2-space nesting, aligned "=")`, issues.slice(0, 10).join('; '));
+}
+
+// ---------------------------------------------------------------------------------------------
+// 4b. Clean-room image (only when deploy/docker/clean-room/ exists)
+// ---------------------------------------------------------------------------------------------
+
+const CLEAN_ROOM = path.join(DEPLOY, 'docker', 'clean-room');
+if (existsSync(CLEAN_ROOM)) {
+  const files = ['Dockerfile', 'entrypoint.sh', 'transparent-proxy.mjs'];
+  const absent = files.filter((f) => !existsSync(path.join(CLEAN_ROOM, f)));
+  check(absent.length === 0, 'cleanroom', `docker/clean-room: ${files.join(', ')} present`, `missing: ${absent.join(', ')}`);
+  const text = Object.fromEntries(files.filter((f) => !absent.includes(f)).map((f) => [f, readFileSync(path.join(CLEAN_ROOM, f), 'utf8')]));
+  if (text.Dockerfile !== undefined) {
+    const code = text.Dockerfile.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
+    const uids = [...code.matchAll(/(?:useradd|adduser)\b[^\n]*?(?:--uid|-u)[ =](\d+)/g)].map((m) => Number(m[1]));
+    const users = [...code.matchAll(/^\s*USER\s+(\S+)/gm)].map((m) => m[1].split(':')[0]);
+    check(uids.length > 0 && uids.every((u) => u >= 1000), 'cleanroom', 'Dockerfile: creates a dedicated non-root uid (>= 1000)', `uids: ${JSON.stringify(uids)}`);
+    check(users.every((u) => u !== 'root' && u !== '0'), 'cleanroom', 'Dockerfile: never switches to USER root', `USER: ${JSON.stringify(users)}`);
+  }
+  if (text['entrypoint.sh'] !== undefined) {
+    const ep = text['entrypoint.sh'];
+    const drop = /\bsetpriv\b[^\n]*--reuid[ =](\S+)/.exec(ep);
+    check(drop !== null && !['0', 'root'].includes(drop[1]) && /--clear-groups|--init-groups|--groups/.test(ep) && /--no-new-privs/.test(ep),
+      'cleanroom', 'entrypoint.sh: drops to a non-root uid via setpriv (--reuid, groups reset, --no-new-privs)', drop ? `reuid ${drop[1]}` : 'no setpriv --reuid');
+  }
+  if (text['transparent-proxy.mjs'] !== undefined) {
+    const syntax = spawnSync(process.execPath, ['--check', path.join(CLEAN_ROOM, 'transparent-proxy.mjs')], { encoding: 'utf8' });
+    check(syntax.status === 0, 'cleanroom', 'transparent-proxy.mjs: parses (node --check)', (syntax.stderr || '').trim().split('\n')[0]);
+  }
+  const tells = Object.entries(text).filter(([, t]) => t.includes('/opt/arx')).map(([f]) => f);
+  check(tells.length === 0, 'cleanroom', 'no /opt/arx path tells in the clean-room image sources', tells.join(', '));
+}
+
 // ---------------------------------------------------------------------------------------------
 // 5. Mirror manifest against the workspace packages
 // ---------------------------------------------------------------------------------------------
 
 if (manifest) {
-  check(manifest.arxVersion === '1.9.0', 'airgap', 'mirror-manifest.json: arxVersion 1.9.0');
+  check(manifest.arxVersion === '2.0.0', 'airgap', 'mirror-manifest.json: arxVersion 2.0.0');
   const images = (manifest.images ?? []).map((i) => i.image);
-  checkEqual(images, ['arx/control-plane:1.9.0', 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
+  checkEqual(images, ['arx/control-plane:2.0.0', 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
   check((manifest.images ?? []).every((i) => Array.isArray(i.verify) && i.verify.length > 0), 'airgap', 'mirror-manifest.json: every image has verification commands');
   const packages = manifest.packages ?? [];
   const bad = packages.filter((p) => p.tarball !== `${p.name.replace('@', '').replace('/', '-')}-${p.version}.tgz`);
@@ -601,4 +708,8 @@ if (skipped.length) {
 }
 const hint = skipped.some((s) => s.group === 'render' || s.group === 'format') ? ' (install helm and terraform to run the skipped checks)' : '';
 console.log(`\nvalidate-deploy: ${passed} passed, ${failed} failed, ${skipped.length} skipped${hint}`);
+if (STRICT && skipped.length > 0) {
+  console.error(`validate-deploy --strict: ${skipped.length} check(s) skipped; strict mode requires every check to run (install helm and terraform)`);
+  process.exit(1);
+}
 process.exit(failed === 0 ? 0 : 1);

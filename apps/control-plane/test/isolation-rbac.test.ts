@@ -9,8 +9,8 @@ describe('RBAC matrix (pure)', () => {
   const expected: Record<Role, Action[]> = {
     viewer: ['list', 'export-oscal', 'verify-audit'],
     developer: ['list', 'export-oscal', 'verify-audit', 'register-capability', 'request-approval'],
-    'security-reviewer': ['list', 'export-oscal', 'verify-audit', 'decide-approval', 'drift-scan'],
-    'compliance-officer': ['list', 'export-oscal', 'verify-audit', 'decide-approval', 'drift-scan'],
+    'security-reviewer': ['list', 'export-oscal', 'verify-audit', 'decide-approval', 'drift-scan', 'manage-jobs'],
+    'compliance-officer': ['list', 'export-oscal', 'verify-audit', 'decide-approval', 'drift-scan', 'manage-jobs'],
     'org-admin': [...ACTIONS],
   };
 

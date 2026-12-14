@@ -3,6 +3,7 @@
  * Postgres HA when `ARX_CP_DB_BACKEND=postgres`. Fail-closed on any unrecognized backend.
  */
 import { PostgresControlPlaneStore, type PgQueryExecutor } from './pg-store.js';
+import { createPgWireExecutor, parsePostgresUrl } from './pg-wire.js';
 import { ControlPlaneStore } from './store.js';
 
 export type DatabaseBackend = 'sqlite' | 'postgres';
@@ -11,6 +12,8 @@ export interface ControlPlaneStoreConfig {
   backend?: DatabaseBackend;
   sqlitePath?: string;
   postgresUrl?: string;
+  /** PEM CA bundle for `verify-ca` / `verify-full` (`ARX_CP_PG_CA_PEM`); wins over `sslrootcert`. */
+  postgresCaPem?: string;
   pgExecutor?: PgQueryExecutor;
 }
 
@@ -19,7 +22,8 @@ export type ControlPlaneStoreHandle =
   | { backend: 'postgres'; store: PostgresControlPlaneStore };
 
 /**
- * Reads `ARX_CP_DB_BACKEND` (default `sqlite`), `ARX_CP_DB` and `ARX_CP_POSTGRES_URL`.
+ * Reads `ARX_CP_DB_BACKEND` (default `sqlite`), `ARX_CP_DB`, `ARX_CP_POSTGRES_URL` and
+ * `ARX_CP_PG_CA_PEM` (PEM CA bundle for TLS verification of the Postgres server).
  * Throws on any backend other than `sqlite`/`postgres`, and requires a `postgres://` or
  * `postgresql://` URL when the backend is `postgres`.
  */
@@ -33,6 +37,7 @@ export function resolveStoreConfigFromEnv(env: NodeJS.ProcessEnv): ControlPlaneS
     sqlitePath: env.ARX_CP_DB,
     postgresUrl: env.ARX_CP_POSTGRES_URL,
   };
+  if (env.ARX_CP_PG_CA_PEM) config.postgresCaPem = env.ARX_CP_PG_CA_PEM;
   if (raw === 'postgres') {
     const url = env.ARX_CP_POSTGRES_URL;
     if (!url || !/^postgres(ql)?:\/\//.test(url)) {
@@ -42,34 +47,23 @@ export function resolveStoreConfigFromEnv(env: NodeJS.ProcessEnv): ControlPlaneS
   return config;
 }
 
-type PgPoolLike = {
-  query<Row = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
-  end(): Promise<void>;
-};
-
 export async function createControlPlaneStore(config: ControlPlaneStoreConfig): Promise<ControlPlaneStoreHandle> {
   const backend = config.backend ?? 'sqlite';
   if (backend === 'sqlite') {
     return { backend: 'sqlite', store: new ControlPlaneStore(config.sqlitePath ?? ':memory:') };
   }
 
-  let executor = config.pgExecutor;
-  if (!executor) {
-    // Dynamic import keeps `pg` out of the air-gapped SQLite install's dependency graph.
-    const specifier: string = 'pg';
-    let mod: unknown;
-    try {
-      mod = await import(specifier);
-    } catch {
-      throw new Error('postgres backend selected but the "pg" driver is not installed (air-gapped installs must pass config.pgExecutor)');
-    }
-    const Pool = (mod as { Pool?: new (opts: { connectionString: string }) => PgPoolLike }).Pool;
-    if (typeof Pool !== 'function') throw new Error('postgres backend selected but the "pg" module has no Pool export');
-    const pool = new Pool({ connectionString: config.postgresUrl! });
-    executor = { query: (sql, params) => pool.query(sql, params), close: () => pool.end() };
-  }
+  // Zero-dependency wire-protocol pool unless the caller injects its own executor.
+  const executor =
+    config.pgExecutor ??
+    createPgWireExecutor(parsePostgresUrl(config.postgresUrl ?? '', config.postgresCaPem ? { caPem: config.postgresCaPem } : {}));
 
   const store = new PostgresControlPlaneStore(executor);
-  await store.initSchema();
+  try {
+    await store.initSchema();
+  } catch (err) {
+    if (!config.pgExecutor) await executor.close?.().catch(() => undefined);
+    throw err;
+  }
   return { backend: 'postgres', store };
 }

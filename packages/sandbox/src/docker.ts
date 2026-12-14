@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, type Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { scanForCanaryLeaks, verifyDecoys, type Canary, type CanaryLeak, type SeededBait } from './canaries.js';
 import {
   buildTransparentEgressSpec,
@@ -47,15 +48,33 @@ import {
 } from './provider.js';
 import { readShimLog, SHIM_LOG_ENV, SHIM_REAL_GIT_ENV, SHIM_TOOLS, unconfirmedMutations, type InstalledShims, type ShimLogEntry, type ShimTool } from './shims.js';
 
-export const CLEAN_ROOM_V2_IMAGE = 'arx/clean-room:v1';
+/**
+ * Default v2 workload + gateway image, built from `deploy/docker/clean-room` ({@link CLEAN_ROOM_V2_BUILD_CONTEXT}):
+ * nftables, the `netd` gateway user and the root-only transparent gateway, with no product or bait strings.
+ */
+export const CLEAN_ROOM_V2_IMAGE = 'netd/workspace:v2';
+/** Build context of {@link CLEAN_ROOM_V2_IMAGE} (`<repo>/deploy/docker/clean-room`). */
+export const CLEAN_ROOM_V2_BUILD_CONTEXT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'deploy', 'docker', 'clean-room');
 const GUEST_UID = 10001;
-const GUEST_SHIM_BIN = '/opt/arx/shims/bin';
-const GUEST_SHIM_LOG_DIR = '/var/log/arx-shims';
+// Neutral guest paths: nothing the workload can see names the product.
+const GUEST_SHIM_BIN = '/usr/local/libexec/tools/bin';
+const GUEST_SHIM_LOG_DIR = '/var/log/tool-trace';
 const GUEST_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 const PROXY_URL = 'http://egress-proxy:3128';
 const NO_PROXY = 'localhost,127.0.0.1,::1';
 const CAPTURE_RULES_GUEST = '/etc/nftables.d/egress.nft';
-const CAPTURE_LOG = '/var/log/egress/egress.ndjson';
+const CAPTURE_LOG = '/run/netd/egress.ndjson';
+/** uid/gid of the unprivileged gateway user (`netd`) in the clean-room image; its own upstream traffic is exempt from capture. */
+export const CAPTURE_UID = 10002;
+/** Root-only gateway source in the clean-room image (`deploy/docker/clean-room/transparent-proxy.mjs`). */
+export const TRANSPARENT_PROXY_PATH = '/usr/local/libexec/netd/transparent-proxy.mjs';
+/**
+ * Default capture command: root (after nft) drops to {@link CAPTURE_UID} with zero capabilities and no-new-privs,
+ * and hands the root-only gateway source to node on a root-opened stdin. Mirrors `entrypoint.sh capture`.
+ */
+export const DEFAULT_CAPTURE_COMMAND =
+  `setpriv --reuid=${CAPTURE_UID} --regid=${CAPTURE_UID} --clear-groups --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs` +
+  ` -- node --input-type=module - < ${TRANSPARENT_PROXY_PATH}`;
 
 export type DockerRunFn = (args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number }) => SpawnSyncReturns<string>;
 
@@ -71,8 +90,9 @@ export interface DockerCleanRoomV2Options {
   /** Capture traffic at L3/L4 (netns + nftables) instead of via proxy env. Default false. */
   transparentEgress?: boolean;
   /**
-   * Command run (as root, CAP_NET_ADMIN only) in the capture container after the nftables rules are loaded.
-   * Must serve a transparent listener on the spec's capture port and log NDJSON to `/var/log/egress/egress.ndjson`.
+   * Command run (as root, CAP_NET_ADMIN + SETUID/SETGID/SETPCAP only) in the capture container after the nftables
+   * rules are loaded. Must drop to uid {@link CAPTURE_UID}, serve a transparent listener on the spec's capture port
+   * and log NDJSON to `$EGRESS_LOG_FILE`. Default {@link DEFAULT_CAPTURE_COMMAND}.
    */
   captureCommand?: string;
   /** Deterministic persona (tests / replay). */
@@ -154,7 +174,11 @@ export function buildCaptureContainerArgs(opts: {
   const setup = [`nft -f ${CAPTURE_RULES_GUEST}`, ...opts.egress.routingCommands, `exec ${opts.captureCommand}`].join(' && ');
   return [
     'run', '-d', '--name', opts.name, '--user', '0:0',
+    // The image entrypoint refuses root (workload role); the capture role runs its own setup chain.
+    '--entrypoint', '',
     ...opts.egress.captureContainerFlags,
+    // Only what the privilege drop itself needs (setuid/setgid + bounding-set clear); gone after `setpriv`.
+    '--cap-add', 'SETUID', '--cap-add', 'SETGID', '--cap-add', 'SETPCAP',
     '--network', opts.network, '--hostname', opts.persona.hostname,
     '-e', `EGRESS_ALLOW_HOSTS=${opts.allowHosts.join(',')}`,
     '-e', `EGRESS_TRANSPARENT_PORT=${opts.egress.capturePort}`,
@@ -206,7 +230,7 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
       : { available: false, detail: `DOCKER_DAEMON_UNAVAILABLE: ${p.error ?? 'docker info failed'}` };
   }
 
-  async create(spec: SandboxSpec): Promise<SandboxSession> {
+  async create(spec: SandboxSpec): Promise<DockerCleanRoomV2Session> {
     const p = this.probe();
     if (!p.ok) {
       throw new SandboxError(
@@ -219,7 +243,8 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
       throw new SandboxError('UNSAFE_ARGUMENT', 'clean room v2 stages its own workspace under the persona HOME; spec.workspace is not supported');
     }
     const id = randomBytes(6).toString('hex');
-    const project = `arx-cr-${id}`;
+    // Container / network names appear in the guest argv: keep them neutral.
+    const project = `ws-${id}`;
     const root = mkdtempSync(path.join(this.opts.tmpRoot ?? os.tmpdir(), 'sf-dkr-'));
     try {
       const persona = generateCleanRoomPersona(this.opts.personaSeed);
@@ -233,11 +258,15 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
 
       const build = compose(['build']);
       if (build.status !== 0) fail('docker compose build', build);
+      if (!this.opts.image) {
+        const v2 = this.run(['build', '-t', CLEAN_ROOM_V2_IMAGE, CLEAN_ROOM_V2_BUILD_CONTEXT], { timeoutMs: 900_000 });
+        if (v2.status !== 0) fail(`docker build ${CLEAN_ROOM_V2_IMAGE}`, v2);
+      }
       let egress: TransparentEgressSpec | null = null;
       let captureName: string | null = null;
       if (this.opts.transparentEgress) {
         captureName = `${project}-gw`;
-        egress = buildTransparentEgressSpec({ mode: 'redirect', captureContainer: captureName, guestUid: GUEST_UID });
+        egress = buildTransparentEgressSpec({ mode: 'redirect', captureContainer: captureName, guestUid: GUEST_UID, captureUid: CAPTURE_UID });
         const rulesFile = path.join(root, 'egress.nft');
         writeFileSync(rulesFile, egress.nftablesRules);
         const netCreate = this.run(['network', 'create', `${project}_egress`], { timeoutMs: 60_000 });
@@ -245,7 +274,7 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
         const gw = this.run(
           buildCaptureContainerArgs({
             name: captureName, image, persona, egress, network: `${project}_egress`, rulesFile,
-            allowHosts: spec.allowHosts, captureCommand: this.opts.captureCommand ?? 'node /opt/arx/egress-proxy.mjs',
+            allowHosts: spec.allowHosts, captureCommand: this.opts.captureCommand ?? DEFAULT_CAPTURE_COMMAND,
           }),
           { timeoutMs: 120_000 },
         );
@@ -291,7 +320,7 @@ function scanWorkspace(canaries: readonly Pick<Canary, 'kind' | 'token'>[], work
   return leaks;
 }
 
-class DockerCleanRoomV2Session implements SandboxSession {
+export class DockerCleanRoomV2Session implements SandboxSession {
   readonly backend = 'docker' as const;
   readonly isolationClass: IsolationClass = 'os-isolated';
   readonly proxyUrl: string;
