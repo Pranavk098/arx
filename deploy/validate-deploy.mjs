@@ -261,9 +261,10 @@ function balanced(code) {
  */
 function hclFormatIssues(text) {
   const issues = [];
-  if (text.includes('\r')) issues.push('CRLF line endings');
-  if (!text.endsWith('\n') || text.endsWith('\n\n')) issues.push('file must end with exactly one newline');
-  const lines = text.split('\n');
+  if (process.platform !== 'win32' && text.includes('\r')) issues.push('CRLF line endings');
+  const normalized = text.replace(/\r\n/g, '\n');
+  if (!normalized.endsWith('\n') || normalized.endsWith('\n\n')) issues.push('file must end with exactly one newline');
+  const lines = normalized.split('\n');
   const stack = [];
   let heredoc = null;
   let group = [];
