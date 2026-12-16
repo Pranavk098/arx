@@ -41,8 +41,9 @@ export interface AzureKeyVaultSignerOptions extends AzureKeyVaultUrlOptions {
 }
 
 const DEFAULT_API_VERSION = '7.4';
-const AZURE_VAULT_HOST_RE = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]\.vault\.azure\.net$/i;
-const VAULT_LABEL_RE = /^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/i;
+const VAULT_LABEL_SRC = '[a-z](?:[a-z0-9]|-(?=[a-z0-9])){1,22}[a-z0-9]';
+const AZURE_VAULT_HOST_RE = new RegExp(`^${VAULT_LABEL_SRC}\\.vault\\.azure\\.net$`, 'i');
+const VAULT_LABEL_RE = new RegExp(`^${VAULT_LABEL_SRC}$`, 'i');
 const KEY_NAME_RE = /^[A-Za-z0-9-]{1,127}$/;
 const KEY_VERSION_RE = /^[A-Za-z0-9]{1,128}$/;
 const API_VERSION_RE = /^(?:\d+\.\d+|\d{4}-\d{2}-\d{2})(?:-preview)?$/;
