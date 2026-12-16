@@ -113,6 +113,37 @@ describe('validateAzureKeyVaultUrl', () => {
       }),
     ).toBe('https://gov-vault.vault.usgovcloudapi.net');
   });
+
+  it('accepts vault labels at the 3- and 24-character boundaries and with single hyphens', () => {
+    const label24 = `a${'b'.repeat(22)}z`;
+    expect(label24).toHaveLength(24);
+    for (const label of ['a1b', 'my-vault-1', 'a-b', label24]) {
+      expect(validateAzureKeyVaultUrl(`https://${label}.vault.azure.net`)).toBe(
+        `https://${label}.vault.azure.net`,
+      );
+      expect(
+        validateAzureKeyVaultUrl(`https://${label}.vault.usgovcloudapi.net`, {
+          allowedSovereignSuffixes: ['vault.usgovcloudapi.net'],
+        }),
+      ).toBe(`https://${label}.vault.usgovcloudapi.net`);
+    }
+  });
+
+  it.each([
+    ['starts with digit', '1myvault'],
+    ['single character', 'a'],
+    ['two characters', 'ab'],
+    ['consecutive hyphens', 'my--vault'],
+    ['trailing hyphen', 'myvault-'],
+    ['25 characters', `a${'b'.repeat(23)}z`],
+  ])('rejects vault labels that %s for default and sovereign suffixes', (_desc, label) => {
+    expect(() => validateAzureKeyVaultUrl(`https://${label}.vault.azure.net`)).toThrow(/does not match/);
+    expect(() =>
+      validateAzureKeyVaultUrl(`https://${label}.vault.usgovcloudapi.net`, {
+        allowedSovereignSuffixes: ['vault.usgovcloudapi.net'],
+      }),
+    ).toThrow(/does not match/);
+  });
 });
 
 describe('ieeeP1363ToDer', () => {
