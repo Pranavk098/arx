@@ -44,3 +44,9 @@
 - **Root Cause:** Sending mechanical tasks to flagship models or waking scheduled bots with no pending work.
 - **Permanent Rule:** Gate every scheduled automation with `$0` `.factory/scripts/precheck.mjs`, spread OpenCode Go Plus workers across DeepSeek / GLM / Qwen / Kimi / GPT-Luna pools, never use `*-contributor` tiers on private code, and always run automations with `--runs-in new`.
 - **Automated Guard:** Yes (`.factory/scripts/budget-guard.mjs` + `.factory/scripts/precheck.mjs`).
+
+### L-006 · 2026-12-16 · Dry-Run #1 Validation (`E6-23` / PR #29)
+- **Trigger:** First full autonomous loop (`chief -> opencode-go/deepseek-v4.1-flash worker -> verify-pr -> uno -> Founder merge`).
+- **Root Cause:** N/A (positive calibration baseline).
+- **Permanent Rule:** Keep worker specs tight and single-purpose with explicit `ALLOWED_PATHS` and `verify-pr.mjs --quick` in the worker loop + full `verify-pr.mjs` in `uno` — this shipped PR #29 cleanly in <5 minutes with ~0% OpenCode session impact and +1% Claude weekly impact (now moved to `opencode-go/qwen3.8-max` for automated `uno` runs).
+- **Automated Guard:** Yes (`.factory/scripts/verify-pr.mjs` + Orca bot automations).
