@@ -20,4 +20,5 @@ spike/clean-room/results/
 spike/gate3/results/
 # Local ARX CLI cache & scratch outputs
 .arx/
+.factory/state/
 *.log
