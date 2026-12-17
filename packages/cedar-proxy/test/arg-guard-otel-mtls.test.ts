@@ -566,6 +566,147 @@ describe('arg-guard (JSON Schema, ReDoS, prototype pollution, SSRF, traversal, s
     expect(guard.validate('undeclared_tool', {}).violations.map((v) => v.kind)).toContain('unknown-tool');
   });
 
+  const schemaA: JsonSchemaObject = {
+    type: 'object',
+    required: ['id'],
+    additionalProperties: false,
+    properties: { id: { type: 'string', pattern: '^[a-z0-9_-]+$' } },
+  };
+  const schemaB: JsonSchemaObject = {
+    type: 'object',
+    required: ['query'],
+    additionalProperties: false,
+    properties: { query: { type: 'string', minLength: 2 } },
+  };
+  const tampered: JsonSchemaObject = { type: 'object', additionalProperties: true };
+  const entryA = { name: 'tool_a', inputSchema: schemaA };
+  const entryB = { name: 'tool_b', inputSchema: schemaB };
+  const tamperedA = { name: 'tool_a', inputSchema: tampered };
+
+  /** Guard whose lockfile pins `tool_b` then `tool_a`, so sorted output differs from pin insertion order. */
+  function pinnedGuard(): McpArgGuard {
+    return new McpArgGuard({
+      lock: {
+        lockVersion: '0.1.0',
+        servers: {
+          'acme-ops': {
+            tools: {
+              tool_b: { inputSchemaSha256: sha256Hex(canonicalJson(schemaB)) },
+              tool_a: { inputSchemaSha256: sha256Hex(canonicalJson(schemaA)) },
+            },
+          },
+        },
+      },
+      serverSlug: 'acme-ops',
+      requireSchema: true,
+    });
+  }
+
+  it('aborts tools/list hydration atomically when any pinned tool is tampered', () => {
+    const guard = pinnedGuard();
+
+    const res = guard.verifyAndHydrateToolsList([entryA, { name: 'tool_b', inputSchema: tampered }]);
+    expect(res.ok).toBe(false);
+    expect(res.mismatches).toEqual([
+      { toolName: 'tool_b', expected: sha256Hex(canonicalJson(schemaB)), actual: sha256Hex(canonicalJson(tampered)) },
+    ]);
+    expect(res.hydrated).toEqual([]);
+    expect(guard.getSchema('tool_a')).toBeUndefined();
+    expect(guard.getSchema('tool_b')).toBeUndefined();
+
+    // A schema hydrated by an earlier successful verification is never corrupted or wiped by a later failure.
+    expect(guard.verifyAndHydrateToolsList([entryB, entryA]).ok).toBe(true);
+    const failed = guard.verifyAndHydrateToolsList([tamperedA, entryB]);
+    expect(failed.ok).toBe(false);
+    expect(failed.hydrated).toEqual([]);
+    expect(guard.getSchema('tool_a')).toBe(schemaA);
+    expect(guard.getSchema('tool_b')).toBe(schemaB);
+    expect(guard.validate('tool_a', { id: 'rec_123' }).ok).toBe(true);
+    expect(guard.validate('tool_a', { id: 'rec_123', sneaky: true }).ok).toBe(false);
+  });
+
+  it('fails closed when a pinned tool is missing from tools/list', () => {
+    const guard = pinnedGuard();
+
+    expect(guard.verifyAndHydrateToolsList([entryA])).toEqual({
+      ok: false,
+      hydrated: [],
+      mismatches: [],
+      missingPinnedTools: ['tool_b'],
+    });
+    expect(guard.getSchema('tool_a')).toBeUndefined();
+
+    // Every pinned tool is reported (sorted) when none is advertised or when tools is not an array.
+    const missingAll = { ok: false, hydrated: [], mismatches: [], missingPinnedTools: ['tool_a', 'tool_b'] };
+    expect(guard.verifyAndHydrateToolsList([])).toEqual(missingAll);
+    expect(guard.verifyAndHydrateToolsList(undefined as unknown as unknown[])).toEqual(missingAll);
+    expect(guard.getSchema('tool_a')).toBeUndefined();
+    expect(guard.getSchema('tool_b')).toBeUndefined();
+  });
+
+  it('fails closed on duplicate or malformed tools/list entries without mutating schemas', () => {
+    // Tampered tool_a before OR after the valid entry: every occurrence is verified and nothing is committed.
+    for (const tools of [
+      [entryA, tamperedA, entryB],
+      [tamperedA, entryA, entryB],
+    ]) {
+      const guard = pinnedGuard();
+      const res = guard.verifyAndHydrateToolsList(tools);
+      expect(res.ok).toBe(false);
+      expect(res.mismatches.map((m) => m.toolName)).toEqual(['tool_a']);
+      expect(res.hydrated).toEqual([]);
+      expect(res.missingPinnedTools).toEqual([]);
+      expect(guard.getSchema('tool_a')).toBeUndefined();
+      expect(guard.getSchema('tool_b')).toBeUndefined();
+    }
+
+    // A repeated tool that repeats its verified schema exactly is not an attack.
+    expect(pinnedGuard().verifyAndHydrateToolsList([entryA, entryA, entryB])).toEqual({
+      ok: true,
+      hydrated: ['tool_a', 'tool_b'],
+      mismatches: [],
+      missingPinnedTools: [],
+    });
+
+    // Unpinned (TOFU) hydration refuses a repeated tool whose schemas conflict.
+    const tofu = new McpArgGuard({});
+    const conflict = tofu.verifyAndHydrateToolsList([entryA, tamperedA, entryB]);
+    expect(conflict.ok).toBe(false);
+    expect(conflict.mismatches).toEqual([
+      { toolName: 'tool_a', expected: sha256Hex(canonicalJson(schemaA)), actual: sha256Hex(canonicalJson(tampered)) },
+    ]);
+    expect(tofu.getSchema('tool_a')).toBeUndefined();
+    expect(tofu.getSchema('tool_b')).toBeUndefined();
+
+    // Malformed entries abort the whole list instead of being skipped.
+    for (const bad of [null, 'tool_a', {}, { name: '' }, { name: 7 }]) {
+      const guard = pinnedGuard();
+      const res = guard.verifyAndHydrateToolsList([entryA, bad, entryB]);
+      expect(res.ok, `malformed entry was skipped: ${JSON.stringify(bad)}`).toBe(false);
+      expect(res.hydrated).toEqual([]);
+      expect(guard.getSchema('tool_a')).toBeUndefined();
+      expect(guard.getSchema('tool_b')).toBeUndefined();
+    }
+  });
+
+  it('hydrates every pinned tool when the whole tools/list verifies', () => {
+    const guard = pinnedGuard();
+
+    expect(guard.verifyAndHydrateToolsList([entryB, entryA])).toEqual({
+      ok: true,
+      hydrated: ['tool_b', 'tool_a'],
+      mismatches: [],
+      missingPinnedTools: [],
+    });
+    expect(guard.getSchema('tool_a')).toBe(schemaA);
+    expect(guard.getSchema('tool_b')).toBe(schemaB);
+    expect(guard.validate('tool_a', { id: 'rec_123' }).ok).toBe(true);
+    expect(guard.validate('tool_a', { id: 'rec_123', sneaky: true }).ok).toBe(false);
+    expect(guard.validate('tool_b', { query: 'hello' }).ok).toBe(true);
+    expect(guard.validate('tool_b', { query: 'x' }).ok).toBe(false);
+    expect(guard.validate('tool_b', { query: 'hello', sneaky: true }).ok).toBe(false);
+  });
+
   it('enforces JSON-RPC -32003 in McpJsonRpcGate before Cedar and meets p95 < 10 ms budget', () => {
     const policy = new CedarPolicyProxy({
       permitRules: [{ id: 'permit-all' }],

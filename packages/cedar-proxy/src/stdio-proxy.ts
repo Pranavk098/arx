@@ -365,15 +365,21 @@ export class McpJsonRpcGate {
     if (this.argGuard !== undefined) {
       const hydration = this.argGuard.verifyAndHydrateToolsList(tools);
       if (!hydration.ok) {
-        this.audit('tools/list', {}, 'DENY', ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH'], [], 0);
+        const reasons = [
+          'ARX_RUGPULL_DETECTED',
+          ...(hydration.mismatches.length > 0 ? ['ARX_SCHEMA_HASH_MISMATCH'] : []),
+          ...(hydration.missingPinnedTools.length > 0 ? ['ARX_MISSING_PINNED_TOOLS'] : []),
+        ];
+        this.audit('tools/list', {}, 'DENY', reasons, [], 0);
         if (this.observeOnly) return { type: 'forward', message: msg };
         return {
           type: 'block',
           response: errorResponse(msg.id, -32004, 'ARX_RUGPULL_DETECTED', {
             effect: 'DENY',
-            reasons: ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH'],
+            reasons,
             matchedRuleIds: [],
             mismatches: hydration.mismatches,
+            missingPinnedTools: hydration.missingPinnedTools,
           }),
         };
       }
