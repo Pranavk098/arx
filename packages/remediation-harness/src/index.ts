@@ -160,7 +160,9 @@ export {
   type RemediationCampaignPlan,
 } from './campaign.js';
 export {
+  assertVerifiedPlaybookBundle,
   BUILTIN_PLAYBOOK_BUNDLE,
+  isVerifiedPlaybookBundle,
   lookupPlaybooks,
   normalizePlaybookLanguage,
   normalizePlaybookRuleId,

@@ -46,7 +46,7 @@ import {
 } from '@arx-sec/verifier-kernel';
 import type { WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 import { extractGroundedFindings, type RuleControlLookup, type SkippedFinding } from './discover-findings.js';
-import { verifyPlaybookBundle, type PlaybookBundlePayload, type SignedPlaybookBundle } from './playbooks.js';
+import { isVerifiedPlaybookBundle, verifyPlaybookBundle, type PlaybookBundlePayload, type SignedPlaybookBundle } from './playbooks.js';
 import { ConfinedToolSurface, verifiedCitation } from './tools.js';
 
 // ------------------------------------------------------------------------------------------ drivers
@@ -1001,6 +1001,11 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
       return result;
     }
     resolvedPlaybooks = verified.bundle;
+  } else if (input.playbooks !== undefined && !isVerifiedPlaybookBundle(input.playbooks)) {
+    result.harnessRejectionReasons.push(
+      'playbooks: unverified playbook bundle rejected (must come from BUILTIN_PLAYBOOK_BUNDLE or verifyPlaybookBundle)',
+    );
+    return result;
   }
 
   if (grounded.length === 0) {

@@ -90,6 +90,42 @@ export class PlaybookIntegrityError extends Error {
   }
 }
 
+// ------------------------------------------------------------------------------------ verified-bundle brand
+
+/**
+ * Module-private brand stamped onto cryptographically verified (or built-in) playbook bundles so
+ * downstream prompt builders can fail closed on forged or cloned payloads. NEVER exported.
+ */
+const VERIFIED_PLAYBOOK_BRAND = Symbol('arx.verifiedPlaybookBundle');
+
+function stampVerifiedPlaybookBrand<T extends object>(bundle: T): T {
+  Object.defineProperty(bundle, VERIFIED_PLAYBOOK_BRAND, {
+    value: true,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return bundle;
+}
+
+export function isVerifiedPlaybookBundle(bundle: unknown): bundle is PlaybookBundlePayload {
+  if (bundle === null || typeof bundle !== 'object') return false;
+  if (!Object.isFrozen(bundle)) return false;
+  return (
+    Object.prototype.hasOwnProperty.call(bundle, VERIFIED_PLAYBOOK_BRAND) &&
+    (bundle as Record<PropertyKey, unknown>)[VERIFIED_PLAYBOOK_BRAND] === true
+  );
+}
+
+export function assertVerifiedPlaybookBundle(bundle: unknown): PlaybookBundlePayload {
+  if (!isVerifiedPlaybookBundle(bundle)) {
+    throw new PlaybookIntegrityError(
+      'playbook bundle is not cryptographically verified (must come from BUILTIN_PLAYBOOK_BUNDLE or verifyPlaybookBundle)',
+    );
+  }
+  return bundle;
+}
+
 // ------------------------------------------------------------------------------------ strict schemas
 
 const PLAYBOOK_RULE_ID_SET: ReadonlySet<string> = new Set(PLAYBOOK_RULE_IDS);
@@ -379,10 +415,11 @@ export function verifyPlaybookBundle(signed: unknown, publicKeyPem: string): Pla
     return fail('Ed25519 signature verification failed for this playbook bundle and key', computedDigest);
   }
 
+  const bundle = stampVerifiedPlaybookBrand(structuredClone(payload));
   return {
     ok: true,
     payloadSha256: computedDigest,
-    bundle: deepFreeze(structuredClone(payload)),
+    bundle: deepFreeze(bundle),
   };
 }
 
@@ -1718,8 +1755,10 @@ const BUILTIN_ENTRIES: readonly PlaybookEntry[] = [
   },
 ];
 
-export const BUILTIN_PLAYBOOK_BUNDLE: PlaybookBundlePayload = deepFreeze({
-  schema: PLAYBOOK_BUNDLE_SCHEMA,
-  bundleVersion: '1.8.0',
-  entries: BUILTIN_ENTRIES,
-});
+export const BUILTIN_PLAYBOOK_BUNDLE: PlaybookBundlePayload = deepFreeze(
+  stampVerifiedPlaybookBrand({
+    schema: PLAYBOOK_BUNDLE_SCHEMA,
+    bundleVersion: '1.8.0',
+    entries: BUILTIN_ENTRIES,
+  }),
+);
