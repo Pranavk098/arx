@@ -41,6 +41,10 @@ export interface Job {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  /** RBAC role of the actor that enqueued the job (null when enqueued without a role, e.g. by the worker). */
+  enqueuedByRole: string | null;
+  /** Number of times this job has been requeued from DLQ/FAILED. */
+  requeueCount: number;
 }
 
 export interface DeliveryReceipt {
@@ -66,6 +70,7 @@ export interface EnqueueInput {
   idempotencyKey?: string;
   maxAttempts?: number;
   runAfter?: Date;
+  enqueuedByRole?: string;
 }
 
 export interface ClaimOptions {
@@ -98,6 +103,35 @@ export interface JobQueueOptions {
   defaultLeaseMs?: number;
   backoff?: BackoffOptions;
   rng?: () => number;
+  /** Max concurrently active (PENDING/LEASED) jobs a single tenant may hold. Defaults to 1000. */
+  maxActiveJobsPerTenant?: number;
+  /** Max times a job may be requeued from DLQ/FAILED. Defaults to 5. */
+  maxRequeues?: number;
+}
+
+/** Thrown when a tenant's active (PENDING/LEASED) job count would exceed `maxActiveJobsPerTenant`. */
+export class JobQuotaError extends Error {
+  constructor(
+    readonly tenantId: string,
+    readonly active: number,
+    readonly max: number,
+  ) {
+    super(`tenant ${tenantId} has ${active} active jobs, at or above the per-tenant quota of ${max}`);
+    this.name = 'JobQuotaError';
+  }
+}
+
+/** Thrown when `requeue` would replay a job beyond `maxRequeues`. */
+export class JobRequeueLimitError extends Error {
+  constructor(
+    readonly tenantId: string,
+    readonly jobId: string,
+    readonly requeueCount: number,
+    readonly max: number,
+  ) {
+    super(`job ${jobId} in tenant ${tenantId} has been requeued ${requeueCount} times (limit ${max})`);
+    this.name = 'JobRequeueLimitError';
+  }
 }
 
 export interface DurableJobQueue {
@@ -120,6 +154,8 @@ export interface DurableJobQueue {
 
 const DEFAULT_MAX_ATTEMPTS = 8;
 const DEFAULT_LEASE_MS = 30_000;
+const DEFAULT_MAX_ACTIVE_JOBS_PER_TENANT = 1000;
+const DEFAULT_MAX_REQUEUES = 5;
 const MAX_LIST_LIMIT = 500;
 const DEFAULT_LIST_LIMIT = 100;
 
@@ -183,6 +219,8 @@ export const SQLITE_JOB_QUEUE_DDL: readonly string[] = [
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     completed_at TEXT,
+    enqueued_by_role TEXT,
+    requeue_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, id)
   )`,
   `CREATE TABLE IF NOT EXISTS cp_delivery_receipts (
@@ -223,6 +261,8 @@ export const POSTGRES_JOB_QUEUE_DDL: readonly string[] = [
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     completed_at TIMESTAMPTZ,
+    enqueued_by_role TEXT,
+    requeue_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, id)
   )`,
   `CREATE TABLE IF NOT EXISTS cp_delivery_receipts (
@@ -270,6 +310,8 @@ function toJob(r: Row): Job {
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
     completedAt: isoOrNull(r.completed_at),
+    enqueuedByRole: strOrNull(r.enqueued_by_role),
+    requeueCount: Number(r.requeue_count ?? 0),
   };
 }
 
@@ -322,6 +364,8 @@ export function createSqliteJobQueue(source: { db: DatabaseSync } | DatabaseSync
   const rng = opts.rng ?? Math.random;
   const defaultMax = opts.defaultMaxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const defaultLeaseMs = opts.defaultLeaseMs ?? DEFAULT_LEASE_MS;
+  const maxActive = opts.maxActiveJobsPerTenant ?? DEFAULT_MAX_ACTIVE_JOBS_PER_TENANT;
+  const maxRequeues = opts.maxRequeues ?? DEFAULT_MAX_REQUEUES;
 
   function tx<T>(fn: () => T): T {
     if (db.isTransaction) return fn();
@@ -348,20 +392,32 @@ export function createSqliteJobQueue(source: { db: DatabaseSync } | DatabaseSync
   return {
     async initSchema() {
       for (const ddl of SQLITE_JOB_QUEUE_DDL) db.exec(ddl);
+      // Migration-safe for a pre-existing table created before these columns existed.
+      const cols = new Set((db.prepare('PRAGMA table_info(cp_jobs)').all() as Row[]).map((r) => String(r.name)));
+      if (!cols.has('enqueued_by_role')) db.exec('ALTER TABLE cp_jobs ADD COLUMN enqueued_by_role TEXT');
+      if (!cols.has('requeue_count')) db.exec('ALTER TABLE cp_jobs ADD COLUMN requeue_count INTEGER NOT NULL DEFAULT 0');
     },
 
     async enqueue(tenantId, input) {
       const max = validateEnqueue(input, defaultMax);
       const now = clock().toISOString();
       return tx(() => {
+        // Idempotent retries deduplicate before the quota check: a replay must never fail quota.
+        if (input.idempotencyKey != null) {
+          const existing = db.prepare('SELECT * FROM cp_jobs WHERE tenant_id = ? AND kind = ? AND idempotency_key = ?').get(tenantId, input.kind, input.idempotencyKey) as Row | undefined;
+          if (existing) return { job: toJob(existing), deduplicated: true };
+        }
+        const activeRow = db.prepare("SELECT COUNT(*) AS n FROM cp_jobs WHERE tenant_id = ? AND status IN ('PENDING','LEASED')").get(tenantId) as Row;
+        const active = Number(activeRow.n ?? 0);
+        if (active >= maxActive) throw new JobQuotaError(tenantId, active, maxActive);
         const id = randomUUID();
         const res = db
           .prepare(
-            `INSERT INTO cp_jobs (id, tenant_id, kind, status, payload_json, idempotency_key, attempt, max_attempts, run_after, created_at, updated_at)
-             VALUES (?, ?, ?, 'PENDING', ?, ?, 0, ?, ?, ?, ?)
+            `INSERT INTO cp_jobs (id, tenant_id, kind, status, payload_json, idempotency_key, enqueued_by_role, attempt, max_attempts, run_after, created_at, updated_at)
+             VALUES (?, ?, ?, 'PENDING', ?, ?, ?, 0, ?, ?, ?, ?)
              ON CONFLICT (tenant_id, kind, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
           )
-          .run(id, tenantId, input.kind, JSON.stringify(input.payload ?? null), input.idempotencyKey ?? null, max, (input.runAfter ?? clock()).toISOString(), now, now);
+          .run(id, tenantId, input.kind, JSON.stringify(input.payload ?? null), input.idempotencyKey ?? null, input.enqueuedByRole ?? null, max, (input.runAfter ?? clock()).toISOString(), now, now);
         if (Number(res.changes) > 0) return { job: get(tenantId, id)!, deduplicated: false };
         const existing = db.prepare('SELECT * FROM cp_jobs WHERE tenant_id = ? AND kind = ? AND idempotency_key = ?').get(tenantId, input.kind, input.idempotencyKey ?? null) as Row;
         return { job: toJob(existing), deduplicated: true };
@@ -443,13 +499,20 @@ export function createSqliteJobQueue(source: { db: DatabaseSync } | DatabaseSync
     async requeue(tenantId, jobId) {
       const now = clock().toISOString();
       return tx(() => {
+        // `requeue_count < ?` is enforced atomically in the UPDATE so a concurrent requeue
+        // cannot exceed `maxRequeues` between a read and the increment.
         const res = db
           .prepare(
-            `UPDATE cp_jobs SET status = 'PENDING', attempt = 0, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, run_after = ?, completed_at = NULL, updated_at = ?
-             WHERE tenant_id = ? AND id = ? AND status IN ('DLQ','FAILED')`,
+            `UPDATE cp_jobs SET status = 'PENDING', attempt = 0, requeue_count = requeue_count + 1, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, run_after = ?, completed_at = NULL, updated_at = ?
+             WHERE tenant_id = ? AND id = ? AND status IN ('DLQ','FAILED') AND requeue_count < ?`,
           )
-          .run(now, now, tenantId, jobId);
-        return Number(res.changes) > 0 ? get(tenantId, jobId) : null;
+          .run(now, now, tenantId, jobId, maxRequeues);
+        if (Number(res.changes) > 0) return get(tenantId, jobId);
+        const after = get(tenantId, jobId);
+        if (after && (after.status === 'DLQ' || after.status === 'FAILED') && after.requeueCount >= maxRequeues) {
+          throw new JobRequeueLimitError(tenantId, jobId, after.requeueCount, maxRequeues);
+        }
+        return null;
       });
     },
 
@@ -505,32 +568,57 @@ export function createPostgresJobQueue(exec: PgQueryExecutor, opts: JobQueueOpti
   const rng = opts.rng ?? Math.random;
   const defaultMax = opts.defaultMaxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const defaultLeaseMs = opts.defaultLeaseMs ?? DEFAULT_LEASE_MS;
+  const maxActive = opts.maxActiveJobsPerTenant ?? DEFAULT_MAX_ACTIVE_JOBS_PER_TENANT;
+  const maxRequeues = opts.maxRequeues ?? DEFAULT_MAX_REQUEUES;
 
-  const one = async (sql: string, params: readonly unknown[]): Promise<Row | null> => (await exec.query<Row>(sql, params)).rows[0] ?? null;
+  const one = (q: PgQueryExecutor, sql: string, params: readonly unknown[]): Promise<Row | null> =>
+    q.query<Row>(sql, params).then((r) => r.rows[0] ?? null);
   const get = async (tenantId: string, jobId: string): Promise<Job | null> => {
-    const r = await one('SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2', [tenantId, jobId]);
+    const r = await one(exec, 'SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2', [tenantId, jobId]);
     return r ? toJob(r) : null;
   };
 
   return {
     async initSchema() {
       for (const ddl of POSTGRES_JOB_QUEUE_DDL) await exec.query(ddl);
+      // Migration-safe for a pre-existing table created before these columns existed.
+      await exec.query('ALTER TABLE cp_jobs ADD COLUMN IF NOT EXISTS enqueued_by_role TEXT');
+      await exec.query('ALTER TABLE cp_jobs ADD COLUMN IF NOT EXISTS requeue_count INTEGER NOT NULL DEFAULT 0');
     },
 
     async enqueue(tenantId, input) {
       const max = validateEnqueue(input, defaultMax);
       const now = clock().toISOString();
-      const inserted = await one(
-        `INSERT INTO cp_jobs (id, tenant_id, kind, status, payload_json, idempotency_key, attempt, max_attempts, run_after, created_at, updated_at)
-         VALUES ($1, $2, $3, 'PENDING', $4, $5, 0, $6, $7, $8, $9)
-         ON CONFLICT (tenant_id, kind, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
-         RETURNING *`,
-        [randomUUID(), tenantId, input.kind, JSON.stringify(input.payload ?? null), input.idempotencyKey ?? null, max, (input.runAfter ?? clock()).toISOString(), now, now],
-      );
-      if (inserted) return { job: toJob(inserted), deduplicated: false };
-      const existing = await one('SELECT * FROM cp_jobs WHERE tenant_id = $1 AND kind = $2 AND idempotency_key = $3', [tenantId, input.kind, input.idempotencyKey ?? null]);
-      if (!existing) throw new Error('enqueue conflict without an existing job');
-      return { job: toJob(existing), deduplicated: true };
+      const run = async (q: PgQueryExecutor): Promise<{ job: Job; deduplicated: boolean }> => {
+        // Idempotent retries deduplicate before the quota check: a replay must never fail quota.
+        if (input.idempotencyKey != null) {
+          const existing = await one(q, 'SELECT * FROM cp_jobs WHERE tenant_id = $1 AND kind = $2 AND idempotency_key = $3', [tenantId, input.kind, input.idempotencyKey]);
+          if (existing) return { job: toJob(existing), deduplicated: true };
+        }
+        const activeRow = await one(q, "SELECT COUNT(*) AS n FROM cp_jobs WHERE tenant_id = $1 AND status IN ('PENDING','LEASED')", [tenantId]);
+        const active = Number(activeRow?.n ?? 0);
+        if (active >= maxActive) throw new JobQuotaError(tenantId, active, maxActive);
+        const inserted = await one(
+          q,
+          `INSERT INTO cp_jobs (id, tenant_id, kind, status, payload_json, idempotency_key, enqueued_by_role, attempt, max_attempts, run_after, created_at, updated_at)
+           VALUES ($1, $2, $3, 'PENDING', $4, $5, $6, 0, $7, $8, $9, $10)
+           ON CONFLICT (tenant_id, kind, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+           RETURNING *`,
+          [randomUUID(), tenantId, input.kind, JSON.stringify(input.payload ?? null), input.idempotencyKey ?? null, input.enqueuedByRole ?? null, max, (input.runAfter ?? clock()).toISOString(), now, now],
+        );
+        if (inserted) return { job: toJob(inserted), deduplicated: false };
+        const existing = await one(q, 'SELECT * FROM cp_jobs WHERE tenant_id = $1 AND kind = $2 AND idempotency_key = $3', [tenantId, input.kind, input.idempotencyKey ?? null]);
+        if (!existing) throw new Error('enqueue conflict without an existing job');
+        return { job: toJob(existing), deduplicated: true };
+      };
+      if (exec.transaction) {
+        return exec.transaction(async (tx) => {
+          // Serialize the per-tenant quota check so concurrent enqueues cannot exceed the limit.
+          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cp_jobs:${tenantId}`]);
+          return run(tx);
+        });
+      }
+      return run(exec);
     },
 
     async claim(c) {
@@ -575,6 +663,7 @@ export function createPostgresJobQueue(exec: PgQueryExecutor, opts: JobQueueOpti
     async complete(tenantId, jobId, leaseToken) {
       const now = clock().toISOString();
       const r = await one(
+        exec,
         `UPDATE cp_jobs SET status = 'SUCCEEDED', lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, completed_at = $1, updated_at = $1
          WHERE tenant_id = $2 AND id = $3 AND lease_token = $4 AND status = 'LEASED' RETURNING *`,
         [now, tenantId, jobId, leaseToken],
@@ -584,10 +673,11 @@ export function createPostgresJobQueue(exec: PgQueryExecutor, opts: JobQueueOpti
 
     async fail(tenantId, jobId, leaseToken, error, failOpts) {
       const now = clock();
-      const cur = await one("SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2 AND lease_token = $3 AND status = 'LEASED'", [tenantId, jobId, leaseToken]);
+      const cur = await one(exec, "SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2 AND lease_token = $3 AND status = 'LEASED'", [tenantId, jobId, leaseToken]);
       if (!cur) return null;
       const t = failureTransition(toJob(cur), failOpts, now, opts.backoff, rng);
       const r = await one(
+        exec,
         `UPDATE cp_jobs SET status = $1, run_after = $2, completed_at = $3, last_error = $4, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = $5
          WHERE tenant_id = $6 AND id = $7 AND lease_token = $8 AND status = 'LEASED' RETURNING *`,
         [t.status, t.runAfter, t.completedAt, error, now.toISOString(), tenantId, jobId, leaseToken],
@@ -597,12 +687,20 @@ export function createPostgresJobQueue(exec: PgQueryExecutor, opts: JobQueueOpti
 
     async requeue(tenantId, jobId) {
       const now = clock().toISOString();
+      // `requeue_count < $4` is enforced atomically in the UPDATE so a concurrent requeue
+      // cannot exceed `maxRequeues` between a read and the increment.
       const r = await one(
-        `UPDATE cp_jobs SET status = 'PENDING', attempt = 0, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, run_after = $1, completed_at = NULL, updated_at = $1
-         WHERE tenant_id = $2 AND id = $3 AND status IN ('DLQ','FAILED') RETURNING *`,
-        [now, tenantId, jobId],
+        exec,
+        `UPDATE cp_jobs SET status = 'PENDING', attempt = 0, requeue_count = requeue_count + 1, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL, run_after = $1, completed_at = NULL, updated_at = $1
+         WHERE tenant_id = $2 AND id = $3 AND status IN ('DLQ','FAILED') AND requeue_count < $4 RETURNING *`,
+        [now, tenantId, jobId, maxRequeues],
       );
-      return r ? toJob(r) : null;
+      if (r) return toJob(r);
+      const after = await one(exec, 'SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2', [tenantId, jobId]);
+      if (after && (after.status === 'DLQ' || after.status === 'FAILED') && Number(after.requeue_count ?? 0) >= maxRequeues) {
+        throw new JobRequeueLimitError(tenantId, jobId, Number(after.requeue_count ?? 0), maxRequeues);
+      }
+      return null;
     },
 
     getJob: get,
@@ -632,7 +730,7 @@ export function createPostgresJobQueue(exec: PgQueryExecutor, opts: JobQueueOpti
     },
 
     async getDeliveryReceipt(tenantId, receiptId) {
-      const r = await one('SELECT * FROM cp_delivery_receipts WHERE tenant_id = $1 AND id = $2', [tenantId, receiptId]);
+      const r = await one(exec, 'SELECT * FROM cp_delivery_receipts WHERE tenant_id = $1 AND id = $2', [tenantId, receiptId]);
       return r ? toReceipt(r) : null;
     },
 

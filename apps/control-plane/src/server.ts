@@ -30,7 +30,7 @@ import { buildPolicyBundle, DEFAULT_POLICY_BUNDLE_TTL_MS, signPolicyBundle } fro
 import type { ApprovalRecord, ApprovalStatus, CapabilityRecord, ControlPlaneStore, Role } from './store.js';
 import { dashboardCsp, renderDashboardHtml } from './ui.js';
 import type { ControlPlaneWormAdapter, WormEvidenceInput, WormEvidenceReceipt } from './worm-sink.js';
-import { JOB_KINDS, isJobKind, isJobStatus, type DurableJobQueue } from './job-queue.js';
+import { JOB_KINDS, isJobKind, isJobStatus, JobQuotaError, JobRequeueLimitError, type DurableJobQueue } from './job-queue.js';
 
 export interface ControlPlaneServerOptions {
   store: ControlPlaneStore;
@@ -566,6 +566,7 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
         const out = await q.enqueue(tenantId, {
           kind: body.kind,
           payload: body.payload,
+          enqueuedByRole: actor.role,
           ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
           ...(body.maxAttempts !== undefined ? { maxAttempts: body.maxAttempts } : {}),
         });
@@ -618,6 +619,8 @@ export function createControlPlaneServer(opts: ControlPlaneServerOptions): Contr
       if (err instanceof AuthError || err instanceof HttpError || err instanceof ApprovalError || err instanceof EvidenceError) {
         return send(res, err.status, { error: err.message });
       }
+      if (err instanceof JobQuotaError) return send(res, 429, { error: err.message });
+      if (err instanceof JobRequeueLimitError) return send(res, 409, { error: err.message });
       return send(res, 500, { error: 'internal error' });
     });
   });

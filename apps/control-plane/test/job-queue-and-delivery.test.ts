@@ -1,11 +1,16 @@
 import { createPublicKey, verify } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import {
   ControlPlaneStore,
+  PostgresControlPlaneStore,
   TenantKeyring,
   buildPolicyBundle,
   createControlPlaneServer,
+  createControlPlaneStoreFromEnv,
+  createJobQueueForHandle,
   provisionTenant,
   signPolicyBundle,
   verifySignedPolicyBundle,
@@ -16,6 +21,8 @@ import {
 import {
   POSTGRES_JOB_QUEUE_DDL,
   SQLITE_JOB_QUEUE_DDL,
+  JobQuotaError,
+  JobRequeueLimitError,
   computeBackoffMs,
   createPostgresJobQueue,
   createSqliteJobQueue,
@@ -28,7 +35,9 @@ import {
   assertSafeDeliveryUrl,
   createEvidenceDeliveryWorker,
   isBlockedAddress,
+  pinnedHttpRequest,
   type LookupFn,
+  type PinnedRequester,
 } from '../src/delivery-worker.js';
 import { ROLE_GROUP_MAP, SESSION_SECRET, claimsFor, mintJwt, startHarness } from './helpers.js';
 
@@ -199,6 +208,53 @@ describe('SQLite durable job queue', () => {
     await q.initSchema();
     expect((await q.enqueue('t', { kind: 'drift-scan', payload: 1 })).job.payload).toBe(1);
   });
+
+  it('migrates an existing cp_jobs table that is missing requeue_count / enqueued_by_role', async () => {
+    const store = new ControlPlaneStore();
+    const q1 = createSqliteJobQueue(store);
+    await q1.initSchema();
+    store.db.exec('ALTER TABLE cp_jobs DROP COLUMN requeue_count');
+    store.db.exec('ALTER TABLE cp_jobs DROP COLUMN enqueued_by_role');
+    const q2 = createSqliteJobQueue(store);
+    await q2.initSchema();
+    expect((await q2.enqueue('t', { kind: 'drift-scan', payload: 1, enqueuedByRole: 'developer' })).job).toMatchObject({ enqueuedByRole: 'developer', requeueCount: 0 });
+    store.close();
+  });
+
+  it('enforces the per-tenant active-job quota, still dedupes idempotent retries, and leaves other tenants alone', async () => {
+    const { queue, store } = await sqliteQueue(fakeClock(), { maxActiveJobsPerTenant: 2 });
+    const a = await queue.enqueue('t1', { kind: 'drift-scan', payload: 1, idempotencyKey: 'k1' });
+    await queue.enqueue('t1', { kind: 'drift-scan', payload: 2 });
+    await expect(queue.enqueue('t1', { kind: 'drift-scan', payload: 3 })).rejects.toBeInstanceOf(JobQuotaError);
+    // Idempotent retry of the first job dedupes without failing the quota check.
+    expect(await queue.enqueue('t1', { kind: 'drift-scan', payload: 999, idempotencyKey: 'k1' })).toEqual({ job: a.job, deduplicated: true });
+    // A different tenant is unaffected by t1's exhaustion.
+    expect((await queue.enqueue('t2', { kind: 'drift-scan', payload: 1 })).deduplicated).toBe(false);
+    expect((await queue.jobCountsByStatus('t1')).PENDING).toBe(2);
+    expect((await queue.jobCountsByStatus('t2')).PENDING).toBe(1);
+    store.close();
+  });
+
+  it('persists enqueuedByRole and increments requeueCount on requeue, failing closed at maxRequeues', async () => {
+    const { queue, store } = await sqliteQueue(fakeClock(), { maxRequeues: 2 });
+    const { job } = await queue.enqueue('t1', { kind: 'drift-scan', payload: {}, maxAttempts: 1, enqueuedByRole: 'developer' });
+    expect((await queue.getJob('t1', job.id))).toMatchObject({ enqueuedByRole: 'developer', requeueCount: 0 });
+
+    const [l1] = await queue.claim({ workerId: 'w' });
+    await queue.fail('t1', job.id, l1!.leaseToken!, 'boom'); // maxAttempts 1 → DLQ
+    expect((await queue.getJob('t1', job.id))!.status).toBe('DLQ');
+    expect((await queue.requeue('t1', job.id))).toMatchObject({ status: 'PENDING', requeueCount: 1, attempt: 0 });
+
+    const [l2] = await queue.claim({ workerId: 'w' });
+    await queue.fail('t1', job.id, l2!.leaseToken!, 'boom', { terminal: true });
+    expect((await queue.requeue('t1', job.id))).toMatchObject({ status: 'PENDING', requeueCount: 2 });
+
+    const [l3] = await queue.claim({ workerId: 'w' });
+    await queue.fail('t1', job.id, l3!.leaseToken!, 'boom', { terminal: true });
+    await expect(queue.requeue('t1', job.id)).rejects.toBeInstanceOf(JobRequeueLimitError);
+    expect((await queue.getJob('t1', job.id))!.requeueCount).toBe(2);
+    store.close();
+  });
 });
 
 describe('Postgres durable job queue (SQL contract)', () => {
@@ -255,13 +311,57 @@ describe('Postgres durable job queue (SQL contract)', () => {
     expect(pg.log.find((l) => l.sql.includes('WITH next_jobs'))!.params[2]).toBe(10);
   });
 
-  it('enqueue dedupes via ON CONFLICT DO NOTHING then reads back the existing job', async () => {
-    const pg = new RecordingPg((sql) => (sql.startsWith('SELECT') ? [row({ status: 'PENDING', idempotency_key: 'k' })] : []));
+  it('dedupes an idempotent retry before the quota check, without issuing an INSERT', async () => {
+    const pg = new RecordingPg((sql) => (sql.startsWith('SELECT * FROM cp_jobs WHERE tenant_id = $1 AND kind') ? [row({ status: 'PENDING', idempotency_key: 'k' })] : []));
     const q = createPostgresJobQueue(pg, { now: () => new Date(T0) });
     const out = await q.enqueue('t1', { kind: 'evidence-delivery', payload: {}, idempotencyKey: 'k' });
     expect(out.deduplicated).toBe(true);
-    expect(pg.log[0]!.sql).toMatch(/ON CONFLICT \(tenant_id, kind, idempotency_key\) WHERE idempotency_key IS NOT NULL DO NOTHING/);
-    expect(pg.log[1]!.params).toEqual(['t1', 'evidence-delivery', 'k']);
+    expect(pg.log).toHaveLength(1);
+    expect(pg.log[0]!.sql).toMatch(/^SELECT \* FROM cp_jobs WHERE tenant_id = \$1 AND kind = \$2 AND idempotency_key = \$3/);
+    expect(pg.log[0]!.params).toEqual(['t1', 'evidence-delivery', 'k']);
+  });
+
+  it('checks the per-tenant active quota before INSERT (status IN PENDING/LEASED), then inserts with ON CONFLICT', async () => {
+    const pg = new RecordingPg((sql) => {
+      if (sql.startsWith('SELECT COUNT(*)')) return [{ n: 3 }];
+      if (sql.startsWith('INSERT INTO cp_jobs')) return [row({ status: 'PENDING' })];
+      return [];
+    });
+    const q = createPostgresJobQueue(pg, { now: () => new Date(T0) });
+    const out = await q.enqueue('t1', { kind: 'evidence-delivery', payload: {}, enqueuedByRole: 'developer' });
+    expect(out.deduplicated).toBe(false);
+    const count = pg.log.find((l) => l.sql.includes('SELECT COUNT(*)'));
+    expect(count!.sql).toMatch(/status IN \('PENDING','LEASED'\)/);
+    expect(count!.params).toEqual(['t1']);
+    const insert = pg.log.find((l) => l.sql.includes('ON CONFLICT'));
+    expect(insert!.sql).toMatch(/ON CONFLICT \(tenant_id, kind, idempotency_key\) WHERE idempotency_key IS NOT NULL DO NOTHING/);
+    expect(insert!.sql).toContain('enqueued_by_role');
+  });
+
+  it('throws JobQuotaError when the tenant is at the active-job quota (Postgres)', async () => {
+    const pg = new RecordingPg((sql) => (sql.startsWith('SELECT COUNT(*)') ? [{ n: 2 }] : []));
+    const q = createPostgresJobQueue(pg, { now: () => new Date(T0), maxActiveJobsPerTenant: 2 });
+    await expect(q.enqueue('t1', { kind: 'drift-scan', payload: {} })).rejects.toBeInstanceOf(JobQuotaError);
+    const count = pg.log.find((l) => l.sql.includes('SELECT COUNT(*)'));
+    expect(count!.params).toEqual(['t1']);
+  });
+
+  it('throws JobRequeueLimitError when requeue_count reaches maxRequeues (Postgres)', async () => {
+    const pg = new RecordingPg((sql) => (sql.startsWith('SELECT * FROM cp_jobs WHERE tenant_id = $1 AND id = $2') ? [row({ status: 'DLQ', requeue_count: 5 })] : []));
+    const q = createPostgresJobQueue(pg, { now: () => new Date(T0), maxRequeues: 5 });
+    await expect(q.requeue('t1', 'j1')).rejects.toBeInstanceOf(JobRequeueLimitError);
+    // The guard is enforced atomically in the UPDATE, not between a SELECT and the increment.
+    const upd = pg.log.find((l) => l.sql.includes('requeue_count = requeue_count + 1'));
+    expect(upd!.sql).toMatch(/AND requeue_count < \$4/);
+    expect(upd!.params).toEqual([new Date(T0).toISOString(), 't1', 'j1', 5]);
+  });
+
+  it('initSchema issues migration ALTER TABLE for a pre-existing table missing the new columns', async () => {
+    const pg = new RecordingPg();
+    const q = createPostgresJobQueue(pg);
+    await q.initSchema();
+    expect(pg.log.some((l) => l.sql.includes('ALTER TABLE cp_jobs ADD COLUMN IF NOT EXISTS enqueued_by_role'))).toBe(true);
+    expect(pg.log.some((l) => l.sql.includes('ALTER TABLE cp_jobs ADD COLUMN IF NOT EXISTS requeue_count'))).toBe(true);
   });
 });
 
@@ -294,9 +394,10 @@ describe('assertSafeDeliveryUrl', () => {
       '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '100.127.255.254', '0.0.0.0', '224.0.0.1', '255.255.255.255', '198.18.0.1',
       '::1', '::', 'fe80::1', 'fe80::1%eth0', 'fc00::1', 'fd00:ec2::254', '::ffff:127.0.0.1', '::ffff:169.254.169.254', '::ffff:7f00:1', '::127.0.0.1',
       '2002:7f00:1::', '64:ff9b::a9fe:a9fe', '64:ff9b:1::1', '2001::1', 'ff02::1', 'not-an-ip',
+      '100::1', '100::ffff', '2001:2::1', '2001:2::ffff',
     ];
     for (const ip of blocked) expect(isBlockedAddress(ip), ip).toBe(true);
-    for (const ip of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) expect(isBlockedAddress(ip), ip).toBe(false);
+    for (const ip of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700:4700::1111', '::ffff:8.8.8.8', '2001:3::1', '2001:4860:4860::8888']) expect(isBlockedAddress(ip), ip).toBe(false);
 
     for (const address of ['10.0.0.5', '169.254.169.254', 'fd00:ec2::254']) {
       const lookup: LookupFn = async () => [{ address: '93.184.216.34', family: 4 }, { address, family: address.includes(':') ? 6 : 4 }];
@@ -312,6 +413,21 @@ describe('assertSafeDeliveryUrl', () => {
     };
     await expect(assertSafeDeliveryUrl('https://siem.example.com/', ['siem.example.com'], { lookup: failing })).rejects.toMatchObject({ retryable: true });
     await expect(assertSafeDeliveryUrl('https://evil.io/', ['siem.example.com'])).rejects.toMatchObject({ retryable: false });
+  });
+
+  it('enforces the default port allowlist (443 https / 80 http) and an explicit override, failing closed', async () => {
+    const ok = (u: string, opts: Parameters<typeof assertSafeDeliveryUrl>[2] = {}) => assertSafeDeliveryUrl(u, ['siem.example.com'], { lookup: publicLookup, ...opts });
+    await expect(ok('https://siem.example.com/')).resolves.toBeDefined(); // default port 443
+    await expect(ok('https://siem.example.com:443/')).resolves.toBeDefined();
+    await expect(ok('https://siem.example.com:8443/')).rejects.toMatchObject({ retryable: false });
+    await expect(ok('https://siem.example.com:8080/')).rejects.toThrow(/port 8080 is not in the delivery allowlist/);
+    await expect(ok('https://siem.example.com:8443/', { allowedPorts: [443, 8443] })).resolves.toBeDefined();
+    await expect(ok('http://siem.example.com/', { allowInsecureHttp: true })).resolves.toBeDefined(); // default port 80
+    await expect(ok('http://siem.example.com:8080/', { allowInsecureHttp: true })).rejects.toMatchObject({ retryable: false });
+    await expect(ok('http://siem.example.com:8080/', { allowInsecureHttp: true, allowedPorts: [8080] })).resolves.toBeDefined();
+    const r = await ok('https://siem.example.com/');
+    expect(r.resolved).toEqual([{ address: '93.184.216.34', family: 4 }]);
+    expect(r.addresses).toEqual(['93.184.216.34']);
   });
 });
 
@@ -546,6 +662,64 @@ describe('evidence delivery worker', () => {
   });
 });
 
+// ── DNS-pinned delivery transport ───────────────────────────────────────────
+
+describe('DNS-pinned delivery transport', () => {
+  it('pinnedHttpRequest connects to the vetted address via lookup (no DNS re-resolution) and drains the body', async () => {
+    const urls: string[] = [];
+    const server = createServer((req, res) => {
+      urls.push(req.url ?? '');
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(202, { 'x-request-id': 'req-1' });
+        res.end('drained-body');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const result = await pinnedHttpRequest({
+        url: new URL(`http://unresolvable.invalid:${port}/ingest`),
+        resolved: [{ address: '127.0.0.1', family: 4 }],
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"a":1}',
+        timeoutMs: 5000,
+      });
+      expect(result).toEqual({ status: 202, requestId: 'req-1' });
+      expect(urls).toEqual(['/ingest']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('worker (no fetchImpl) pins the vetted address into the requester and resolves DNS exactly once', async () => {
+    const clock = fakeClock();
+    const store = new ControlPlaneStore();
+    const keyring = new TenantKeyring();
+    provisionTenant(store, keyring, { id: 't1', name: 'Acme' });
+    const queue = createSqliteJobQueue(store, { now: clock.now, rng: () => 0.5 });
+    await queue.initSchema();
+    const lookupImpl: LookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
+    const lookupSpy = vi.fn(lookupImpl);
+    let seen: { url: URL; resolved: ReadonlyArray<{ address: string; family: number }> } | undefined;
+    const requester: PinnedRequester = async (input) => {
+      seen = { url: input.url, resolved: input.resolved };
+      return { status: 200, requestId: 'ext-1' };
+    };
+    const worker = createEvidenceDeliveryWorker({
+      queue, keyring, lookup: lookupSpy, requester, now: clock.now,
+      allowedHosts: () => ['siem.acme.example'],
+    });
+    const { job } = await queue.enqueue('t1', { kind: 'evidence-delivery', payload: { targetUrl: 'https://siem.acme.example/ingest', sinkKind: 'siem', body: {} } });
+    expect((await worker.processOnce()).delivered).toBe(1);
+    expect(lookupSpy).toHaveBeenCalledTimes(1);
+    expect(seen!.resolved).toEqual([{ address: '93.184.216.34', family: 4 }]);
+    expect(seen!.url.hostname).toBe('siem.acme.example');
+    expect((await queue.getJob('t1', job.id))!.status).toBe('SUCCEEDED');
+    store.close();
+  });
+});
+
 // ── REST API ─────────────────────────────────────────────────────────────────
 
 describe('job + delivery REST API', () => {
@@ -665,5 +839,66 @@ describe('job + delivery REST API', () => {
     expect((await call('GET', '/api/v1/deliveries/rcpt-1', tok.bAdmin)).status).toBe(404);
     expect((await call('GET', '/api/v1/deliveries', tok.bAdmin)).body).toEqual({ receipts: [] });
     expect((await call('GET', `/api/v1/jobs/${job.id}`, tok.aViewer)).body.receipts).toEqual([receipt]);
+  });
+
+  it('persists enqueuedByRole from the authenticated actor and returns it via GET /api/v1/jobs/:id', async () => {
+    const created = await call('POST', '/api/v1/jobs', tok.aReviewer, { kind: 'drift-scan', payload: {} });
+    expect(created.status).toBe(201);
+    const id = created.body.job.id as string;
+    const got = await call('GET', `/api/v1/jobs/${id}`, tok.aViewer);
+    expect(got.body.job).toMatchObject({ id, enqueuedByRole: 'security-reviewer', requeueCount: 0 });
+  });
+
+  it('maps JobQuotaError to HTTP 429 and JobRequeueLimitError to HTTP 409', async () => {
+    const s2 = new ControlPlaneStore();
+    const keyring = new TenantKeyring();
+    provisionTenant(s2, keyring, { id: 'tenant-a', name: 'a' });
+    const idp: TrustedIdpConfig = { issuer: 'https://idp.tenant-a.example', tenantId: 'tenant-a', algorithm: 'HS256', sharedSecret: 'idp-tenant-a-shared-secret-0123456789abcdef', audience: 'arx-control-plane', groupRoleMap: ROLE_GROUP_MAP };
+    const q = createSqliteJobQueue(s2, { maxActiveJobsPerTenant: 1, maxRequeues: 0 });
+    await q.initSchema();
+    const cp = createControlPlaneServer({ store: s2, keyring, sessionSecret: SESSION_SECRET, trustedIdps: [idp], jobQueue: q });
+    const { url: u2 } = await cp.listen(0, '127.0.0.1');
+    try {
+      const assertion = mintJwt({ alg: 'HS256', secret: idp.sharedSecret! }, claimsFor(idp, 'a-reviewer', 'security-reviewer'));
+      const token = ((await fetch(`${u2}/api/v1/auth/sso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assertion }) }).then((r) => r.json())) as { token: string }).token;
+      const post = (body: unknown) => fetch(`${u2}/api/v1/jobs`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+      const first = await post({ kind: 'drift-scan', payload: 1 });
+      expect(first.status).toBe(201);
+      const jobId = ((await first.json()) as { job: { id: string } }).job.id;
+      expect((await post({ kind: 'drift-scan', payload: 2 })).status).toBe(429);
+
+      // A DLQ job with requeueCount already at the limit (maxRequeues 0) fails the retry with 409.
+      const [leased] = await q.claim({ workerId: 'w' });
+      await q.fail('tenant-a', jobId, leased!.leaseToken!, 'boom', { terminal: true });
+      const retry = await fetch(`${u2}/api/v1/jobs/${jobId}/retry`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      expect(retry.status).toBe(409);
+    } finally {
+      await cp.close();
+      s2.close();
+    }
+  });
+});
+
+// ── store factory + job queue wiring ────────────────────────────────────────
+
+describe('store factory + job queue wiring', () => {
+  it('createControlPlaneStoreFromEnv defaults to sqlite and createJobQueueForHandle selects the SQLite queue', async () => {
+    const handle = await createControlPlaneStoreFromEnv({});
+    expect(handle.backend).toBe('sqlite');
+    const q = createJobQueueForHandle(handle);
+    await q.initSchema();
+    expect((await q.enqueue('t', { kind: 'drift-scan', payload: 1 })).job.id).toBeDefined();
+    handle.store.close();
+  });
+
+  it('createJobQueueForHandle selects the Postgres queue for a postgres handle (bound $n params)', async () => {
+    const log: string[] = [];
+    const pg: PgQueryExecutor = { query: async (sql) => { log.push(sql); return { rows: [], rowCount: 0 }; } };
+    const store = new PostgresControlPlaneStore(pg);
+    const q = createJobQueueForHandle({ backend: 'postgres', store, executor: pg });
+    await expect(q.enqueue('t', { kind: 'drift-scan', payload: 1 })).rejects.toThrow(/enqueue conflict/);
+    expect(log.some((sql) => sql.includes('$1'))).toBe(true);
+    expect(log.some((sql) => sql.includes('SELECT COUNT(*)'))).toBe(true);
   });
 });

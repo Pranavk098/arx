@@ -12,9 +12,9 @@ import { readFileSync } from 'node:fs';
 import { TenantKeyring } from './approvals.js';
 import type { TrustedIdpConfig } from './auth.js';
 import { createEvidenceDeliveryWorker } from './delivery-worker.js';
-import { createSqliteJobQueue } from './job-queue.js';
 import { createControlPlaneServer } from './server.js';
 import { ControlPlaneStore } from './store.js';
+import { createControlPlaneStoreFromEnv, createJobQueueForHandle } from './store-factory.js';
 import { createControlPlaneWormAdapter, parseWormConfigFromEnv, type ControlPlaneWormAdapter } from './worm-sink.js';
 
 interface FileConfig {
@@ -41,21 +41,28 @@ try {
   process.exit(1);
 }
 
-const store = new ControlPlaneStore(env.ARX_CP_DB ?? 'control-plane.sqlite');
-const jobQueue = createSqliteJobQueue(store);
+const sqlitePath = env.ARX_CP_DB ?? 'control-plane.sqlite';
+const handle = await createControlPlaneStoreFromEnv(env, sqlitePath);
+const jobQueue = createJobQueueForHandle(handle);
 await jobQueue.initSchema();
+
+// The HTTP server's request paths are synchronous (`node:sqlite`); on the Postgres backend the
+// durable job queue + delivery worker run on the shared Postgres pool, while the request store
+// stays a single-writer SQLite store for low-latency auth/registry reads.
+const requestStore = handle.backend === 'sqlite' ? handle.store : new ControlPlaneStore(sqlitePath);
+
 const deliveryWorker = createEvidenceDeliveryWorker({
   queue: jobQueue,
   keyring,
   workerId: `cp-${process.pid}`,
   allowedHosts: (tenantId) => config.deliveryAllowedHosts?.[tenantId] ?? [],
-  onAudit: (tenantId, event) => {
-    store.appendAudit(tenantId, { actorId: `worker:cp-${process.pid}`, action: event.action, resource: event.resource, detail: event.detail });
+  onAudit: async (tenantId, event) => {
+    await handle.store.appendAudit(tenantId, { actorId: `worker:cp-${process.pid}`, action: event.action, resource: event.resource, detail: event.detail });
   },
 });
 if (env.ARX_CP_DELIVERY_WORKER !== 'off') deliveryWorker.start(Number(env.ARX_CP_DELIVERY_POLL_MS ?? 2_000));
 
-const cp = createControlPlaneServer({ store, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [], worm, jobQueue });
+const cp = createControlPlaneServer({ store: requestStore, keyring, sessionSecret: secret, trustedIdps: config.trustedIdps ?? [], worm, jobQueue });
 const { url } = await cp.listen(Number(env.ARX_CP_PORT ?? 8080), env.ARX_CP_HOST ?? '127.0.0.1');
 console.log(`ARX control plane listening on ${url} (WORM evidence: ${worm.mode})`);
 
@@ -63,10 +70,11 @@ const shutdown = (): void => {
   void cp
     .close()
     .then(() => deliveryWorker.stop(10_000))
-    .finally(() => {
-      store.close();
-      process.exit(0);
-    });
+    .then(async () => {
+      requestStore.close();
+      if (handle.backend === 'postgres') await handle.store.close();
+    })
+    .finally(() => process.exit(0));
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

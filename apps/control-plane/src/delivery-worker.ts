@@ -8,12 +8,14 @@
  * 6to4, Teredo or NAT64 address. Redirects are never followed (`redirect: 'manual'`): any 3xx
  * is a terminal security failure, so an allowlisted host cannot pivot the request elsewhere.
  *
- * Residual risk: `fetchImpl` resolves the host again on connect, so a DNS answer that flips
- * between the check and the connect (rebinding) is not pinned here; deploy behind an egress
- * proxy / network policy for defense in depth.
+ * DNS-rebinding TOCTOU is closed by default: the vetted `{ address, family }` from the check is
+ * pinned into the connect step (`node:http`/`node:https` `request()` with a custom `lookup`), so
+ * the host is never re-resolved on connect. An injected `fetchImpl` (unit tests) skips the pin.
  */
 import { sign } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { request as httpRequest, type ClientRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
@@ -40,6 +42,8 @@ export interface SafeUrlOptions {
   /** Test-only escape hatch: permit `http:` URLs. */
   allowInsecureHttp?: boolean;
   lookup?: LookupFn;
+  /** Destination-port allowlist; defaults to `[443]` (https) or `[80]` (http). */
+  allowedPorts?: readonly number[];
 }
 
 function ipv4ToInt(ip: string): number {
@@ -100,6 +104,8 @@ function isBlockedIpv6(ip: string): boolean {
   if (a === 0x2002) return true; // 6to4
   if (a === 0x2001 && b === 0x0000) return true; // Teredo
   if (a === 0x2001 && b === 0x0db8) return true; // documentation
+  if (a === 0x0100 && b === 0 && g[2] === 0 && g[3] === 0) return true; // 100::/64 RFC 6666 discard-only
+  if (a === 0x2001 && b === 0x0002 && g[2] === 0) return true; // 2001:2::/48 RFC 5180 benchmarking
   if ((a & 0xfe00) === 0xfc00) return true; // ULA fc00::/7 (incl. fd00:ec2::254 IMDS)
   if ((a & 0xffc0) === 0xfe80) return true; // link-local
   if ((a & 0xffc0) === 0xfec0) return true; // site-local (deprecated)
@@ -132,7 +138,15 @@ function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
  * allowlist (exact, or `*.example.com` for subdomains; empty allowlist denies all), and a fresh
  * DNS lookup whose every answer must be a public unicast address.
  */
-export async function assertSafeDeliveryUrl(rawUrl: string, allowedHosts: readonly string[], opts: SafeUrlOptions = {}): Promise<{ url: URL; addresses: string[] }> {
+export interface SafeDeliveryUrlResult {
+  url: URL;
+  /** Vetted addresses (backward-compatible string list). */
+  addresses: string[];
+  /** Vetted `{ address, family }` pairs to pin into the connect step (closes the DNS-rebinding TOCTOU). */
+  resolved: ReadonlyArray<{ address: string; family: number }>;
+}
+
+export async function assertSafeDeliveryUrl(rawUrl: string, allowedHosts: readonly string[], opts: SafeUrlOptions = {}): Promise<SafeDeliveryUrlResult> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -141,6 +155,9 @@ export async function assertSafeDeliveryUrl(rawUrl: string, allowedHosts: readon
   }
   if (url.protocol !== 'https:' && !(opts.allowInsecureHttp === true && url.protocol === 'http:')) throw new DeliveryUrlError(`scheme ${url.protocol} not allowed; https required`);
   if (url.username || url.password) throw new DeliveryUrlError('credentials in delivery URL are not allowed');
+  const allowedPorts = opts.allowedPorts ?? (url.protocol === 'https:' ? [443] : [80]);
+  const effectivePort = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
+  if (!allowedPorts.includes(effectivePort)) throw new DeliveryUrlError(`port ${effectivePort} is not in the delivery allowlist`);
   if (allowedHosts.length === 0) throw new DeliveryUrlError('tenant has no allowed delivery hosts');
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!hostAllowed(host, allowedHosts)) throw new DeliveryUrlError(`host ${host} is not in the tenant delivery allowlist`);
@@ -159,7 +176,85 @@ export async function assertSafeDeliveryUrl(rawUrl: string, allowedHosts: readon
   for (const a of answers) {
     if (isBlockedAddress(a.address)) throw new DeliveryUrlError(`host ${host} resolves to a disallowed address ${a.address}`);
   }
-  return { url, addresses: answers.map((a) => a.address) };
+  return { url, addresses: answers.map((a) => a.address), resolved: answers };
+}
+
+export interface PinnedRequesterInput {
+  url: URL;
+  /** Vetted addresses from `assertSafeDeliveryUrl` — pinned into the connect step, never re-resolved. */
+  resolved: ReadonlyArray<{ address: string; family: number }>;
+  headers: Record<string, string>;
+  body: string;
+  timeoutMs: number;
+}
+
+export interface PinnedDeliveryResponse {
+  status: number;
+  requestId: string | null;
+}
+
+export type PinnedRequester = (input: PinnedRequesterInput) => Promise<PinnedDeliveryResponse>;
+
+/**
+ * Default delivery transport: `node:http`/`node:https` `request()` with a custom `lookup` that
+ * returns the vetted address (no DNS re-resolution), `servername` for TLS SNI/cert verification,
+ * no redirects and a fully drained response body. Only the status and `x-request-id` are consumed.
+ */
+export async function pinnedHttpRequest(input: PinnedRequesterInput): Promise<PinnedDeliveryResponse> {
+  const { url, resolved, headers, body, timeoutMs } = input;
+  const secure = url.protocol === 'https:';
+  const port = url.port ? Number(url.port) : secure ? 443 : 80;
+  const addr = resolved[0];
+  if (!addr) throw new Error('no vetted address available to pin');
+  const signal = AbortSignal.timeout(timeoutMs);
+  const requestHeaders = { ...headers, Host: url.host, 'Content-Length': Buffer.byteLength(body) };
+  // `node:http` requests with `all: true`, so the custom lookup returns the pinned address as a
+  // one-element array; it never consults DNS, closing the DNS-rebinding TOCTOU on connect.
+  const lookup = (_hostname: string, options: { all?: boolean }, callback: (err: Error | null, address: string | Array<{ address: string; family: number }>, family?: number) => void): void =>
+    options.all ? callback(null, [{ address: addr.address, family: addr.family }]) : callback(null, addr.address, addr.family);
+  const req: ClientRequest = secure
+    ? httpsRequest({
+        hostname: url.hostname,
+        port,
+        path: `${url.pathname}${url.search}`,
+        method: 'POST',
+        agent: false,
+        headers: requestHeaders,
+        servername: url.hostname,
+        lookup,
+        signal,
+      })
+    : httpRequest({
+        hostname: url.hostname,
+        port,
+        path: `${url.pathname}${url.search}`,
+        method: 'POST',
+        agent: false,
+        headers: requestHeaders,
+        lookup,
+        signal,
+      });
+  return new Promise<PinnedDeliveryResponse>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      req.destroy();
+      reject(err);
+    };
+    signal.addEventListener('abort', () => fail(new Error(`delivery request timed out after ${timeoutMs}ms`)));
+    req.on('response', (res) => {
+      res.resume(); // drain the body; only the status + x-request-id are consumed
+      res.on('end', () => {
+        if (settled) return;
+        settled = true;
+        resolve({ status: res.statusCode ?? 0, requestId: typeof res.headers['x-request-id'] === 'string' ? res.headers['x-request-id'] : null });
+      });
+      res.on('error', fail);
+    });
+    req.on('error', fail);
+    req.end(body);
+  });
 }
 
 // ── worker ───────────────────────────────────────────────────────────────────
@@ -210,8 +305,11 @@ export interface EvidenceDeliveryWorkerOptions {
   deliveryKeyring?: TenantKeyring;
   signer?: (tenantId: string, data: Buffer) => string;
   fetchImpl?: typeof fetch;
+  /** Injects the pinned connect step; defaults to `pinnedHttpRequest`. */
+  requester?: PinnedRequester;
   lookup?: LookupFn;
   allowInsecureHttp?: boolean;
+  allowedPorts?: readonly number[];
   workerId?: string;
   requestTimeoutMs?: number;
   leaseMs?: number;
@@ -241,6 +339,14 @@ type Outcome =
   | { kind: 'delivered'; httpStatus: number; externalId: string | null }
   | { kind: 'error'; terminal: boolean; httpStatus: number | null; error: string; unsigned?: boolean };
 
+/** Maps a plain HTTP status (no redirect-following) to the delivery outcome shared by both transports. */
+function classifyDeliveryStatus(status: number, requestId: string | null): Outcome {
+  if (status >= 200 && status < 300) return { kind: 'delivered', httpStatus: status, externalId: requestId };
+  if (status >= 300 && status < 400) return { kind: 'error', terminal: true, httpStatus: status, error: 'redirect refused (security policy)' };
+  const retryable = status >= 500 || status === 408 || status === 429;
+  return { kind: 'error', terminal: !retryable, httpStatus: status, error: `HTTP ${status}` };
+}
+
 function parsePayload(p: unknown): EvidenceDeliveryPayload | null {
   if (typeof p !== 'object' || p === null) return null;
   const o = p as Record<string, unknown>;
@@ -260,7 +366,9 @@ export function createEvidenceDeliveryWorker(opts: EvidenceDeliveryWorkerOptions
       // A failing error sink must not break the poll loop.
     }
   };
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  // When no mock `fetchImpl` is injected, the DNS-pinned transport is the default.
+  const fetchImpl = opts.fetchImpl;
+  const requester = opts.requester ?? pinnedHttpRequest;
   const clock = opts.now ?? (() => new Date());
   const workerId = opts.workerId ?? `delivery-${randomUUID()}`;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 10_000;
@@ -276,41 +384,51 @@ export function createEvidenceDeliveryWorker(opts: EvidenceDeliveryWorkerOptions
     } catch (err) {
       return { kind: 'error', terminal: true, unsigned: true, httpStatus: null, error: `signing key unavailable for tenant ${job.tenantId}: ${err instanceof Error ? err.message : String(err)}` };
     }
+    let safe: SafeDeliveryUrlResult;
     try {
-      await assertSafeDeliveryUrl(payload.targetUrl, await opts.allowedHosts(job.tenantId), {
+      safe = await assertSafeDeliveryUrl(payload.targetUrl, await opts.allowedHosts(job.tenantId), {
         ...(opts.lookup ? { lookup: opts.lookup } : {}),
         ...(opts.allowInsecureHttp ? { allowInsecureHttp: true } : {}),
+        ...(opts.allowedPorts ? { allowedPorts: opts.allowedPorts } : {}),
       });
     } catch (err) {
       if (err instanceof DeliveryUrlError) return { kind: 'error', terminal: !err.retryable, httpStatus: null, error: `unsafe delivery target: ${err.message}` };
       throw err;
     }
-    let res: Response;
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-ARX-Payload-SHA256': payloadSha256,
+      'X-ARX-Signature': signatureB64,
+      'X-ARX-Signature-Context': DELIVERY_SIGNATURE_CONTEXT_HEADER,
+      'X-ARX-Tenant': job.tenantId,
+      'Idempotency-Key': job.idempotencyKey ?? job.id,
+    };
+    if (fetchImpl) {
+      let res: Response;
+      try {
+        res = await fetchImpl(payload.targetUrl, {
+          method: 'POST',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(requestTimeoutMs),
+          headers,
+          body: canonical,
+        });
+      } catch (err) {
+        return { kind: 'error', terminal: false, httpStatus: null, error: `network error: ${err instanceof Error ? err.message : String(err)}` };
+      }
+      await res.body?.cancel().catch(() => undefined);
+      // `redirect: 'manual'` surfaces 3xx (or an opaque redirect, status 0): never follow it.
+      if (res.type === 'opaqueredirect') return { kind: 'error', terminal: true, httpStatus: res.status || null, error: 'redirect refused (security policy)' };
+      return classifyDeliveryStatus(res.status, res.headers.get('x-request-id'));
+    }
+    // DNS-pinned transport: the vetted address from the check is handed directly to the connect step.
+    let result: PinnedDeliveryResponse;
     try {
-      res = await fetchImpl(payload.targetUrl, {
-        method: 'POST',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(requestTimeoutMs),
-        headers: {
-          'Content-Type': 'application/json',
-          'X-ARX-Payload-SHA256': payloadSha256,
-          'X-ARX-Signature': signatureB64,
-          'X-ARX-Signature-Context': DELIVERY_SIGNATURE_CONTEXT_HEADER,
-          'X-ARX-Tenant': job.tenantId,
-          'Idempotency-Key': job.idempotencyKey ?? job.id,
-        },
-        body: canonical,
-      });
+      result = await requester({ url: safe.url, resolved: safe.resolved, headers, body: canonical, timeoutMs: requestTimeoutMs });
     } catch (err) {
       return { kind: 'error', terminal: false, httpStatus: null, error: `network error: ${err instanceof Error ? err.message : String(err)}` };
     }
-    await res.body?.cancel().catch(() => undefined);
-    const status = res.status;
-    if (status >= 200 && status < 300) return { kind: 'delivered', httpStatus: status, externalId: res.headers.get('x-request-id') };
-    // `redirect: 'manual'` surfaces 3xx (or an opaque redirect, status 0): never follow it.
-    if ((status >= 300 && status < 400) || res.type === 'opaqueredirect') return { kind: 'error', terminal: true, httpStatus: status || null, error: 'redirect refused (security policy)' };
-    const retryable = status >= 500 || status === 408 || status === 429;
-    return { kind: 'error', terminal: !retryable, httpStatus: status, error: `HTTP ${status}` };
+    return classifyDeliveryStatus(result.status, result.requestId);
   }
 
   async function persistReceipt(job: Job, payload: EvidenceDeliveryPayload | null, payloadSha256: string, status: DeliveryStatus, outcome: Outcome): Promise<DeliveryReceipt> {
