@@ -301,7 +301,7 @@ describe('E1.1 signed remediation playbooks', () => {
 
 // ============================================================================ verified playbook bundle brand
 
-describe('E1.1 verified playbook bundle brand (module-private symbol)', () => {
+describe('E1.1 verified playbook bundle registry (module-private WeakSet)', () => {
   it('brands BUILTIN and verified bundles; rejects forged, copied, cloned and JSON payloads', () => {
     expect(isVerifiedPlaybookBundle(BUILTIN_PLAYBOOK_BUNDLE)).toBe(true);
 
@@ -338,7 +338,7 @@ describe('E1.1 verified playbook bundle brand (module-private symbol)', () => {
 
     expect(playbookPayloadSha256(verified)).toBe(playbookPayloadSha256(BUILTIN_PLAYBOOK_BUNDLE));
 
-    // The brand is a non-enumerable symbol, invisible to Object.keys and JSON.stringify.
+    // Verified-bundle membership lives in a module-private WeakSet; own keys and JSON are untouched.
     expect(Object.keys(BUILTIN_PLAYBOOK_BUNDLE)).toEqual(['schema', 'bundleVersion', 'entries']);
     expect(Object.keys(verified)).toEqual(['schema', 'bundleVersion', 'entries']);
     expect(JSON.stringify(BUILTIN_PLAYBOOK_BUNDLE)).toBe(JSON.stringify(structuredClone(BUILTIN_PLAYBOOK_BUNDLE)));
@@ -348,6 +348,33 @@ describe('E1.1 verified playbook bundle brand (module-private symbol)', () => {
     expect(isVerifiedPlaybookBundle({ ...BUILTIN_PLAYBOOK_BUNDLE })).toBe(false);
     expect(isVerifiedPlaybookBundle(structuredClone(BUILTIN_PLAYBOOK_BUNDLE))).toBe(false);
     expect(isVerifiedPlaybookBundle(JSON.parse(JSON.stringify(verified)))).toBe(false);
+  });
+
+  it('cannot be harvested or forged via reflection, copied descriptors, or prototype chain', () => {
+    const { publicKeyPem, privateKeyPem } = genEd25519Pem();
+    const signed = signPlaybookBundle(BUILTIN_PLAYBOOK_BUNDLE, privateKeyPem);
+    const verified = verifyPlaybookBundle(signed, publicKeyPem);
+    expect(verified.ok).toBe(true);
+    expect(verified.bundle).toBeDefined();
+
+    // No own symbol properties to harvest from either built-in or verified bundles.
+    expect(Object.getOwnPropertySymbols(BUILTIN_PLAYBOOK_BUNDLE)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(verified.bundle!)).toEqual([]);
+
+    // Copy every own key/descriptor (including any symbols) onto a fresh object and freeze it.
+    const descForged = Object.create(Object.getPrototypeOf(BUILTIN_PLAYBOOK_BUNDLE)) as Record<PropertyKey, unknown>;
+    for (const key of Reflect.ownKeys(BUILTIN_PLAYBOOK_BUNDLE)) {
+      Object.defineProperty(descForged, key, Object.getOwnPropertyDescriptor(BUILTIN_PLAYBOOK_BUNDLE, key)!);
+    }
+    Object.freeze(descForged);
+
+    // Prototype-chain forgery inheriting from a verified bundle.
+    const protoForged = Object.create(BUILTIN_PLAYBOOK_BUNDLE) as unknown;
+
+    expect(isVerifiedPlaybookBundle(descForged)).toBe(false);
+    expect(isVerifiedPlaybookBundle(protoForged)).toBe(false);
+    expect(() => assertVerifiedPlaybookBundle(descForged)).toThrow(PlaybookIntegrityError);
+    expect(() => assertVerifiedPlaybookBundle(protoForged)).toThrow(PlaybookIntegrityError);
   });
 });
 

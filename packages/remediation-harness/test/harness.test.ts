@@ -256,6 +256,24 @@ describe('verified playbook bundle fail-closed gate (E6-21)', () => {
     expect(accepted.harnessRejectionReasons.filter((r) => r.startsWith('playbooks:'))).toEqual([]);
     expect(accepted.verdict).toBe('VERIFIED');
   });
+
+  it('rejects reflection-copied and prototype-chain forged bundles before any LLM call', async () => {
+    const descForged = Object.create(Object.getPrototypeOf(BUILTIN_PLAYBOOK_BUNDLE)) as Record<PropertyKey, unknown>;
+    for (const key of Reflect.ownKeys(BUILTIN_PLAYBOOK_BUNDLE)) {
+      Object.defineProperty(descForged, key, Object.getOwnPropertyDescriptor(BUILTIN_PLAYBOOK_BUNDLE, key)!);
+    }
+    Object.freeze(descForged);
+    const protoForged = Object.create(BUILTIN_PLAYBOOK_BUNDLE) as Record<PropertyKey, unknown>;
+
+    for (const forged of [descForged, protoForged]) {
+      const rejected = await runRemediationHarness(
+        awsInput(makeAwsFixture(), { playbooks: forged as unknown as typeof BUILTIN_PLAYBOOK_BUNDLE }),
+      );
+      expect(rejected.verdict).toBe('REJECTED');
+      expect(rejected.llmCalls).toBe(0);
+      expect(rejected.harnessRejectionReasons.some((r) => r.startsWith('playbooks:'))).toBe(true);
+    }
+  });
 });
 
 // ===================================================================================== A1–A10
