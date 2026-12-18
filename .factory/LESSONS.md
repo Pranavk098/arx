@@ -44,3 +44,15 @@
 - **Root Cause:** Sending mechanical tasks to flagship models or waking scheduled bots with no pending work.
 - **Permanent Rule:** Gate every scheduled automation with `$0` `.factory/scripts/precheck.mjs`, spread OpenCode Go Plus workers across DeepSeek / GLM / Qwen / Kimi / GPT-Luna pools, never use `*-contributor` tiers on private code, and always run automations with `--runs-in new`.
 - **Automated Guard:** Yes (`.factory/scripts/budget-guard.mjs` + `.factory/scripts/precheck.mjs`).
+
+### L-006 · 2026-12-16 · Dry-Run #1 Validation (`E6-23` / PR #29)
+- **Trigger:** First full autonomous loop (`chief -> opencode-go/deepseek-v4.1-flash worker -> verify-pr -> uno -> Founder merge`).
+- **Root Cause:** N/A (positive calibration baseline).
+- **Permanent Rule:** Keep worker specs tight and single-purpose with explicit `ALLOWED_PATHS` and `verify-pr.mjs --quick` in the worker loop + full `verify-pr.mjs` in `uno` — this shipped PR #29 cleanly in <5 minutes with ~0% OpenCode session impact and +1% Claude weekly impact (now moved to `opencode-go/qwen3.8-max` for automated `uno` runs).
+- **Automated Guard:** Yes (`.factory/scripts/verify-pr.mjs` + Orca bot automations).
+
+### L-007 · 2026-12-16 · Test Hygiene / Background Git Processes
+- **Trigger:** `verify (ubuntu-latest)` failed on run 49935323373 (PR #30 commit `d74517d`, docs-only): `git-pr.test.ts > publishVerifiedPr: fail-closed gates > dryRun validates everything…` — before/after `snapshotTree` diff was a single transient `.git/objects/maintenance.lock`.
+- **Root Cause:** `snapshotTree` deep-hashes all of `.git/` (including lock files); modern git spawns background `maintenance` on ubuntu runners, creating/removing `.git/objects/maintenance.lock` mid-test. Flake, not a regression.
+- **Permanent Rule:** Fixtures that snapshot `.git` internals must disable background git work at setup (`maintenance.auto=false`, `gc.auto=0`), and snapshot helpers must ignore transient `.git/**/*.lock` entries. Never deep-equal a raw `.git` tree without excluding lock files.
+- **Automated Guard:** Yes (`packages/remediation-harness/test/helpers.ts` `snapshotTree` + fixture config in `packages/remediation-harness/test/git-pr.test.ts`).

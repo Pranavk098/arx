@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -64,9 +64,16 @@ async function verifiedResult(dir: string): Promise<RemediationHarnessResult> {
   return runRemediationHarness(awsInput(dir));
 }
 
+/** Disable background git maintenance/gc so snapshotTree never races transient `.git` lock files. */
+function disableBackgroundGit(dir: string): void {
+  git(dir, 'config', 'maintenance.auto', 'false');
+  git(dir, 'config', 'gc.auto', '0');
+}
+
 /** git init + commit the fixture's current (before) files in place, on `main`. */
 function initRepo(dir: string): void {
   git(dir, 'init', '-b', 'main');
+  disableBackgroundGit(dir);
   git(dir, 'config', 'user.name', 'test');
   git(dir, 'config', 'user.email', 'test@example.com');
   git(dir, 'config', 'core.autocrlf', 'false');
@@ -79,10 +86,12 @@ function makeRemote(fixture: string): { base: string; bare: string; clone: strin
   const base = mkdtempSync(path.join(tmpdir(), 'arx-pr-'));
   const bare = path.join(base, 'bare.git');
   git(base, 'init', '--bare', '-b', 'main', bare);
+  disableBackgroundGit(bare);
 
   const seed = path.join(base, 'seed');
   cpSync(fixture, seed, { recursive: true });
   git(seed, 'init', '-b', 'main');
+  disableBackgroundGit(seed);
   git(seed, 'config', 'user.name', 'test');
   git(seed, 'config', 'user.email', 'test@example.com');
   git(seed, 'config', 'core.autocrlf', 'false');
@@ -93,6 +102,7 @@ function makeRemote(fixture: string): { base: string; bare: string; clone: strin
 
   const clone = path.join(base, 'clone');
   git(base, '-c', 'core.autocrlf=false', 'clone', bare, clone);
+  disableBackgroundGit(clone);
   writeFileSync(path.join(clone, 'UNRELATED_SECRET.txt'), 'do not commit me\n');
   return { base, bare, clone };
 }
@@ -110,6 +120,36 @@ describe('parseGitHubRemote', () => {
     expect(parseGitHubRemote('https://github.com/owner')).toBeNull();
     expect(parseGitHubRemote('https://github.com/owner/repo/extra')).toBeNull();
     expect(parseGitHubRemote('not a url')).toBeNull();
+  });
+});
+
+describe('snapshotTree', () => {
+  it('ignores transient .git/**/*.lock files while still detecting real file and git changes', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'arx-snapshot-'));
+    mkdirSync(path.join(dir, '.git', 'objects'), { recursive: true });
+    mkdirSync(path.join(dir, '.git', 'refs', 'heads'), { recursive: true });
+    writeFileSync(path.join(dir, 'SKILL.md'), 'one\n');
+    writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(path.join(dir, '.git', 'objects', 'maintenance.lock'), 'lock\n');
+    writeFileSync(path.join(dir, '.git', 'refs', 'heads', 'main.lock'), 'lock\n');
+
+    const before = snapshotTree(dir);
+    expect(Object.keys(before).some((k) => /\.lock$/.test(k))).toBe(false);
+    expect(before['SKILL.md']).toBeDefined();
+    expect(before['.git/HEAD']).toBeDefined();
+
+    // Lock files appearing, changing, or disappearing do not affect the snapshot.
+    writeFileSync(path.join(dir, '.git', 'objects', 'maintenance.lock'), 'changed-lock\n');
+    expect(snapshotTree(dir)).toEqual(before);
+    writeFileSync(path.join(dir, '.git', 'objects', 'other.lock'), 'lock\n');
+    expect(snapshotTree(dir)).toEqual(before);
+
+    // Real working-tree and .git changes are still detected.
+    writeFileSync(path.join(dir, 'SKILL.md'), 'two\n');
+    expect(snapshotTree(dir)).not.toEqual(before);
+    writeFileSync(path.join(dir, 'SKILL.md'), 'one\n');
+    writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/other\n');
+    expect(snapshotTree(dir)).not.toEqual(before);
   });
 });
 
