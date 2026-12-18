@@ -415,6 +415,20 @@ describe('buildProposerPromptBlocks verified playbook brand (E6-21)', () => {
     const fallback = buildProposerPromptBlocks(ctx);
     expect(fallback.stableSystem).toContain('## Verified remediation playbooks');
   });
+
+  it('fails closed on reflection-copied and prototype-chain forged bundles', () => {
+    const ctx = makeCtx();
+
+    const descForged = Object.create(Object.getPrototypeOf(BUILTIN_PLAYBOOK_BUNDLE)) as Record<PropertyKey, unknown>;
+    for (const key of Reflect.ownKeys(BUILTIN_PLAYBOOK_BUNDLE)) {
+      Object.defineProperty(descForged, key, Object.getOwnPropertyDescriptor(BUILTIN_PLAYBOOK_BUNDLE, key)!);
+    }
+    Object.freeze(descForged);
+    const protoForged = Object.create(BUILTIN_PLAYBOOK_BUNDLE) as Record<PropertyKey, unknown>;
+
+    expect(() => buildProposerPromptBlocks(ctx, descForged as unknown as typeof BUILTIN_PLAYBOOK_BUNDLE)).toThrow(PlaybookIntegrityError);
+    expect(() => buildProposerPromptBlocks(ctx, protoForged as unknown as typeof BUILTIN_PLAYBOOK_BUNDLE)).toThrow(PlaybookIntegrityError);
+  });
 });
 
 describe('extractContentToolCalls (local-model content-JSON fallback)', () => {
