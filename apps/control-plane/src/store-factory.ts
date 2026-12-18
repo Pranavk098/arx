@@ -5,6 +5,7 @@
 import { PostgresControlPlaneStore, type PgQueryExecutor } from './pg-store.js';
 import { createPgWireExecutor, parsePostgresUrl } from './pg-wire.js';
 import { ControlPlaneStore } from './store.js';
+import { createPostgresJobQueue, createSqliteJobQueue, type DurableJobQueue, type JobQueueOptions } from './job-queue.js';
 
 export type DatabaseBackend = 'sqlite' | 'postgres';
 
@@ -19,7 +20,7 @@ export interface ControlPlaneStoreConfig {
 
 export type ControlPlaneStoreHandle =
   | { backend: 'sqlite'; store: ControlPlaneStore }
-  | { backend: 'postgres'; store: PostgresControlPlaneStore };
+  | { backend: 'postgres'; store: PostgresControlPlaneStore; executor: PgQueryExecutor };
 
 /**
  * Reads `ARX_CP_DB_BACKEND` (default `sqlite`), `ARX_CP_DB`, `ARX_CP_POSTGRES_URL` and
@@ -65,5 +66,24 @@ export async function createControlPlaneStore(config: ControlPlaneStoreConfig): 
     if (!config.pgExecutor) await executor.close?.().catch(() => undefined);
     throw err;
   }
-  return { backend: 'postgres', store };
+  return { backend: 'postgres', store, executor };
+}
+
+/**
+ * Reads the environment (via `resolveStoreConfigFromEnv`) and builds the matching store handle.
+ * `ARX_CP_DB_BACKEND=postgres` opens a Postgres pool; otherwise SQLite. `defaultSqlitePath`
+ * fills an unset `ARX_CP_DB` for the SQLite backend (still `:memory:` when omitted).
+ */
+export async function createControlPlaneStoreFromEnv(env: NodeJS.ProcessEnv = process.env, defaultSqlitePath?: string): Promise<ControlPlaneStoreHandle> {
+  const config = resolveStoreConfigFromEnv(env);
+  if (config.backend === 'sqlite' && config.sqlitePath === undefined) config.sqlitePath = defaultSqlitePath;
+  return createControlPlaneStore(config);
+}
+
+/**
+ * Selects the durable job queue that matches a store handle: the HA Postgres queue when the
+ * handle is Postgres, otherwise the SQLite queue sharing the store's connection.
+ */
+export function createJobQueueForHandle(handle: ControlPlaneStoreHandle, opts: JobQueueOptions = {}): DurableJobQueue {
+  return handle.backend === 'postgres' ? createPostgresJobQueue(handle.executor, opts) : createSqliteJobQueue(handle.store, opts);
 }
