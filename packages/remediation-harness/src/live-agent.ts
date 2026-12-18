@@ -17,6 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { ALLOWED_PROPOSER_TOOLS, assertNoExecutionPrimitives, type ConfinedToolSurface, type ToolResult } from './tools.js';
 import {
+  assertVerifiedPlaybookBundle,
   BUILTIN_PLAYBOOK_BUNDLE,
   lookupPlaybooks,
   renderPlaybooksForSystemPrompt,
@@ -444,7 +445,7 @@ function selectPlaybookEntries(ctx: ProposerContext, bundle: PlaybookBundlePaylo
  *     framed with a fresh cryptographic nonce.
  */
 export function buildProposerPromptBlocks(ctx: ProposerContext, playbooks?: PlaybookBundlePayload): ProposerPromptBlocks {
-  const bundle = playbooks ?? ctx.playbooks ?? BUILTIN_PLAYBOOK_BUNDLE;
+  const bundle = assertVerifiedPlaybookBundle(playbooks ?? ctx.playbooks ?? BUILTIN_PLAYBOOK_BUNDLE);
   const matchedPlaybooks = selectPlaybookEntries(ctx, bundle);
 
   const stableLines: string[] = [
@@ -677,6 +678,7 @@ const PROPOSER_TASK_INSTRUCTION =
 
 export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriver {
   assertNoExecutionPrimitives([...ALLOWED_PROPOSER_TOOLS]);
+  const verifiedPlaybooks = config.verifiedPlaybooks ? assertVerifiedPlaybookBundle(config.verifiedPlaybooks) : undefined;
   const maxToolTurns = config.maxToolTurns ?? 8;
   const temperature = config.temperature ?? 0;
   const timeoutMs = config.timeoutMs ?? 180_000;
@@ -686,7 +688,7 @@ export function createLiveProposerDriver(config: LiveDriverConfig): ProposerDriv
   return {
     identity: { role: 'proposer', modelId: config.modelId, vendor: config.vendor },
     async propose(ctx: ProposerContext): Promise<CandidateProposal> {
-      const blocks = buildProposerPromptBlocks(ctx, ctx.playbooks ?? config.verifiedPlaybooks);
+      const blocks = buildProposerPromptBlocks(ctx, ctx.playbooks ?? verifiedPlaybooks);
       const user = `${blocks.dynamicContext}\n\n${PROPOSER_TASK_INSTRUCTION}`;
       const loop: LoopOpts = {
         fetchImpl,

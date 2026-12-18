@@ -7,6 +7,7 @@ import { generateSigningKeyPair, readAttestationBundle, verifyAttestationBundle,
 import { RemediationProofSchema, type DeclaredScope, type FindingProof } from '@arx-sec/verifier-kernel';
 import {
   buildPrPayload,
+  BUILTIN_PLAYBOOK_BUNDLE,
   extractGroundedFindings,
   ProofCarryingPrPayloadSchema,
   renderProofCarryingPr,
@@ -236,6 +237,24 @@ describe('Tier 1 + Tier 2 cross-family proof (Anthropic proposer, OpenAI critic)
     expect(res.verdict).toBe('REJECTED');
     expect(res.llmCalls).toBe(0);
     expect(res.harnessRejectionReasons[0]).toMatch(/no Tier-1 Proposer/);
+  });
+});
+
+// ===================================================================================== E6-21 playbook brand
+describe('verified playbook bundle fail-closed gate (E6-21)', () => {
+  it('rejects an unverified input.playbooks before any LLM call, and accepts BUILTIN_PLAYBOOK_BUNDLE', async () => {
+    const forged = { ...BUILTIN_PLAYBOOK_BUNDLE };
+
+    const rejected = await runRemediationHarness(awsInput(makeAwsFixture(), { playbooks: forged }));
+    expect(rejected.verdict).toBe('REJECTED');
+    expect(rejected.llmCalls).toBe(0);
+    expect(rejected.harnessRejectionReasons.some((r) => r.startsWith('playbooks:'))).toBe(true);
+
+    const accepted = await runRemediationHarness(
+      awsInput(makeAwsFixture(), { playbooks: BUILTIN_PLAYBOOK_BUNDLE, proposer: greenProposer() }),
+    );
+    expect(accepted.harnessRejectionReasons.filter((r) => r.startsWith('playbooks:'))).toEqual([]);
+    expect(accepted.verdict).toBe('VERIFIED');
   });
 });
 

@@ -15,6 +15,8 @@ import {
   PLAYBOOK_RULE_IDS,
   PLAYBOOK_SIG_SCHEMA,
   PlaybookIntegrityError,
+  assertVerifiedPlaybookBundle,
+  isVerifiedPlaybookBundle,
   lookupPlaybooks,
   normalizePlaybookLanguage,
   normalizePlaybookRuleId,
@@ -294,6 +296,58 @@ describe('E1.1 signed remediation playbooks', () => {
     const res = verifyPlaybookBundle(malleatedBundle, publicKeyPem);
     expect(res.ok).toBe(false);
     expect(res.reason).toMatch(/canonical base64url/i);
+  });
+});
+
+// ============================================================================ verified playbook bundle brand
+
+describe('E1.1 verified playbook bundle brand (module-private symbol)', () => {
+  it('brands BUILTIN and verified bundles; rejects forged, copied, cloned and JSON payloads', () => {
+    expect(isVerifiedPlaybookBundle(BUILTIN_PLAYBOOK_BUNDLE)).toBe(true);
+
+    const { publicKeyPem, privateKeyPem } = genEd25519Pem();
+    const signed = signPlaybookBundle(BUILTIN_PLAYBOOK_BUNDLE, privateKeyPem);
+    const verified = verifyPlaybookBundle(signed, publicKeyPem);
+    expect(verified.ok).toBe(true);
+    expect(isVerifiedPlaybookBundle(verified.bundle)).toBe(true);
+
+    const forgedPlain: PlaybookBundlePayload = {
+      schema: PLAYBOOK_BUNDLE_SCHEMA,
+      bundleVersion: '1.0.0',
+      entries: [...BUILTIN_PLAYBOOK_BUNDLE.entries],
+    };
+    const unbranded: unknown[] = [
+      forgedPlain,
+      { ...BUILTIN_PLAYBOOK_BUNDLE },
+      structuredClone(BUILTIN_PLAYBOOK_BUNDLE),
+      JSON.parse(JSON.stringify(BUILTIN_PLAYBOOK_BUNDLE)),
+      {},
+      null,
+      'not-a-bundle',
+    ];
+    for (const forged of unbranded) {
+      expect(isVerifiedPlaybookBundle(forged)).toBe(false);
+      expect(() => assertVerifiedPlaybookBundle(forged)).toThrow(PlaybookIntegrityError);
+    }
+  });
+
+  it('keeps Object.keys, JSON.stringify and payload digest identical; clones never inherit the brand', () => {
+    const { publicKeyPem, privateKeyPem } = genEd25519Pem();
+    const signed = signPlaybookBundle(BUILTIN_PLAYBOOK_BUNDLE, privateKeyPem);
+    const verified = verifyPlaybookBundle(signed, publicKeyPem).bundle!;
+
+    expect(playbookPayloadSha256(verified)).toBe(playbookPayloadSha256(BUILTIN_PLAYBOOK_BUNDLE));
+
+    // The brand is a non-enumerable symbol, invisible to Object.keys and JSON.stringify.
+    expect(Object.keys(BUILTIN_PLAYBOOK_BUNDLE)).toEqual(['schema', 'bundleVersion', 'entries']);
+    expect(Object.keys(verified)).toEqual(['schema', 'bundleVersion', 'entries']);
+    expect(JSON.stringify(BUILTIN_PLAYBOOK_BUNDLE)).toBe(JSON.stringify(structuredClone(BUILTIN_PLAYBOOK_BUNDLE)));
+    expect(JSON.stringify(verified)).toBe(JSON.stringify(structuredClone(verified)));
+
+    // Spread / structuredClone / JSON round-trip do NOT carry the brand.
+    expect(isVerifiedPlaybookBundle({ ...BUILTIN_PLAYBOOK_BUNDLE })).toBe(false);
+    expect(isVerifiedPlaybookBundle(structuredClone(BUILTIN_PLAYBOOK_BUNDLE))).toBe(false);
+    expect(isVerifiedPlaybookBundle(JSON.parse(JSON.stringify(verified)))).toBe(false);
   });
 });
 

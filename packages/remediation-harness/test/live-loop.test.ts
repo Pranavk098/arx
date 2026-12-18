@@ -6,12 +6,15 @@ import { generateSigningKeyPair, type SigningKeyPair } from '@arx-sec/attest';
 import type { DeclaredScope, FindingProof } from '@arx-sec/verifier-kernel';
 import {
   applyVerifiedPatch,
+  BUILTIN_PLAYBOOK_BUNDLE,
   buildProposerPrompt,
+  buildProposerPromptBlocks,
   ConfinedToolSurface,
   createLiveCriticDriver,
   createLiveProposerDriver,
   DriftBeforeApplyError,
   extractContentToolCalls,
+  PlaybookIntegrityError,
   RULE_REMEDIATION_HINTS,
   runBoundedRepairLoop,
   runIsolatedRepoCheck,
@@ -373,6 +376,44 @@ describe('buildProposerPrompt (per-rule guidance + line-numbered snapshots)', ()
     for (const ruleId of ['WF-RCE-SHELL', 'WF-SSRF-UNVALIDATED', 'WF-HARDCODED-SECRET', 'WF-MISSING-HITL', 'WF-MISSING-AUDIT-LOG', 'WF-OVERPRIVILEGED-AGENT', 'WF-MUTABLE-SUPPLY-CHAIN', 'WF-UNSAFE-MCP-TRANSPORT', 'WF-UNBOUNDED-AGENT-LOOP']) {
       expect(RULE_REMEDIATION_HINTS[ruleId]).toBeTypeOf('string');
     }
+  });
+});
+
+describe('buildProposerPromptBlocks verified playbook brand (E6-21)', () => {
+  function makeCtx(over: Partial<ProposerContext> = {}): ProposerContext {
+    const dir = mkdtempSync(path.join(tmpdir(), 'arx-prompt-brand-'));
+    const tools = new ConfinedToolSurface({ repoRoot: dir, controlLookup: { getControl: () => null } });
+    const scope: DeclaredScope = { allowedFiles: ['src/handler.ts'], maxLinesChanged: 200, allowNewDependencies: false, allowNewUrls: false };
+    return {
+      findings: [
+        {
+          findingId: 'WF-RCE-SHELL/src/handler.ts:1',
+          ruleId: 'WF-RCE-SHELL',
+          witnessType: 'byte-span',
+          artifact: { path: 'src/handler.ts', sha256: 'a'.repeat(64), startLine: 1, endLine: 1, verbatimExcerpt: 'const x = execSync(user);' },
+          reproducer: { kind: 'deterministic-check', commandOrCheck: 'scan', observedOutput: 'WF-RCE-SHELL' },
+          productionRisk: 'rce',
+          controlCitations: [{ controlId: 'TEST-1', framework: 'TEST', version: '1', agency: 'TEST', clauseRef: 'T.1', sourceUrl: 'https://example.invalid/control' }],
+        },
+      ],
+      tools,
+      changeScope: scope,
+      tier0: { attempted: false, applicable: false, operators: [] },
+      ...over,
+    };
+  }
+
+  it('fails closed on an unbranded bundle and succeeds on BUILTIN_PLAYBOOK_BUNDLE', () => {
+    const ctx = makeCtx();
+
+    expect(() => buildProposerPromptBlocks(ctx, { ...BUILTIN_PLAYBOOK_BUNDLE })).toThrow(PlaybookIntegrityError);
+    expect(() => buildProposerPromptBlocks({ ...ctx, playbooks: { ...BUILTIN_PLAYBOOK_BUNDLE } })).toThrow(PlaybookIntegrityError);
+
+    const blocks = buildProposerPromptBlocks(ctx, BUILTIN_PLAYBOOK_BUNDLE);
+    expect(blocks.stableSystem).toContain('## Verified remediation playbooks');
+
+    const fallback = buildProposerPromptBlocks(ctx);
+    expect(fallback.stableSystem).toContain('## Verified remediation playbooks');
   });
 });
 

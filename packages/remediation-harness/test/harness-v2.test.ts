@@ -16,6 +16,7 @@ import {
 import {
   BUILTIN_PLAYBOOK_BUNDLE,
   signPlaybookBundle,
+  verifyPlaybookBundle,
   type PlaybookBundlePayload,
 } from '../src/playbooks.js';
 import {
@@ -611,7 +612,10 @@ describe('live-agent v2: structured JSON-schema output, Anthropic prompt caching
       ],
     };
 
-    const blocks = buildProposerPromptBlocks(ctx, customBundle);
+    const verified = verifyPlaybookBundle(signPlaybookBundle(customBundle, keys.privateKeyPem), keys.publicKeyPem);
+    expect(verified.ok).toBe(true);
+
+    const blocks = buildProposerPromptBlocks(ctx, verified.bundle!);
     expect(blocks.stableSystem).toContain('CUSTOM_VERIFIED_PLAYBOOK_TITLE');
     expect(blocks.stableSystem).not.toContain(blocks.nonce);
     expect(blocks.stableSystem).not.toContain('UNTRUSTED_REPO_MARKER');
