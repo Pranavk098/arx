@@ -121,6 +121,8 @@ export interface ToolsListHydrationResult {
   ok: boolean;
   hydrated: string[];
   mismatches: { toolName: string; expected: string; actual: string }[];
+  /** Pinned tools absent from `tools/list` (sorted), empty when every pinned tool was seen. */
+  missingPinnedTools: string[];
 }
 
 const DEFAULT_MAX_DEPTH = 16;
@@ -324,35 +326,66 @@ export class McpArgGuard {
   /**
    * Verifies live MCP `tools/list` schemas against pinned `inputSchemaSha256` hashes
    * and hydrates verified schemas into the runtime schema map. Fails closed on any hash mismatch.
+   * Hydration is atomic: schemas are staged and committed only when the whole list verifies
+   * (no malformed entry, no conflicting duplicate, no missing pinned tool).
    */
   verifyAndHydrateToolsList(tools: readonly unknown[]): ToolsListHydrationResult {
-    const hydrated: string[] = [];
+    if (!Array.isArray(tools)) {
+      return { ok: false, hydrated: [], mismatches: [], missingPinnedTools: [...this.pinnedSchemaHashes.keys()].sort() };
+    }
+
+    const stagedSchemas = new Map<string, JsonSchemaObject>();
+    const stagedHydrated: string[] = [];
     const mismatches: { toolName: string; expected: string; actual: string }[] = [];
+    const seenPinned = new Set<string>();
+    const seenTools = new Set<string>();
+    let malformed = false;
 
     for (const item of tools) {
-      if (!isPlainObject(item) || typeof item.name !== 'string' || item.name === '') continue;
+      if (!isPlainObject(item) || typeof item.name !== 'string' || item.name === '') {
+        malformed = true;
+        continue;
+      }
       const toolName = item.name;
       const expected = this.pinnedSchemaHashes.get(toolName);
+      if (expected !== undefined) seenPinned.add(toolName);
       const rawSchema = isPlainObject(item.inputSchema) ? (item.inputSchema as JsonSchemaObject) : {};
-      const actual = sha256Hex(canonicalJson(rawSchema));
+      const canonical = canonicalJson(rawSchema);
+      const actual = sha256Hex(canonical);
+
+      if (expected !== undefined && actual !== expected) {
+        mismatches.push({ toolName, expected, actual });
+        continue;
+      }
+      const isDuplicate = seenTools.has(toolName);
+      seenTools.add(toolName);
+      if (isDuplicate) {
+        // A repeated tool must repeat the schema already staged for it exactly.
+        const staged = stagedSchemas.get(toolName);
+        if (staged !== undefined && canonicalJson(staged) !== canonical) {
+          mismatches.push({ toolName, expected: sha256Hex(canonicalJson(staged)), actual });
+        }
+        continue;
+      }
 
       if (expected !== undefined) {
-        if (actual !== expected) {
-          mismatches.push({ toolName, expected, actual });
-          continue;
-        }
-        this.toolSchemas.set(toolName, rawSchema);
-        hydrated.push(toolName);
+        stagedSchemas.set(toolName, rawSchema);
+        stagedHydrated.push(toolName);
       } else if (this.pinnedSchemaHashes.size === 0 && !this.requireSchema && isPlainObject(item.inputSchema)) {
         // When no pin hashes are configured and strict schema mode is off, do not overwrite explicit schemas.
         if (!this.toolSchemas.has(toolName)) {
-          this.toolSchemas.set(toolName, rawSchema);
-          hydrated.push(toolName);
+          stagedSchemas.set(toolName, rawSchema);
+          stagedHydrated.push(toolName);
         }
       }
     }
 
-    return { ok: mismatches.length === 0, hydrated, mismatches };
+    const missingPinnedTools = [...this.pinnedSchemaHashes.keys()].filter((name) => !seenPinned.has(name)).sort();
+    if (malformed || mismatches.length > 0 || missingPinnedTools.length > 0) {
+      return { ok: false, hydrated: [], mismatches, missingPinnedTools };
+    }
+    for (const [toolName, schema] of stagedSchemas) this.toolSchemas.set(toolName, schema);
+    return { ok: true, hydrated: stagedHydrated, mismatches: [], missingPinnedTools: [] };
   }
 
   validate(toolName: string, args: unknown): ArgGuardResult {

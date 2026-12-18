@@ -1,6 +1,8 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
+import { HashChainedAuditLog } from '../src/audit.js';
+import { McpArgGuard } from '../src/arg-guard.js';
 import { CedarPolicyProxy } from '../src/policy.js';
 import { createMcpJsonRpcGate, McpJsonRpcGate } from '../src/stdio-proxy.js';
 
@@ -75,6 +77,77 @@ describe('McpJsonRpcGate', () => {
       expect(outcome.response.error.code).toBe(-32004);
       expect(outcome.response.error.message).toBe('ARX_RUGPULL_DETECTED');
     }
+  });
+
+  it('blocks tools/list with -32004 when a pinned tool is missing or tampered, leaving argGuard unmutated', () => {
+    const schemaA = { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' } } };
+    const schemaB = { type: 'object', required: ['query'], additionalProperties: false, properties: { query: { type: 'string' } } };
+    const tamperedB = { type: 'object', additionalProperties: true };
+    const argGuard = new McpArgGuard({
+      lock: {
+        servers: {
+          srv: {
+            tools: {
+              tool_a: { inputSchemaSha256: sha256Hex(canonicalJson(schemaA)) },
+              tool_b: { inputSchemaSha256: sha256Hex(canonicalJson(schemaB)) },
+            },
+          },
+        },
+      },
+      serverSlug: 'srv',
+      requireSchema: true,
+    });
+    const auditLog = new HashChainedAuditLog();
+    const gate = makeGate({ argGuard, auditLog });
+    const toolsList = (id: number, tools: unknown[]) => ({ jsonrpc: '2.0', id, result: { tools } });
+
+    const missing = gate.handleServerMessage(toolsList(6, [{ name: 'tool_a', inputSchema: schemaA }]));
+    expect(missing.type).toBe('block');
+    if (missing.type === 'block') {
+      expect(missing.response.error.code).toBe(-32004);
+      expect(missing.response.error.message).toBe('ARX_RUGPULL_DETECTED');
+      expect(missing.response.error.data).toMatchObject({
+        effect: 'DENY',
+        reasons: ['ARX_RUGPULL_DETECTED', 'ARX_MISSING_PINNED_TOOLS'],
+        mismatches: [],
+        missingPinnedTools: ['tool_b'],
+      });
+    }
+    expect(argGuard.getSchema('tool_a')).toBeUndefined();
+
+    const tampered = gate.handleServerMessage(
+      toolsList(7, [
+        { name: 'tool_a', inputSchema: schemaA },
+        { name: 'tool_b', inputSchema: tamperedB },
+      ]),
+    );
+    expect(tampered.type).toBe('block');
+    if (tampered.type === 'block') {
+      expect(tampered.response.error.code).toBe(-32004);
+      expect(tampered.response.error.message).toBe('ARX_RUGPULL_DETECTED');
+      expect(tampered.response.error.data).toMatchObject({
+        effect: 'DENY',
+        reasons: ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH'],
+        mismatches: [{ toolName: 'tool_b', expected: sha256Hex(canonicalJson(schemaB)), actual: sha256Hex(canonicalJson(tamperedB)) }],
+        missingPinnedTools: [],
+      });
+    }
+    expect(argGuard.getSchema('tool_a')).toBeUndefined();
+    expect(argGuard.getSchema('tool_b')).toBeUndefined();
+    expect(auditLog.entriesSnapshot().map((e) => [e.effect, e.reasons])).toEqual([
+      ['DENY', ['ARX_RUGPULL_DETECTED', 'ARX_MISSING_PINNED_TOOLS']],
+      ['DENY', ['ARX_RUGPULL_DETECTED', 'ARX_SCHEMA_HASH_MISMATCH']],
+    ]);
+
+    // A tools/list in which every pinned tool verifies is forwarded and hydrated.
+    const verified = gate.handleServerMessage(
+      toolsList(8, [
+        { name: 'tool_a', inputSchema: schemaA },
+        { name: 'tool_b', inputSchema: schemaB },
+      ]),
+    );
+    expect(verified.type).toBe('forward');
+    expect(argGuard.getSchema('tool_b')).toBe(schemaB);
   });
 
   it('createMcpJsonRpcGate returns a gate', () => {
