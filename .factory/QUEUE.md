@@ -19,6 +19,7 @@
 | `E6-25` | `#25` | 6A | **PROPOSED** | P1 | `claude` (Sonnet) | `packages/sandbox/**` | Windows AppContainer launcher: `HANDLE_LIST` isolation, absolute PowerShell path & BatBadBut guard |
 | `E6-26` | `#26` | 6A | **PROPOSED** | P1 | `opencode-go/deepseek-v4-pro` | `apps/control-plane/**` | Control-plane evidence delivery: DNS-pinned connect, port allowlist & HA Postgres wiring in `main.ts` |
 | `E6-27` | `#27` | 6A | **PROPOSED** | P1 | `opencode-go/qwen4-max` | `apps/control-plane/**`, `.github/workflows/**` | `pg-wire` SCRAM-SHA-256-PLUS channel binding, row-accumulator cap & SHA-pinned CI actions |
+| `E6-MCP26` | — | 6A | **PROPOSED** | P1 (Score 33.3) | `opencode-go/glm-5.4` | `packages/cedar-proxy/**`, `packages/mcp-ingest/**` | MCP `2026-07-28` stateless core support (`server/discover`, `Mcp-Method`/`Mcp-Name` header gating, RFC 9207 `iss` & RFC 8707 `aud` validation) — Score: `(5×5×4)/3 = 33.3` |
 | `E6-03` | `#3` | 6B | **PROPOSED** | P1 | `opencode-go/deepseek-v4-pro` | `benchmarks/**`, `docs/research/**` | Held-out empirical evaluation of `arx compile` output on unseen tasks |
 | `E6-04` | `#4` | 6B | **PROPOSED** | P2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/**`, `docs/research/**` | Re-run destructive-agency evaluation with a non-deploy prompt |
 | `E6-01` | `#1` | 6B | **PROPOSED** | P1 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/**`, `docs/research/**` | Expand held-out skill corpus to 200+ real-world skills + malicious corpus + paraphrase fuzzing |
