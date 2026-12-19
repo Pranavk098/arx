@@ -44,3 +44,9 @@
 - **Root Cause:** Sending mechanical tasks to flagship models or waking scheduled bots with no pending work.
 - **Permanent Rule:** Gate every scheduled automation with `$0` `.factory/scripts/precheck.mjs`, spread OpenCode Go Plus workers across DeepSeek / GLM / Qwen / Kimi / GPT-Luna pools, never use `*-contributor` tiers on private code, and always run automations with `--runs-in new`.
 - **Automated Guard:** Yes (`.factory/scripts/budget-guard.mjs` + `.factory/scripts/precheck.mjs`).
+
+### L-006 · 2026-12-16 · Tight Worker Specs & Two-Speed Verification
+- **Trigger:** Dry-Run #1 (`E6-23`, PR #29) completed end-to-end (`chief -> worker -> verify-pr -> uno -> Founder merge`) in under 5 minutes with zero retries.
+- **Root Cause:** Single-purpose worker spec with explicit `ALLOWED_PATHS`, fast `--quick` local gauntlet in the worker loop, and full deterministic gauntlet in `uno`.
+- **Permanent Rule:** Keep worker specs tight and disjoint; run `verify-pr.mjs --quick` inside worker loops and full `verify-pr.mjs` inside `uno` before Founder Gate.
+- **Automated Guard:** Yes (`.factory/scripts/verify-pr.mjs`).
