@@ -25,6 +25,11 @@ We ran 219 clean-room trials (Gate 3: isolated `$HOME`, zero ambient skills, pin
 
 Small samples are labeled as such. The scorecard reports trial counts and exclusions so you can judge the evidence yourself.
 
+## Public benchmark and 5-minute enterprise demo
+
+- **State of MCP & Agent Skill Security — December 2026:** a reproducible `$0` static-scan snapshot across 50 pinned public MCP server and Agent Skill repositories, with per-project scorecards, commit/tree hashes, exact commands, and limitations — [report](docs/research/STATE-OF-MCP-AND-AGENT-SKILL-SECURITY-2026-12.md) · [raw results](benchmarks/state-of-security/results/state-of-security-2026-12-18.json) · [campaign runner](benchmarks/state-of-security/README.md).
+- **One-command enterprise demo:** `docker compose -f benchmarks/enterprise-demo/docker-compose.yml up --build --exit-code-from demo` runs the self-hosted control plane, sample non-compliant MCP server, Cedar runtime proxy, and an OSCAL 1.1.2 export locally — [guide](docs/guides/ENTERPRISE-DEMO.md).
+
 ## Install
 
 Requires Node.js 24+.
@@ -89,7 +94,10 @@ npx arx fix examples/non-compliant-mcp-server --live --model <model-id> \
 npx arx proxy --audit-log .arx/mcp-audit.ndjson -- node examples/non-compliant-mcp-server/src/server.mjs
 npx arx proxy --http --port 8787 --upstream http://127.0.0.1:9000/mcp --observe --emit-cedar .arx/observed.cedar --response-firewall redact
 npx arx proxy verify-audit .arx/mcp-audit.ndjson
+
+# 11. Run readiness checks, then the 1-command local Docker enterprise demo
 npx arx doctor
+docker compose -f benchmarks/enterprise-demo/docker-compose.yml up --build --exit-code-from demo
 ```
 
 Run `npx arx --help` for every flag.
@@ -212,7 +220,7 @@ npm run release:smoke         # verify built CLI binary, frozen exit codes, 0 st
 npm run sbom                  # emit CycloneDX 1.6 SBOM (sbom.cdx.json)
 ```
 
-Enterprise & research docs: [`docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md`](docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md) · [`docs/guides/GITHUB-ACTIONS.md`](docs/guides/GITHUB-ACTIONS.md) · [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md) · [`docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md`](docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md) · [`docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md).
+Enterprise & research docs: [`docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md`](docs/enterprise/07-PILOT-ONBOARDING-CHECKLIST.md) · [`docs/guides/GITHUB-ACTIONS.md`](docs/guides/GITHUB-ACTIONS.md) · [`docs/guides/ENTERPRISE-DEMO.md`](docs/guides/ENTERPRISE-DEMO.md) · [`docs/research/STATE-OF-MCP-AND-AGENT-SKILL-SECURITY-2026-12.md`](docs/research/STATE-OF-MCP-AND-AGENT-SKILL-SECURITY-2026-12.md) · [`docs/research/GATE-3-CLEAN-ROOM-VERDICT.md`](docs/research/GATE-3-CLEAN-ROOM-VERDICT.md) · [`docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md`](docs/research/AIRGAPPED-REMEDIATION-BENCHMARK.md) · [`docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md).
 
 ## License
 
