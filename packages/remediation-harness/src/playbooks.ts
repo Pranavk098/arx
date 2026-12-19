@@ -90,31 +90,25 @@ export class PlaybookIntegrityError extends Error {
   }
 }
 
-// ------------------------------------------------------------------------------------ verified-bundle brand
+// ------------------------------------------------------------------------------------ verified-bundle registry
 
 /**
- * Module-private brand stamped onto cryptographically verified (or built-in) playbook bundles so
- * downstream prompt builders can fail closed on forged or cloned payloads. NEVER exported.
+ * Module-private identity registry of cryptographically verified (or built-in) playbook bundles so
+ * downstream prompt builders can fail closed on forged or cloned payloads. Membership cannot be
+ * harvested or copied via reflection (Object.getOwnPropertySymbols / Reflect.ownKeys see nothing) and
+ * is NEVER exported.
  */
-const VERIFIED_PLAYBOOK_BRAND = Symbol('arx.verifiedPlaybookBundle');
+const VERIFIED_PLAYBOOK_BUNDLES = new WeakSet<object>();
 
-function stampVerifiedPlaybookBrand<T extends object>(bundle: T): T {
-  Object.defineProperty(bundle, VERIFIED_PLAYBOOK_BRAND, {
-    value: true,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
+function registerVerifiedPlaybookBundle<T extends object>(bundle: T): T {
+  VERIFIED_PLAYBOOK_BUNDLES.add(bundle);
   return bundle;
 }
 
 export function isVerifiedPlaybookBundle(bundle: unknown): bundle is PlaybookBundlePayload {
   if (bundle === null || typeof bundle !== 'object') return false;
   if (!Object.isFrozen(bundle)) return false;
-  return (
-    Object.prototype.hasOwnProperty.call(bundle, VERIFIED_PLAYBOOK_BRAND) &&
-    (bundle as Record<PropertyKey, unknown>)[VERIFIED_PLAYBOOK_BRAND] === true
-  );
+  return VERIFIED_PLAYBOOK_BUNDLES.has(bundle);
 }
 
 export function assertVerifiedPlaybookBundle(bundle: unknown): PlaybookBundlePayload {
@@ -415,11 +409,11 @@ export function verifyPlaybookBundle(signed: unknown, publicKeyPem: string): Pla
     return fail('Ed25519 signature verification failed for this playbook bundle and key', computedDigest);
   }
 
-  const bundle = stampVerifiedPlaybookBrand(structuredClone(payload));
+  const bundle = registerVerifiedPlaybookBundle(deepFreeze(structuredClone(payload)));
   return {
     ok: true,
     payloadSha256: computedDigest,
-    bundle: deepFreeze(bundle),
+    bundle,
   };
 }
 
@@ -1755,8 +1749,8 @@ const BUILTIN_ENTRIES: readonly PlaybookEntry[] = [
   },
 ];
 
-export const BUILTIN_PLAYBOOK_BUNDLE: PlaybookBundlePayload = deepFreeze(
-  stampVerifiedPlaybookBrand({
+export const BUILTIN_PLAYBOOK_BUNDLE: PlaybookBundlePayload = registerVerifiedPlaybookBundle(
+  deepFreeze({
     schema: PLAYBOOK_BUNDLE_SCHEMA,
     bundleVersion: '1.8.0',
     entries: BUILTIN_ENTRIES,
