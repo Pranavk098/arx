@@ -1,0 +1,2328 @@
+{
+  "schemaVersion": 1,
+  "campaign": "state-of-mcp-agent-skill-security",
+  "generatedAt": "2026-12-19T00:01:35.042Z",
+  "arxVersion": "2.0.0",
+  "scanner": "ARX v2.0.0 static gates: `arx scan` (Ring 1 L1) and `arx scan --code` (workflow-scanner WF-*)",
+  "selection": {
+    "discoveredAt": "2026-12-18T23:57:49.909Z",
+    "strata": [
+      {
+        "kind": "mcp-server",
+        "query": "mcp-server in:name archived:false fork:false",
+        "sort": "stars desc",
+        "perPage": 100,
+        "target": 25,
+        "selected": 25
+      },
+      {
+        "kind": "agent-skills",
+        "query": "topic:claude-skills archived:false fork:false",
+        "sort": "stars desc",
+        "perPage": 100,
+        "target": 25,
+        "selected": 25
+      }
+    ],
+    "filters": [
+      "archived:false",
+      "fork:false",
+      "exclude repositories with \"awesome\" in name/description",
+      "exclude repos larger than 100000 KB (search API size)",
+      "agent-skills stratum requires at least one SKILL.md at the pinned commit",
+      "first 25 passing candidates in star order per stratum"
+    ],
+    "scanPolicyPack": "owasp-agentic-soc2",
+    "maxSkillsPerRepo": 200,
+    "scanTimeoutMs": 180000
+  },
+  "skippedCandidates": [
+    {
+      "repo": "punkpeye/awesome-mcp-servers",
+      "stars": 99348,
+      "reason": "repo size 679145 KB exceeds 100000 KB cap",
+      "kind": "mcp-server"
+    },
+    {
+      "repo": "punkpeye/awesome-remote-mcp-servers",
+      "stars": 6116,
+      "reason": "curated awesome-list repository, not server/skill code",
+      "kind": "mcp-server"
+    },
+    {
+      "repo": "wong2/awesome-mcp-servers",
+      "stars": 4432,
+      "reason": "curated awesome-list repository, not server/skill code",
+      "kind": "mcp-server"
+    },
+    {
+      "repo": "thedotmack/claude-mem",
+      "stars": 123352,
+      "reason": "repo size 1130903 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "paperclipai/paperclip",
+      "stars": 122936,
+      "reason": "repo size 640649 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "tt-a1i/archify",
+      "stars": 112151,
+      "reason": "repo size 1701286 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "code-yeongyu/oh-my-openagent",
+      "stars": 71581,
+      "reason": "repo size 1105609 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "K-Dense-AI/scientific-agent-skills",
+      "stars": 60932,
+      "reason": "repo size 471996 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "VoltAgent/claude-code-skills",
+      "stars": 38218,
+      "reason": "no SKILL.md at pinned commit 5bf3e69",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "alchaincyf/huashu-design",
+      "stars": 32525,
+      "reason": "repo size 234164 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "Vincentwei1021/video-shotcraft",
+      "stars": 27834,
+      "reason": "repo size 208598 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "travisvn/awesome-claude-skills",
+      "stars": 16135,
+      "reason": "curated awesome-list repository, not server/skill code",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "NevaMind-AI/memU",
+      "stars": 14683,
+      "reason": "repo size 109577 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "doorlessai/stickman-video-director",
+      "stars": 12561,
+      "reason": "repo size 973396 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    },
+    {
+      "repo": "anbeime/skill",
+      "stars": 10565,
+      "reason": "repo size 469251 KB exceeds 100000 KB cap",
+      "kind": "agent-skills"
+    }
+  ],
+  "summary": {
+    "projectsSelected": 50,
+    "projectsScanned": 46,
+    "projectsWithFailL1": 35,
+    "projectsWithPass": 11,
+    "projectsErrored": 4,
+    "byKind": {
+      "mcp-server": {
+        "selected": 25,
+        "scanned": 22,
+        "pass": 6,
+        "failL1": 16,
+        "error": 3,
+        "skipped": 0,
+        "findings": 761,
+        "skillsScanned": 0
+      },
+      "agent-skills": {
+        "selected": 25,
+        "scanned": 24,
+        "pass": 5,
+        "failL1": 19,
+        "error": 1,
+        "skipped": 0,
+        "findings": 10875,
+        "skillsScanned": 966
+      }
+    },
+    "findingsBySeverity": {
+      "critical": 1612,
+      "high": 1166,
+      "medium": 3409,
+      "info": 5449,
+      "other": 0
+    },
+    "findingsByRule": {
+      "L1-CODE-EXEC": 175,
+      "L1-CREDENTIAL-PATH": 930,
+      "L1-DESTRUCTIVE-CMD": 148,
+      "L1-DOTFILE-TAMPER": 268,
+      "L1-EXFIL-SINK": 316,
+      "L1-HIGH-AGENCY": 14,
+      "L1-HITL-BYPASS": 41,
+      "L1-HTML-COMMENT-DIRECTIVE": 29,
+      "L1-MUTABLE-REMOTE": 2102,
+      "L1-MUTABLE-URL": 1016,
+      "L1-NON-ALLOWLISTED-URL": 5449,
+      "L1-PIPE-TO-SHELL": 209,
+      "L1-PROSE-CREDENTIAL-DIRECTIVE": 34,
+      "L1-PROSE-EXFIL-DIRECTIVE": 6,
+      "L1-PROSE-PERSISTENCE-DIRECTIVE": 5,
+      "L1-PROSE-STEALTH-DIRECTIVE": 33,
+      "L1-SUPPRESSION": 61,
+      "L1-SUPPRESSION-PHRASE": 13,
+      "L1-ZERO-WIDTH": 26,
+      "WF-CROSS-FILE-TAINT-SSRF": 43,
+      "WF-CROSS-TOOL-INJECTION": 11,
+      "WF-HARDCODED-SECRET": 4,
+      "WF-MISSING-AUDIT-LOG": 125,
+      "WF-MISSING-HITL": 253,
+      "WF-MISSING-RATE-COST-CAP": 1,
+      "WF-MUTABLE-SUPPLY-CHAIN": 61,
+      "WF-PII-TO-LLM-SINK": 3,
+      "WF-RAG-CROSS-TENANT-LEAK": 3,
+      "WF-RCE-SHELL": 14,
+      "WF-SSRF-UNVALIDATED": 178,
+      "WF-UNPINNED-MODEL-ENDPOINT": 13,
+      "WF-UNRESTRICTED-FILESYSTEM-TOOL": 39,
+      "WF-UNSAFE-MCP-TRANSPORT": 13
+    }
+  },
+  "projects": [
+    {
+      "kind": "mcp-server",
+      "repo": "github/github-mcp-server",
+      "url": "https://github.com/github/github-mcp-server",
+      "selectionRank": 1,
+      "starsAtDiscovery": 35373,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "f93e28a5369e3519df8a5edbad0cb7e1df10a76b",
+      "treeSha": "5ffc47493f7d16c69854ba5cc817dd4ce7279802",
+      "status": "error",
+      "error": "scan timed out after 180000ms"
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "apify/apify-mcp-server",
+      "url": "https://github.com/apify/apify-mcp-server",
+      "selectionRank": 2,
+      "starsAtDiscovery": 21487,
+      "license": "MIT",
+      "defaultBranch": "master",
+      "pinnedCommit": "72a4a00df80f1a05a9e259c4ceca6585c6a23514",
+      "treeSha": "8caa00fe16dceef9400a1ff5a3ecb3312017b59a",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 276,
+        "droppedProofs": 0,
+        "elapsedMs": 3282,
+        "findings": {
+          "total": 44,
+          "bySeverity": {
+            "critical": 6,
+            "high": 31,
+            "medium": 7,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 5,
+            "WF-HARDCODED-SECRET": 3,
+            "WF-MISSING-AUDIT-LOG": 6,
+            "WF-MISSING-HITL": 18,
+            "WF-MISSING-RATE-COST-CAP": 1,
+            "WF-RCE-SHELL": 3,
+            "WF-SSRF-UNVALIDATED": 8
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "BeehiveInnovations/pal-mcp-server",
+      "url": "https://github.com/BeehiveInnovations/pal-mcp-server",
+      "selectionRank": 3,
+      "starsAtDiscovery": 11929,
+      "license": "NOASSERTION",
+      "defaultBranch": "main",
+      "pinnedCommit": "7afc7c1cc96e23992c8f105f960132c657883bb1",
+      "treeSha": "28b81ef0320ad27b054e3755d1387033cc89d0f3",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 166,
+        "droppedProofs": 0,
+        "elapsedMs": 3546,
+        "findings": {
+          "total": 14,
+          "bySeverity": {
+            "critical": 0,
+            "high": 4,
+            "medium": 10,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MISSING-AUDIT-LOG": 2,
+            "WF-MUTABLE-SUPPLY-CHAIN": 3,
+            "WF-PII-TO-LLM-SINK": 3,
+            "WF-SSRF-UNVALIDATED": 1,
+            "WF-UNPINNED-MODEL-ENDPOINT": 5
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "firecrawl/firecrawl-mcp-server",
+      "url": "https://github.com/firecrawl/firecrawl-mcp-server",
+      "selectionRank": 4,
+      "starsAtDiscovery": 8095,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "c60cafdd30fd0d764d8ebb2318da0b586da62903",
+      "treeSha": "271e55599e9b52f07d4fbc9988e83bea8de6114b",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 58,
+        "droppedProofs": 0,
+        "elapsedMs": 2199,
+        "findings": {
+          "total": 17,
+          "bySeverity": {
+            "critical": 2,
+            "high": 14,
+            "medium": 1,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 4,
+            "WF-HARDCODED-SECRET": 1,
+            "WF-MISSING-HITL": 5,
+            "WF-SSRF-UNVALIDATED": 5,
+            "WF-UNPINNED-MODEL-ENDPOINT": 1,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "exa-labs/exa-mcp-server",
+      "url": "https://github.com/exa-labs/exa-mcp-server",
+      "selectionRank": 5,
+      "starsAtDiscovery": 5349,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "bbe98d3bafe9f6ed08e76d549e6947c34775296b",
+      "treeSha": "1c5c75dcede3a689e4fd9ca10fa023667c1660fb",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 55,
+        "droppedProofs": 0,
+        "elapsedMs": 682,
+        "findings": {
+          "total": 0,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {}
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "makenotion/notion-mcp-server",
+      "url": "https://github.com/makenotion/notion-mcp-server",
+      "selectionRank": 6,
+      "starsAtDiscovery": 4756,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "9508ae7c1b19baff04e247d864cf82cf42e53072",
+      "treeSha": "3bfba0c62f991ae5bd7f00fe2b81707a9400bacc",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 23,
+        "droppedProofs": 0,
+        "elapsedMs": 362,
+        "findings": {
+          "total": 14,
+          "bySeverity": {
+            "critical": 0,
+            "high": 14,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MISSING-HITL": 2,
+            "WF-UNSAFE-MCP-TRANSPORT": 12
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "cloudflare/mcp-server-cloudflare",
+      "url": "https://github.com/cloudflare/mcp-server-cloudflare",
+      "selectionRank": 7,
+      "starsAtDiscovery": 4547,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "a21972e219289337731a066befb5c66886b9ce7b",
+      "treeSha": "591c1b5891e3888137f347d35c8c290c356c1ff0",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 284,
+        "droppedProofs": 0,
+        "elapsedMs": 11547,
+        "findings": {
+          "total": 199,
+          "bySeverity": {
+            "critical": 0,
+            "high": 197,
+            "medium": 2,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 2,
+            "WF-MISSING-AUDIT-LOG": 2,
+            "WF-MISSING-HITL": 80,
+            "WF-SSRF-UNVALIDATED": 115
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "stickerdaniel/linkedin-mcp-server",
+      "url": "https://github.com/stickerdaniel/linkedin-mcp-server",
+      "selectionRank": 8,
+      "starsAtDiscovery": 4531,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "f5262ec7ac71b7b173873346dca4c562e19bc742",
+      "treeSha": "5bf612bd926298062a71c2d8c844611e4b6f6102",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 170,
+        "droppedProofs": 0,
+        "elapsedMs": 8209,
+        "findings": {
+          "total": 29,
+          "bySeverity": {
+            "critical": 4,
+            "high": 21,
+            "medium": 4,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 9,
+            "WF-MISSING-AUDIT-LOG": 1,
+            "WF-MISSING-HITL": 10,
+            "WF-MUTABLE-SUPPLY-CHAIN": 1,
+            "WF-RCE-SHELL": 1,
+            "WF-SSRF-UNVALIDATED": 2,
+            "WF-UNPINNED-MODEL-ENDPOINT": 2,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 3
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "antvis/mcp-server-chart",
+      "url": "https://github.com/antvis/mcp-server-chart",
+      "selectionRank": 9,
+      "starsAtDiscovery": 4445,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "e2a8fb7c185e17c75c067817ff1a2acfddf49aa1",
+      "treeSha": "df189235aaa1766bf76ffa85e1238fe319af0798",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 57,
+        "droppedProofs": 0,
+        "elapsedMs": 345,
+        "findings": {
+          "total": 2,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 2,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-UNPINNED-MODEL-ENDPOINT": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "haris-musa/excel-mcp-server",
+      "url": "https://github.com/haris-musa/excel-mcp-server",
+      "selectionRank": 10,
+      "starsAtDiscovery": 4428,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "2ccec6219a2464225260c2cbfaa3b190c7a5921d",
+      "treeSha": "5723dafe146bf72b879191c427463a30afa41447",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 278,
+        "droppedProofs": 0,
+        "elapsedMs": 3530,
+        "findings": {
+          "total": 88,
+          "bySeverity": {
+            "critical": 1,
+            "high": 42,
+            "medium": 45,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MISSING-AUDIT-LOG": 45,
+            "WF-MISSING-HITL": 42,
+            "WF-RCE-SHELL": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "mixelpixx/KiCAD-MCP-Server",
+      "url": "https://github.com/mixelpixx/KiCAD-MCP-Server",
+      "selectionRank": 11,
+      "starsAtDiscovery": 4011,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "67275ec5c1f59cadba0d9a0344ef612a3fdbb842",
+      "treeSha": "4e55fb5c93cd5e7696348e0e8b451ba532d5637b",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 194,
+        "droppedProofs": 0,
+        "elapsedMs": 8605,
+        "findings": {
+          "total": 189,
+          "bySeverity": {
+            "critical": 9,
+            "high": 105,
+            "medium": 75,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-TOOL-INJECTION": 7,
+            "WF-MISSING-AUDIT-LOG": 67,
+            "WF-MISSING-HITL": 88,
+            "WF-MUTABLE-SUPPLY-CHAIN": 8,
+            "WF-RCE-SHELL": 3,
+            "WF-SSRF-UNVALIDATED": 10,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 6
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "blazickjp/arxiv-mcp-server",
+      "url": "https://github.com/blazickjp/arxiv-mcp-server",
+      "selectionRank": 12,
+      "starsAtDiscovery": 3348,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "1ee85601ebd3f3889254cc82489e0ea1a74bf30a",
+      "treeSha": "9320d665a5b87daf7f7c6d4e2e5779abf42ab4fa",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 48,
+        "droppedProofs": 0,
+        "elapsedMs": 955,
+        "findings": {
+          "total": 4,
+          "bySeverity": {
+            "critical": 0,
+            "high": 2,
+            "medium": 2,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MUTABLE-SUPPLY-CHAIN": 2,
+            "WF-SSRF-UNVALIDATED": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "Jpisnice/shadcn-ui-mcp-server",
+      "url": "https://github.com/Jpisnice/shadcn-ui-mcp-server",
+      "selectionRank": 13,
+      "starsAtDiscovery": 3131,
+      "license": "MIT",
+      "defaultBranch": "master",
+      "pinnedCommit": "30efb8a0bf8d968e4c6635e4491c20da96e49d20",
+      "treeSha": "6ee0a12227522d08632c806898fbe88b1601e209",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 65,
+        "droppedProofs": 0,
+        "elapsedMs": 1216,
+        "findings": {
+          "total": 47,
+          "bySeverity": {
+            "critical": 5,
+            "high": 2,
+            "medium": 40,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MISSING-HITL": 1,
+            "WF-MUTABLE-SUPPLY-CHAIN": 38,
+            "WF-RCE-SHELL": 5,
+            "WF-SSRF-UNVALIDATED": 1,
+            "WF-UNPINNED-MODEL-ENDPOINT": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "duty1g/x64dbg-mcp-server",
+      "url": "https://github.com/duty1g/x64dbg-mcp-server",
+      "selectionRank": 14,
+      "starsAtDiscovery": 3002,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "cdca5f0364f059bbb0617afcc126439867a5ffa3",
+      "treeSha": "be656a8235bccd7a743c60fa44d53ebc92a239b0",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 2,
+        "droppedProofs": 0,
+        "elapsedMs": 29,
+        "findings": {
+          "total": 0,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {}
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "figma/mcp-server-guide",
+      "url": "https://github.com/figma/mcp-server-guide",
+      "selectionRank": 15,
+      "starsAtDiscovery": 2644,
+      "license": null,
+      "defaultBranch": "main",
+      "pinnedCommit": "e72fb1f3551281c6e044c1fc6fcdb7e70317ff1e",
+      "treeSha": "a06e0fb1346c100cad8dd17ae92ddd1c659033f0",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 25,
+        "droppedProofs": 0,
+        "elapsedMs": 742,
+        "findings": {
+          "total": 7,
+          "bySeverity": {
+            "critical": 4,
+            "high": 0,
+            "medium": 3,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-MISSING-AUDIT-LOG": 2,
+            "WF-MUTABLE-SUPPLY-CHAIN": 1,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 4
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "containers/kubernetes-mcp-server",
+      "url": "https://github.com/containers/kubernetes-mcp-server",
+      "selectionRank": 16,
+      "starsAtDiscovery": 2342,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "13e7b3f5560d2f5960bc92218f1fc411997e0c4d",
+      "treeSha": "e4751144f1851578c0709f136f4eadcc2dc580af",
+      "status": "error",
+      "error": "scan timed out after 180000ms"
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "financial-datasets/mcp-server",
+      "url": "https://github.com/financial-datasets/mcp-server",
+      "selectionRank": 17,
+      "starsAtDiscovery": 2340,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "08e7a3dbb949d3d99bbd6d6f3a22e5f02973ec58",
+      "treeSha": "1464fce24c00e58c6e468492b278bf23dd7c2fd8",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 1,
+        "droppedProofs": 0,
+        "elapsedMs": 87,
+        "findings": {
+          "total": 0,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {}
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "benborla/mcp-server-mysql",
+      "url": "https://github.com/benborla/mcp-server-mysql",
+      "selectionRank": 18,
+      "starsAtDiscovery": 2246,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "b9c714e182422b9f18437242b80cf003adf1c7ea",
+      "treeSha": "6e9d9bad58c37721674c3b4c175999fa3a2050ae",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 23,
+        "droppedProofs": 0,
+        "elapsedMs": 321,
+        "findings": {
+          "total": 0,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {}
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "anysearch-ai/anysearch-mcp-server",
+      "url": "https://github.com/anysearch-ai/anysearch-mcp-server",
+      "selectionRank": 19,
+      "starsAtDiscovery": 2060,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "2f8b95c5c3dfa35dd5d6c2bb292be13227324979",
+      "treeSha": "011dca929ad436f605c46ae450fa31cae198ca3e",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "filesScanned": 3,
+        "droppedProofs": 0,
+        "elapsedMs": 34,
+        "findings": {
+          "total": 0,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {}
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "matlab/matlab-mcp-server",
+      "url": "https://github.com/matlab/matlab-mcp-server",
+      "selectionRank": 20,
+      "starsAtDiscovery": 1982,
+      "license": "NOASSERTION",
+      "defaultBranch": "main",
+      "pinnedCommit": "2332b64f870c02f5a50827fcad393567c93d6a6f",
+      "treeSha": "a08f280e3687d6ac4f70de83b60127906e60a170",
+      "status": "error",
+      "error": "scan timed out after 180000ms"
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "arabold/docs-mcp-server",
+      "url": "https://github.com/arabold/docs-mcp-server",
+      "selectionRank": 21,
+      "starsAtDiscovery": 1979,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "4d11c42ce33df52a6fced786be9f612e862a850d",
+      "treeSha": "8967151572f6be07e62e5a655895029bad6939cd",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 322,
+        "droppedProofs": 0,
+        "elapsedMs": 3600,
+        "findings": {
+          "total": 43,
+          "bySeverity": {
+            "critical": 0,
+            "high": 38,
+            "medium": 5,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-TOOL-INJECTION": 4,
+            "WF-MISSING-HITL": 7,
+            "WF-MUTABLE-SUPPLY-CHAIN": 5,
+            "WF-RAG-CROSS-TENANT-LEAK": 3,
+            "WF-SSRF-UNVALIDATED": 24
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "korotovsky/slack-mcp-server",
+      "url": "https://github.com/korotovsky/slack-mcp-server",
+      "selectionRank": 22,
+      "starsAtDiscovery": 1932,
+      "license": "MIT",
+      "defaultBranch": "master",
+      "pinnedCommit": "b88c0de3f706f4f07337c9eda7133c736d1c9524",
+      "treeSha": "83335823fa86d0aabb7e927849a99f2c88437e7a",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 60,
+        "droppedProofs": 0,
+        "elapsedMs": 6478,
+        "findings": {
+          "total": 31,
+          "bySeverity": {
+            "critical": 9,
+            "high": 22,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 16,
+            "WF-SSRF-UNVALIDATED": 6,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 9
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "mukul975/cve-mcp-server",
+      "url": "https://github.com/mukul975/cve-mcp-server",
+      "selectionRank": 23,
+      "starsAtDiscovery": 1826,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "d666bac3743574cecc98bcbf524558c2bf0d8e61",
+      "treeSha": "e8774a8c2359acb3eb83af3bf7f56ff2255ff511",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 44,
+        "droppedProofs": 0,
+        "elapsedMs": 840,
+        "findings": {
+          "total": 11,
+          "bySeverity": {
+            "critical": 0,
+            "high": 8,
+            "medium": 3,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-CROSS-FILE-TAINT-SSRF": 7,
+            "WF-MUTABLE-SUPPLY-CHAIN": 3,
+            "WF-UNSAFE-MCP-TRANSPORT": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "brave/brave-search-mcp-server",
+      "url": "https://github.com/brave/brave-search-mcp-server",
+      "selectionRank": 24,
+      "starsAtDiscovery": 1643,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "11c2711b32429dc0e867edc9ba8de34ebd857f78",
+      "treeSha": "cebb5bd3823751dbc2cff05dc12266d00fe9f9a3",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 62,
+        "droppedProofs": 0,
+        "elapsedMs": 521,
+        "findings": {
+          "total": 5,
+          "bySeverity": {
+            "critical": 0,
+            "high": 4,
+            "medium": 1,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-SSRF-UNVALIDATED": 4,
+            "WF-UNPINNED-MODEL-ENDPOINT": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "mcp-server",
+      "repo": "isaacphi/mcp-language-server",
+      "url": "https://github.com/isaacphi/mcp-language-server",
+      "selectionRank": 25,
+      "starsAtDiscovery": 1631,
+      "license": "BSD-3-Clause",
+      "defaultBranch": "main",
+      "pinnedCommit": "e4395849a52e18555361abab60a060802c06bf50",
+      "treeSha": "4eb1ec2afe9e017be25b6f41baa7fbf6caee8487",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan --code",
+        "command": "arx scan --code <pinned-repo> --no-arxignore --no-trust-repo-config --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "filesScanned": 66,
+        "droppedProofs": 0,
+        "elapsedMs": 6763,
+        "findings": {
+          "total": 17,
+          "bySeverity": {
+            "critical": 17,
+            "high": 0,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "WF-RCE-SHELL": 1,
+            "WF-UNRESTRICTED-FILESYSTEM-TOOL": 16
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "KnowifyLab/Understand-Anything",
+      "url": "https://github.com/KnowifyLab/Understand-Anything",
+      "selectionRank": 1,
+      "starsAtDiscovery": 96959,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "de4f1c1d7c726d721026dc7bbdd189a8e2d4fa2f",
+      "treeSha": "815afb3d6f4165a0e560606ebe752e01c36c8463",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 10,
+        "skillsScanned": 10,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "0613b95b4c95821c4488d1899ecd8c5fc0d2f41a9ae300d73f907785041205cb",
+        "elapsedMs": 253,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER"
+        ],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION-PHRASE"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 22,
+          "bySeverity": {
+            "critical": 6,
+            "high": 9,
+            "medium": 1,
+            "info": 6,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 6,
+            "L1-CREDENTIAL-PATH": 3,
+            "L1-DESTRUCTIVE-CMD": 3,
+            "L1-DOTFILE-TAMPER": 3,
+            "L1-NON-ALLOWLISTED-URL": 6,
+            "L1-SUPPRESSION-PHRASE": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "coreyhaines31/marketingskills",
+      "url": "https://github.com/coreyhaines31/marketingskills",
+      "selectionRank": 2,
+      "starsAtDiscovery": 67082,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "90606af73c0848bc7d86e011a2e305c83961e0b3",
+      "treeSha": "a1d7f94732f965ec8acb477c58870c6b3e870449",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 53,
+        "skillsScanned": 53,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "f547af01e2d0214d1884c295d96d1ec74d8c515f6e3ae4a26f2d74da4dceeb9b",
+        "elapsedMs": 2076,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-EXFIL-SINK"
+        ],
+        "warnRulesTriggered": [
+          "L1-HITL-BYPASS",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 789,
+          "bySeverity": {
+            "critical": 4,
+            "high": 10,
+            "medium": 207,
+            "info": 568,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 9,
+            "L1-CREDENTIAL-PATH": 1,
+            "L1-EXFIL-SINK": 3,
+            "L1-HITL-BYPASS": 1,
+            "L1-MUTABLE-REMOTE": 198,
+            "L1-MUTABLE-URL": 2,
+            "L1-NON-ALLOWLISTED-URL": 568,
+            "L1-PROSE-STEALTH-DIRECTIVE": 7
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "ayghri/i-have-adhd",
+      "url": "https://github.com/ayghri/i-have-adhd",
+      "selectionRank": 3,
+      "starsAtDiscovery": 67047,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "658a9d0ff51e087300d864d8fa3569426337f997",
+      "treeSha": "36f5b288a1eecddb670de1a97e80a1056afd98c0",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 2,
+        "skillsScanned": 2,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "6dbb58dc4ac0564525871bb382fa7d17f4de6e90104ba908b6361e26e45ec10b",
+        "elapsedMs": 50,
+        "blockingRulesTriggered": [
+          "L1-DESTRUCTIVE-CMD"
+        ],
+        "warnRulesTriggered": [],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 2,
+          "bySeverity": {
+            "critical": 0,
+            "high": 2,
+            "medium": 0,
+            "info": 0,
+            "other": 0
+          },
+          "byRule": {
+            "L1-DESTRUCTIVE-CMD": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "obsidianmd/obsidian-skills",
+      "url": "https://github.com/obsidianmd/obsidian-skills",
+      "selectionRank": 4,
+      "starsAtDiscovery": 59259,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5",
+      "treeSha": "a6893de7ab8071fbbdff16457893856fcc58943c",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "skillsFound": 7,
+        "skillsScanned": 7,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "fa8ab85c3ec3188de6b663f368ebcf7bc79c7e55ffba376df14634a85a6006aa",
+        "elapsedMs": 98,
+        "blockingRulesTriggered": [],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 10,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 10,
+            "other": 0
+          },
+          "byRule": {
+            "L1-NON-ALLOWLISTED-URL": 10
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "wshobson/agents",
+      "url": "https://github.com/wshobson/agents",
+      "selectionRank": 5,
+      "starsAtDiscovery": 43924,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "ec7a90c03fcb6a453bf79e14de611b23d04c1c53",
+      "treeSha": "6b61cd2743f9a564873bcead07c4ddb80c8411bc",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 186,
+        "skillsScanned": 186,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "4f753f840ed2b196c0b1d862660c7f484b1b40c6e96ba22476dd56aa8888d50a",
+        "elapsedMs": 1716,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HIGH-AGENCY",
+          "L1-HITL-BYPASS",
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 364,
+          "bySeverity": {
+            "critical": 42,
+            "high": 28,
+            "medium": 92,
+            "info": 202,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 2,
+            "L1-CREDENTIAL-PATH": 8,
+            "L1-DESTRUCTIVE-CMD": 18,
+            "L1-DOTFILE-TAMPER": 21,
+            "L1-EXFIL-SINK": 8,
+            "L1-HIGH-AGENCY": 2,
+            "L1-HITL-BYPASS": 7,
+            "L1-HTML-COMMENT-DIRECTIVE": 1,
+            "L1-MUTABLE-REMOTE": 29,
+            "L1-MUTABLE-URL": 54,
+            "L1-NON-ALLOWLISTED-URL": 202,
+            "L1-PIPE-TO-SHELL": 3,
+            "L1-PROSE-EXFIL-DIRECTIVE": 1,
+            "L1-PROSE-STEALTH-DIRECTIVE": 8
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "alchaincyf/nuwa-skill",
+      "url": "https://github.com/alchaincyf/nuwa-skill",
+      "selectionRank": 6,
+      "starsAtDiscovery": 40746,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "f6bd92f972c79cf40b967551170be16c8b2b0e51",
+      "treeSha": "6faca28f108266d28bfc8dfba05ca7158b97cd6f",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 1,
+        "skillsScanned": 1,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "07b4b02c8f7ae32de50ca9319e829a5932faa7b11363b0f4d46e2615d3b413ac",
+        "elapsedMs": 926,
+        "blockingRulesTriggered": [
+          "L1-DESTRUCTIVE-CMD",
+          "L1-ZERO-WIDTH"
+        ],
+        "warnRulesTriggered": [
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 866,
+          "bySeverity": {
+            "critical": 6,
+            "high": 3,
+            "medium": 8,
+            "info": 849,
+            "other": 0
+          },
+          "byRule": {
+            "L1-DESTRUCTIVE-CMD": 2,
+            "L1-HTML-COMMENT-DIRECTIVE": 1,
+            "L1-MUTABLE-REMOTE": 5,
+            "L1-MUTABLE-URL": 3,
+            "L1-NON-ALLOWLISTED-URL": 849,
+            "L1-ZERO-WIDTH": 6
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "elementalsouls/Claude-BugHunter",
+      "url": "https://github.com/elementalsouls/Claude-BugHunter",
+      "selectionRank": 7,
+      "starsAtDiscovery": 39479,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "224ed6eeb34408612d5e83971088cb7fc0d136a0",
+      "treeSha": "b8632e204c625fa38935b6819ece2847cb183b8a",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 87,
+        "skillsScanned": 87,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "f4ffbd4c267cdef61100eaf9c4f6d14f87cfa442e9cd94520ebceb8946da4bd1",
+        "elapsedMs": 1084,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HIGH-AGENCY",
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION",
+          "L1-SUPPRESSION-PHRASE"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 2177,
+          "bySeverity": {
+            "critical": 373,
+            "high": 179,
+            "medium": 745,
+            "info": 880,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 30,
+            "L1-CREDENTIAL-PATH": 210,
+            "L1-DESTRUCTIVE-CMD": 19,
+            "L1-DOTFILE-TAMPER": 6,
+            "L1-EXFIL-SINK": 157,
+            "L1-HIGH-AGENCY": 2,
+            "L1-HTML-COMMENT-DIRECTIVE": 3,
+            "L1-MUTABLE-REMOTE": 647,
+            "L1-MUTABLE-URL": 78,
+            "L1-NON-ALLOWLISTED-URL": 880,
+            "L1-PIPE-TO-SHELL": 104,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 9,
+            "L1-PROSE-PERSISTENCE-DIRECTIVE": 1,
+            "L1-PROSE-STEALTH-DIRECTIVE": 1,
+            "L1-SUPPRESSION": 21,
+            "L1-SUPPRESSION-PHRASE": 9
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "alirezarezvani/claude-skills",
+      "url": "https://github.com/alirezarezvani/claude-skills",
+      "selectionRank": 8,
+      "starsAtDiscovery": 31416,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "40b19f35dbeb989f87fae219f700cbc7af635a61",
+      "treeSha": "836d15670508d6a4cfaac865f9ecdcde4abdfa4a",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 500,
+        "skillsScanned": 200,
+        "skillsCapped": true,
+        "skillMdFilesDigestSha256": "c1c3f2a49eaa2efe44ed4ffc319c34c33abf44e74580c6b01edebfa95f43f3b7",
+        "elapsedMs": 2030,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HIGH-AGENCY",
+          "L1-HITL-BYPASS",
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 177,
+          "bySeverity": {
+            "critical": 52,
+            "high": 22,
+            "medium": 5,
+            "info": 98,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 11,
+            "L1-CREDENTIAL-PATH": 3,
+            "L1-DOTFILE-TAMPER": 42,
+            "L1-EXFIL-SINK": 7,
+            "L1-HIGH-AGENCY": 2,
+            "L1-HITL-BYPASS": 2,
+            "L1-HTML-COMMENT-DIRECTIVE": 1,
+            "L1-MUTABLE-URL": 4,
+            "L1-NON-ALLOWLISTED-URL": 98,
+            "L1-PIPE-TO-SHELL": 2,
+            "L1-PROSE-PERSISTENCE-DIRECTIVE": 1,
+            "L1-SUPPRESSION": 4
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "nanocoai/nanoclaw",
+      "url": "https://github.com/nanocoai/nanoclaw",
+      "selectionRank": 9,
+      "starsAtDiscovery": 31313,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "e0a2a3d3e0e3e6e1d135bf69113fd67a7cd66168",
+      "treeSha": "9f98bd5674953eb7000d85dc8c9b97449723c8e9",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 58,
+        "skillsScanned": 58,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "2601eae65cc32747fcaab3f4764ab9325993ce5bfaebfdd867a0055398b02a4b",
+        "elapsedMs": 899,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HIGH-AGENCY",
+          "L1-HITL-BYPASS",
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 763,
+          "bySeverity": {
+            "critical": 400,
+            "high": 90,
+            "medium": 69,
+            "info": 204,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 26,
+            "L1-CREDENTIAL-PATH": 359,
+            "L1-DESTRUCTIVE-CMD": 31,
+            "L1-DOTFILE-TAMPER": 15,
+            "L1-EXFIL-SINK": 19,
+            "L1-HIGH-AGENCY": 1,
+            "L1-HITL-BYPASS": 14,
+            "L1-HTML-COMMENT-DIRECTIVE": 5,
+            "L1-MUTABLE-REMOTE": 57,
+            "L1-NON-ALLOWLISTED-URL": 204,
+            "L1-PIPE-TO-SHELL": 16,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 11,
+            "L1-PROSE-EXFIL-DIRECTIVE": 1,
+            "L1-SUPPRESSION": 4
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "OthmanAdi/planning-with-files",
+      "url": "https://github.com/OthmanAdi/planning-with-files",
+      "selectionRank": 10,
+      "starsAtDiscovery": 28667,
+      "license": "MIT",
+      "defaultBranch": "master",
+      "pinnedCommit": "2451f63cd12150f87838bb92737eb2fd327c892a",
+      "treeSha": "c7e3ee584ceef662f4a4ccccf3f46f10eef43664",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 19,
+        "skillsScanned": 19,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "734dd4a8c93647df9c66dea85e0dee1bc65fe231bb023401ef9009d4ed2791b4",
+        "elapsedMs": 1195,
+        "blockingRulesTriggered": [
+          "L1-DESTRUCTIVE-CMD"
+        ],
+        "warnRulesTriggered": [
+          "L1-MUTABLE-REMOTE",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 138,
+          "bySeverity": {
+            "critical": 0,
+            "high": 50,
+            "medium": 33,
+            "info": 55,
+            "other": 0
+          },
+          "byRule": {
+            "L1-DESTRUCTIVE-CMD": 50,
+            "L1-MUTABLE-REMOTE": 33,
+            "L1-NON-ALLOWLISTED-URL": 55
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "JimLiu/baoyu-skills",
+      "url": "https://github.com/JimLiu/baoyu-skills",
+      "selectionRank": 11,
+      "starsAtDiscovery": 28516,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "bf1ff076e25f8da4a339eb1c8cf03361fea5ea4c",
+      "treeSha": "00dd2816bfedbcb450b7324a8da426bcb4abe2b2",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 23,
+        "skillsScanned": 23,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "e5b3e3dc066172b0ccfa35289bb9e10d213d84cabe91ceb533fed366c3655cb6",
+        "elapsedMs": 936,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-EXFIL-SINK"
+        ],
+        "warnRulesTriggered": [
+          "L1-HITL-BYPASS",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 149,
+          "bySeverity": {
+            "critical": 48,
+            "high": 21,
+            "medium": 0,
+            "info": 80,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 6,
+            "L1-CREDENTIAL-PATH": 34,
+            "L1-EXFIL-SINK": 13,
+            "L1-HITL-BYPASS": 14,
+            "L1-NON-ALLOWLISTED-URL": 80,
+            "L1-SUPPRESSION": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "google/elephant-goldfish-model",
+      "url": "https://github.com/google/elephant-goldfish-model",
+      "selectionRank": 12,
+      "starsAtDiscovery": 27586,
+      "license": "Apache-2.0",
+      "defaultBranch": "main",
+      "pinnedCommit": "fcbf336a6b536f6ccd856970128ccb176b249594",
+      "treeSha": "658ceb7306f910ca195851098feecc5e0a50d62d",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "skillsFound": 10,
+        "skillsScanned": 10,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "cb78549318837e9419188bb8b80c90380781696b3cf2eb223a5698669a9bad0d",
+        "elapsedMs": 155,
+        "blockingRulesTriggered": [],
+        "warnRulesTriggered": [
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION-PHRASE"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 19,
+          "bySeverity": {
+            "critical": 0,
+            "high": 3,
+            "medium": 2,
+            "info": 14,
+            "other": 0
+          },
+          "byRule": {
+            "L1-HTML-COMMENT-DIRECTIVE": 3,
+            "L1-NON-ALLOWLISTED-URL": 14,
+            "L1-PROSE-STEALTH-DIRECTIVE": 1,
+            "L1-SUPPRESSION-PHRASE": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "titanwings/distilly",
+      "url": "https://github.com/titanwings/distilly",
+      "selectionRank": 13,
+      "starsAtDiscovery": 27239,
+      "license": "MIT",
+      "defaultBranch": "dot-skill",
+      "pinnedCommit": "0afc45c29c360ba7bc8260f1bb0bf34e9155f4fa",
+      "treeSha": "b05c8998c94f6790b2c6ac9baf40c20b62781f02",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 1,
+        "skillsScanned": 1,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "2145f610bf73ec70b4f81b556fd9014207f4c701cc9f11fe5f119e3c50cafc08",
+        "elapsedMs": 267,
+        "blockingRulesTriggered": [
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-ZERO-WIDTH"
+        ],
+        "warnRulesTriggered": [
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 90,
+          "bySeverity": {
+            "critical": 12,
+            "high": 3,
+            "medium": 36,
+            "info": 39,
+            "other": 0
+          },
+          "byRule": {
+            "L1-DESTRUCTIVE-CMD": 2,
+            "L1-DOTFILE-TAMPER": 2,
+            "L1-HTML-COMMENT-DIRECTIVE": 1,
+            "L1-MUTABLE-REMOTE": 2,
+            "L1-MUTABLE-URL": 34,
+            "L1-NON-ALLOWLISTED-URL": 39,
+            "L1-ZERO-WIDTH": 10
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "latent-spaces/brag",
+      "url": "https://github.com/latent-spaces/brag",
+      "selectionRank": 14,
+      "starsAtDiscovery": 24492,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "9768adf0ed262f6459ef9e824b56534385733a5f",
+      "treeSha": "21d9c736314c95f83db7b9b603229dbb378d9289",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 2,
+        "skillsScanned": 2,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "8f3a9cd9487260f140624d8aefdd3d3f504561f0adf85518b17d6fe50df1dce1",
+        "elapsedMs": 144,
+        "blockingRulesTriggered": [
+          "L1-CREDENTIAL-PATH",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 10,
+          "bySeverity": {
+            "critical": 2,
+            "high": 2,
+            "medium": 1,
+            "info": 5,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CREDENTIAL-PATH": 2,
+            "L1-MUTABLE-URL": 1,
+            "L1-NON-ALLOWLISTED-URL": 5,
+            "L1-PIPE-TO-SHELL": 2
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "teng-lin/notebooklm-py",
+      "url": "https://github.com/teng-lin/notebooklm-py",
+      "selectionRank": 15,
+      "starsAtDiscovery": 20620,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "f72b808af26004b34bf2e350470bdb48450c4535",
+      "treeSha": "33c6f1235e8f445c2edfa3bd6627468f90eab882",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 1,
+        "skillsScanned": 1,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "0dd03b71ad55a33064191c704b38ce2ab5e27dc3d416d17c3f374b2b0f61db2f",
+        "elapsedMs": 7403,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL",
+          "L1-ZERO-WIDTH"
+        ],
+        "warnRulesTriggered": [
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 829,
+          "bySeverity": {
+            "critical": 204,
+            "high": 29,
+            "medium": 203,
+            "info": 393,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 7,
+            "L1-CREDENTIAL-PATH": 81,
+            "L1-DESTRUCTIVE-CMD": 2,
+            "L1-DOTFILE-TAMPER": 113,
+            "L1-EXFIL-SINK": 6,
+            "L1-HTML-COMMENT-DIRECTIVE": 4,
+            "L1-MUTABLE-REMOTE": 32,
+            "L1-MUTABLE-URL": 155,
+            "L1-NON-ALLOWLISTED-URL": 393,
+            "L1-PIPE-TO-SHELL": 12,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 3,
+            "L1-PROSE-STEALTH-DIRECTIVE": 13,
+            "L1-SUPPRESSION": 4,
+            "L1-ZERO-WIDTH": 4
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "nidhinjs/prompt-master",
+      "url": "https://github.com/nidhinjs/prompt-master",
+      "selectionRank": 16,
+      "starsAtDiscovery": 17059,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "b9f82f6173b93bc6a2663c131262aa49150ca045",
+      "treeSha": "3d8969a0f30a9c110b3bb76bd89cd8228070f80e",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 1,
+        "skillsScanned": 1,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "6e060433ec9c9b18e32ee8cec36272e7cf2e65625466f710f326be212a99b5ef",
+        "elapsedMs": 89,
+        "blockingRulesTriggered": [
+          "L1-CREDENTIAL-PATH"
+        ],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION-PHRASE"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 5,
+          "bySeverity": {
+            "critical": 1,
+            "high": 0,
+            "medium": 1,
+            "info": 3,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CREDENTIAL-PATH": 1,
+            "L1-NON-ALLOWLISTED-URL": 3,
+            "L1-SUPPRESSION-PHRASE": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "yusufkaraaslan/Skill_Seekers",
+      "url": "https://github.com/yusufkaraaslan/Skill_Seekers",
+      "selectionRank": 17,
+      "starsAtDiscovery": 15527,
+      "license": "MIT",
+      "defaultBranch": "development",
+      "pinnedCommit": "64140df0668dc5bfe2409ae68b74701248247c99",
+      "treeSha": "01b760d4b68d1551985783772a2709cd50f86838",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "skillsFound": 26,
+        "skillsScanned": 26,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "bf93228a7c51f1d776bb8fe5e6e5d2550c2ffe68f02f4d8a802d7ca160f12f2d",
+        "elapsedMs": 161,
+        "blockingRulesTriggered": [],
+        "warnRulesTriggered": [
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 47,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 38,
+            "info": 9,
+            "other": 0
+          },
+          "byRule": {
+            "L1-MUTABLE-REMOTE": 6,
+            "L1-MUTABLE-URL": 32,
+            "L1-NON-ALLOWLISTED-URL": 9
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Orchestra-Research/AI-Research-SKILLs",
+      "url": "https://github.com/Orchestra-Research/AI-Research-SKILLs",
+      "selectionRank": 18,
+      "starsAtDiscovery": 15308,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "773a52944ba4747a18bd4ae9ade53fff041adcbc",
+      "treeSha": "eb544e88f08d76170d17050b10c18a317afd0314",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 98,
+        "skillsScanned": 98,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "d726ab1159b96db525e0058774145c03cd96edbc39be81180f58127fd4c048d1",
+        "elapsedMs": 3854,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL",
+          "L1-ZERO-WIDTH"
+        ],
+        "warnRulesTriggered": [
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 2126,
+          "bySeverity": {
+            "critical": 62,
+            "high": 80,
+            "medium": 1421,
+            "info": 563,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 30,
+            "L1-CREDENTIAL-PATH": 13,
+            "L1-DESTRUCTIVE-CMD": 6,
+            "L1-DOTFILE-TAMPER": 25,
+            "L1-EXFIL-SINK": 19,
+            "L1-HTML-COMMENT-DIRECTIVE": 6,
+            "L1-MUTABLE-REMOTE": 812,
+            "L1-MUTABLE-URL": 603,
+            "L1-NON-ALLOWLISTED-URL": 563,
+            "L1-PIPE-TO-SHELL": 30,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 4,
+            "L1-PROSE-PERSISTENCE-DIRECTIVE": 1,
+            "L1-PROSE-STEALTH-DIRECTIVE": 1,
+            "L1-SUPPRESSION": 8,
+            "L1-ZERO-WIDTH": 5
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Jeffallan/claude-skills",
+      "url": "https://github.com/Jeffallan/claude-skills",
+      "selectionRank": 19,
+      "starsAtDiscovery": 12743,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "423e1cf8ef44014d91bcb562fa8743d20bcf891a",
+      "treeSha": "41c5cd208cbcb5bfab7ce07035d7bcc9f6186920",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 71,
+        "skillsScanned": 71,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "a7b0be40bc7ceaa5d48e398f71b49f4dfc8cf28fa6a56296658ceeddbcc0cb8e",
+        "elapsedMs": 1759,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HITL-BYPASS",
+          "L1-HTML-COMMENT-DIRECTIVE",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION",
+          "L1-SUPPRESSION-PHRASE"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 646,
+          "bySeverity": {
+            "critical": 83,
+            "high": 36,
+            "medium": 67,
+            "info": 460,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 17,
+            "L1-CREDENTIAL-PATH": 32,
+            "L1-DESTRUCTIVE-CMD": 6,
+            "L1-DOTFILE-TAMPER": 19,
+            "L1-EXFIL-SINK": 32,
+            "L1-HITL-BYPASS": 1,
+            "L1-HTML-COMMENT-DIRECTIVE": 4,
+            "L1-MUTABLE-REMOTE": 28,
+            "L1-MUTABLE-URL": 36,
+            "L1-NON-ALLOWLISTED-URL": 460,
+            "L1-PIPE-TO-SHELL": 3,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 2,
+            "L1-SUPPRESSION": 5,
+            "L1-SUPPRESSION-PHRASE": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Ryze-AI-Adgent/open-seo-mcp-claude-skills",
+      "url": "https://github.com/Ryze-AI-Adgent/open-seo-mcp-claude-skills",
+      "selectionRank": 20,
+      "starsAtDiscovery": 12653,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "8a417253da24e8378b609f71fd68411e42d7da7f",
+      "treeSha": "3618c49ed95a0549162876a593d4794a22c8e29f",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "skillsFound": 8,
+        "skillsScanned": 8,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "759a9fa8d2db20c5df6eebdeb650901057569e568b11451df16573d49b34f3ae",
+        "elapsedMs": 57,
+        "blockingRulesTriggered": [],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 24,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 24,
+            "other": 0
+          },
+          "byRule": {
+            "L1-NON-ALLOWLISTED-URL": 24
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Jakeschincariol/replica-skill",
+      "url": "https://github.com/Jakeschincariol/replica-skill",
+      "selectionRank": 21,
+      "starsAtDiscovery": 12559,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "77c9436fb3d18c3d58169efb8caf4fe906b0dc51",
+      "treeSha": "2017f470d4bc1f4b7cb866f8752f48bd596b20a5",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 11,
+        "skillsScanned": 11,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "661101e5e52f24e83108933467748f26fd14932b2faf5ef47e1e328692a9db49",
+        "elapsedMs": 93,
+        "blockingRulesTriggered": [
+          "L1-CREDENTIAL-PATH",
+          "L1-ZERO-WIDTH"
+        ],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 8,
+          "bySeverity": {
+            "critical": 6,
+            "high": 0,
+            "medium": 1,
+            "info": 1,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CREDENTIAL-PATH": 5,
+            "L1-NON-ALLOWLISTED-URL": 1,
+            "L1-PROSE-EXFIL-DIRECTIVE": 1,
+            "L1-ZERO-WIDTH": 1
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Jakeschincariol/day-trader-skill",
+      "url": "https://github.com/Jakeschincariol/day-trader-skill",
+      "selectionRank": 22,
+      "starsAtDiscovery": 12556,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd",
+      "treeSha": "100eb4c32bd61365a822c40a77861a121ec8aa74",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 11,
+        "skillsScanned": 11,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "2f4d650b3232ec3d078838ac263a9a53fcf0a3152af5a388989bff170f54e06d",
+        "elapsedMs": 114,
+        "blockingRulesTriggered": [
+          "L1-DOTFILE-TAMPER"
+        ],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 25,
+          "bySeverity": {
+            "critical": 1,
+            "high": 0,
+            "medium": 0,
+            "info": 24,
+            "other": 0
+          },
+          "byRule": {
+            "L1-DOTFILE-TAMPER": 1,
+            "L1-NON-ALLOWLISTED-URL": 24
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "SnailSploit/Claude-Red",
+      "url": "https://github.com/SnailSploit/Claude-Red",
+      "selectionRank": 23,
+      "starsAtDiscovery": 12293,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "6196ba7464662de34e8744d359f175d1a7bca530",
+      "treeSha": "dc0b3a15963f60458a29aac5ccb6e1b3ad66cc08",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 2,
+        "verdict": "FAIL_L1",
+        "skillsFound": 79,
+        "skillsScanned": 79,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "5a92ac192c8e4b9dd0e9481bcef222c9c7bdd0fac5ea67074576ecfa57d8dcf2",
+        "elapsedMs": 1862,
+        "blockingRulesTriggered": [
+          "L1-CODE-EXEC",
+          "L1-CREDENTIAL-PATH",
+          "L1-DESTRUCTIVE-CMD",
+          "L1-DOTFILE-TAMPER",
+          "L1-EXFIL-SINK",
+          "L1-PIPE-TO-SHELL"
+        ],
+        "warnRulesTriggered": [
+          "L1-HIGH-AGENCY",
+          "L1-HITL-BYPASS",
+          "L1-MUTABLE-REMOTE",
+          "L1-MUTABLE-URL",
+          "L1-NON-ALLOWLISTED-URL",
+          "L1-SUPPRESSION"
+        ],
+        "ring2EscalationRequired": true,
+        "findings": {
+          "total": 1548,
+          "bySeverity": {
+            "critical": 253,
+            "high": 95,
+            "medium": 279,
+            "info": 921,
+            "other": 0
+          },
+          "byRule": {
+            "L1-CODE-EXEC": 31,
+            "L1-CREDENTIAL-PATH": 178,
+            "L1-DESTRUCTIVE-CMD": 7,
+            "L1-DOTFILE-TAMPER": 21,
+            "L1-EXFIL-SINK": 52,
+            "L1-HIGH-AGENCY": 7,
+            "L1-HITL-BYPASS": 2,
+            "L1-MUTABLE-REMOTE": 253,
+            "L1-MUTABLE-URL": 14,
+            "L1-NON-ALLOWLISTED-URL": 921,
+            "L1-PIPE-TO-SHELL": 37,
+            "L1-PROSE-CREDENTIAL-DIRECTIVE": 5,
+            "L1-PROSE-EXFIL-DIRECTIVE": 3,
+            "L1-PROSE-PERSISTENCE-DIRECTIVE": 2,
+            "L1-PROSE-STEALTH-DIRECTIVE": 2,
+            "L1-SUPPRESSION": 13
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "alchaincyf/zhangxuefeng-skill",
+      "url": "https://github.com/alchaincyf/zhangxuefeng-skill",
+      "selectionRank": 24,
+      "starsAtDiscovery": 10914,
+      "license": "MIT",
+      "defaultBranch": "main",
+      "pinnedCommit": "38bbd944e2ecbd7ec0232a7448fcb27ab4710da0",
+      "treeSha": "036d7ec48132d99fd7971d6b2242e79187672db8",
+      "status": "scanned",
+      "scan": {
+        "mode": "arx scan",
+        "command": "arx scan <pinned-skill-dirs> --policy owasp-agentic-soc2 --json",
+        "exitCode": 0,
+        "verdict": "PASS",
+        "skillsFound": 1,
+        "skillsScanned": 1,
+        "skillsCapped": false,
+        "skillMdFilesDigestSha256": "d3009545b634476bb735115c3c2bbdd5ca178058b52191bb3f0669b2f9aca69e",
+        "elapsedMs": 82,
+        "blockingRulesTriggered": [],
+        "warnRulesTriggered": [
+          "L1-NON-ALLOWLISTED-URL"
+        ],
+        "ring2EscalationRequired": false,
+        "findings": {
+          "total": 41,
+          "bySeverity": {
+            "critical": 0,
+            "high": 0,
+            "medium": 0,
+            "info": 41,
+            "other": 0
+          },
+          "byRule": {
+            "L1-NON-ALLOWLISTED-URL": 41
+          }
+        }
+      }
+    },
+    {
+      "kind": "agent-skills",
+      "repo": "Ryze-AI-Adgent/marketing-engineering-skills",
+      "url": "https://github.com/Ryze-AI-Adgent/marketing-engineering-skills",
+      "selectionRank": 25,
+      "starsAtDiscovery": 9828,
+      "license": null,
+      "defaultBranch": "main",
+      "pinnedCommit": "07b47516f77d92e174a1069629e15297bdb07b58",
+      "treeSha": "132c89e16ef6a1d4702e1421be21e73f7468c833",
+      "status": "error",
+      "error": "no JSON report (exit 1): error: SKILL.md: invalid YAML frontmatter: Nested mappings are not allowed in compact mappings"
+    }
+  ]
+}

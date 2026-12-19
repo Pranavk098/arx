@@ -1,0 +1,50 @@
+# ARX 1-command enterprise demo:
+#   docker compose -f benchmarks/enterprise-demo/docker-compose.yml up --build --exit-code-from demo
+#
+# Starts the self-hosted control plane (apps/control-plane) and runs a one-shot demo container that
+# scans the sample non-compliant MCP server, pins its tool snapshot, gates calls through the Cedar
+# runtime proxy, and exports/validates NIST OSCAL 1.1.2 assessment results.
+# Demo credentials/placeholders below are non-production values.
+
+services:
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: apps/control-plane/Dockerfile
+    image: arx-enterprise-demo-control-plane:local
+    environment:
+      ARX_CP_SESSION_SECRET: "arx-enterprise-demo-session-secret-not-for-production"
+      ARX_CP_HOST: "0.0.0.0"
+      ARX_CP_PORT: "8080"
+    ports:
+      - "127.0.0.1:${ARX_DEMO_PORT:-8080}:8080"
+    volumes:
+      - arx-demo-data:/var/lib/arx
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 2s
+
+  demo:
+    image: arx-enterprise-demo-control-plane:local
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    environment:
+      ARX_CP_URL: "http://control-plane:8080"
+      ARX_CLI_BIN: "/app/packages/cli/dist/bin.js"
+      ARX_DEMO_EXAMPLE: "/demo/example"
+      ARX_DEMO_SAMPLE_SKILL: "/demo/sample-skill"
+      ARX_DEMO_HARNESS: "/demo/harness"
+      ARX_DEMO_OUT: "/tmp/arx-demo"
+    entrypoint: ["node", "/demo/harness/run-demo.mjs"]
+    volumes:
+      - ../../examples/non-compliant-mcp-server:/demo/example:ro
+      - ../../benchmarks/precision-recall/corpus/held-out/benign/docker-hardening:/demo/sample-skill:ro
+      - ./:/demo/harness:ro
+    restart: "no"
+
+volumes:
+  arx-demo-data:

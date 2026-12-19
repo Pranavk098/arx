@@ -1,0 +1,8 @@
+{
+  "toolAnnotations": {
+    "get_service_health": { "readOnlyHint": true },
+    "run_diagnostics": { "readOnlyHint": false, "openWorldHint": true },
+    "fetch_webhook": { "readOnlyHint": false, "openWorldHint": true },
+    "delete_customer_records": { "destructiveHint": true }
+  }
+}
