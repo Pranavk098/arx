@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { Readable } from 'node:stream';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { EVIDENCE_DISCLAIMER, sha256Hex } from '@arx-sec/ir';
@@ -557,6 +559,77 @@ describe('E1.3b grounded engineering tickets for A4 & architectural surfaces', (
 
 // ============================================================================ E1.4 Client Wrappers
 
+interface RecordedRequest {
+  readonly options: Record<string, unknown>;
+  readonly body: string | undefined;
+}
+
+/** Stands in for `node:https` `request`: records the connect options and replies with canned responses. */
+function fakeRequestImpl(
+  seen: RecordedRequest[],
+  reply: () => { status: number; headers?: Record<string, string>; body: string } | { error: string },
+) {
+  return (options: Record<string, unknown>, onResponse: (response: unknown) => void) => {
+    const req = new EventEmitter() as EventEmitter & { end: (body?: string) => void };
+    req.end = (body) => {
+      seen.push({ options, body });
+      const outcome = reply();
+      if ('error' in outcome) {
+        setImmediate(() => req.emit('error', new Error(outcome.error)));
+        return;
+      }
+      const { status, headers = {}, body: text } = outcome;
+      const response = Readable.from([Buffer.from(text, 'utf8')]) as Readable & {
+        statusCode: number;
+        headers: Record<string, string>;
+      };
+      response.statusCode = status;
+      response.headers = headers;
+      setImmediate(() => onResponse(response));
+    };
+    return req;
+  };
+}
+
+/** Transpiles a generated TS wrapper to ESM in a temp dir, imports it, and removes the dir afterwards. */
+async function withTsWrapper<T>(code: string, run: (mod: T) => Promise<void>): Promise<void> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'arx-wrapper-rt-'));
+  try {
+    const modPath = path.join(tmpDir, 'wrapper.mjs');
+    writeFileSync(
+      modPath,
+      ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 } }).outputText,
+      'utf8',
+    );
+    await run((await import(pathToFileURL(modPath).href)) as T);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** First interpreter on PATH that runs Python 3, or undefined when none is installed. */
+function findPython3(): string | undefined {
+  return ['python3', 'python'].find((bin) => {
+    const probe = spawnSync(bin, ['--version'], { encoding: 'utf8' });
+    return probe.status === 0 && /Python 3\./.test((probe.stdout || '') + (probe.stderr || ''));
+  });
+}
+
+type TsWrapperModule = {
+  isPrivateIp: (ip: string) => boolean;
+  invoke_crm_lookup: (
+    args: Record<string, unknown>,
+    opts?: Record<string, unknown>,
+  ) => Promise<{
+    ok: true;
+    status: number;
+    data: unknown;
+    outboundRedactions: number;
+    inboundRedactions: number;
+    attempts: number;
+  }>;
+};
+
 describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier', () => {
   const baseSpec: ClientWrapperSpec = {
     language: 'ts',
@@ -609,12 +682,20 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
     expect(tsDual.dualOracleOk).toBe(true);
     expect(tsDual.ok).toBe(true);
 
+    // #19: no hostname-re-resolving fetch() path; requests go through the DNS-pinning dispatcher
+    expect(tsWrapper.code).not.toMatch(/\bfetch\s*\(/);
+    expect(tsWrapper.code).toContain("from 'node:https'");
+    expect(tsWrapper.code).toContain('servername: target.hostname');
+
     // Python wrapper generation + Gate-2 verification
     const pyWrapper = generateClientWrapper({ ...baseSpec, language: 'py' });
     expect(pyWrapper.language).toBe('py');
     expect(pyWrapper.filePath).toBe('src/wrappers/crm_lookup_wrapper.py');
-    expect(pyWrapper.code).toContain('HTTPRedirectHandler');
+    expect(pyWrapper.code).toContain('http.client.HTTPSConnection');
+    expect(pyWrapper.code).toContain('ssl.create_default_context()');
+    expect(pyWrapper.code).toContain('server_hostname=self._sni_hostname');
     expect(pyWrapper.code).toContain('def invoke_crm_lookup(');
+    expect(pyWrapper.code).not.toContain('urllib.request');
 
     const pyCheck = verifyGeneratedClientWrapper(pyWrapper);
     expect(pyCheck.errors).toEqual([]);
@@ -721,7 +802,11 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
       expect(mod.isPrivateIp('2606:2800:220:1:248:1893:25c8:1946')).toBe(false);
       expect(mod.isPrivateIp('2002:5db8:d822::1')).toBe(false);
 
-      const publicLookup = async () => [{ address: '93.184.216.34' }];
+      let lookupCount = 0;
+      const publicLookup = async () => {
+        lookupCount++;
+        return [{ address: '93.184.216.34' }];
+      };
       const noSleep = async () => {};
       const auditEvents: Record<string, unknown>[] = [];
       const auditSink = (entry: Record<string, unknown>) => auditEvents.push(entry);
@@ -739,6 +824,19 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
           { endpointOverride: 'http://api.crm.example.com/v1/search', lookupImpl: publicLookup, auditSink },
         ),
       ).rejects.toThrow(/https/);
+
+      // 2b. #19: blocks arbitrary ports on an allowlisted host, before any DNS lookup happens
+      expect(lookupCount).toBe(0);
+      for (const port of [8443, 8080, 80]) {
+        await expect(
+          mod.invoke_crm_lookup(
+            { query: 'hello' },
+            { endpointOverride: `https://api.crm.example.com:${port}/v1/search`, lookupImpl: publicLookup, auditSink },
+          ),
+        ).rejects.toThrow(`blocked: port ${port} is not in ALLOWED_PORTS`);
+      }
+      expect(lookupCount).toBe(0);
+      expect(auditEvents.at(-1)).toMatchObject({ host: 'api.crm.example.com', outcome: 'blocked', attempts: 0 });
 
       // 3. Blocks DNS rebinding to private/IMDS IP
       await expect(
@@ -762,8 +860,8 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
         mod.invoke_crm_lookup({ query: 'ok', mode: 'invalid' }, { lookupImpl: publicLookup, auditSink }),
       ).rejects.toThrow(/allowed enum/);
 
-      // 5. Bidirectional PII redaction + retry on 503 + redirect:'error' + digest-only audit
-      const seenRequests: { url: string; init: RequestInit }[] = [];
+      // 5. Bidirectional PII redaction + retry on 503 + DNS-pinned dispatch + digest-only audit
+      const seenRequests: RecordedRequest[] = [];
       let callCount = 0;
       const fakeBearer = 'Bearer ' + 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
       const fakeEmail = 'alice.smith@hospital.org';
@@ -771,21 +869,21 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
       const fakePhone = '(415) 555-0199';
       const fakeMrn = 'MRN-998877';
 
-      const fetchImpl = async (url: string, init: RequestInit): Promise<Response> => {
-        seenRequests.push({ url, init });
+      const requestImpl = fakeRequestImpl(seenRequests, () => {
         callCount++;
         if (callCount === 1) {
-          return new Response('transient overload', { status: 503 });
+          return { status: 503, body: 'transient overload' };
         }
-        return new Response(
-          JSON.stringify({
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
             summary: `Contact ${fakeEmail} or ${fakePhone} with ID ${fakeGovId}`,
             internalSecret: 'top-secret-value',
             tokenEcho: fakeBearer,
           }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      };
+        };
+      });
 
       const result = await mod.invoke_crm_lookup(
         {
@@ -795,7 +893,7 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
           limit: 5,
           mode: 'fast',
         },
-        { lookupImpl: publicLookup, fetchImpl, auditSink, sleepImpl: noSleep },
+        { lookupImpl: publicLookup, requestImpl, auditSink, sleepImpl: noSleep },
       );
 
       expect(result.ok).toBe(true);
@@ -804,12 +902,23 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
       expect(result.outboundRedactions).toBeGreaterThanOrEqual(5);
       expect(result.inboundRedactions).toBeGreaterThanOrEqual(5);
 
-      // Verify redirect: 'error' was enforced
+      // #19: every attempt connects to the pinned IP; the hostname travels only in Host + TLS servername
       expect(seenRequests).toHaveLength(2);
-      expect(seenRequests[0]!.init.redirect).toBe('error');
+      for (const { options } of seenRequests) {
+        expect(options).toMatchObject({
+          protocol: 'https:',
+          host: '93.184.216.34',
+          port: 443,
+          servername: 'api.crm.example.com',
+          method: 'POST',
+          path: '/v1/search',
+        });
+        expect(options.hostname).toBeUndefined();
+        expect((options.headers as Record<string, string>).host).toBe('api.crm.example.com');
+      }
 
-      // Verify outbound payload sent to fetch had ZERO raw PII
-      const sentBody = String(seenRequests[1]!.init.body ?? '');
+      // Verify outbound payload sent upstream had ZERO raw PII
+      const sentBody = seenRequests[1]!.body ?? '';
       expect(sentBody).not.toContain(fakeEmail);
       expect(sentBody).not.toContain(fakeGovId);
       expect(sentBody).not.toContain(fakeBearer);
@@ -845,7 +954,7 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
             lookupImpl: publicLookup,
             auditSink,
             sleepImpl: noSleep,
-            fetchImpl: async () => new Response('x'.repeat(5000), { status: 200 }),
+            requestImpl: fakeRequestImpl([], () => ({ status: 200, body: 'x'.repeat(5000) })),
           },
         ),
       ).rejects.toThrow(/maxResponseBytes/);
@@ -879,10 +988,7 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
     expect(pyCheck.ok).toBe(true);
 
     // Execute generated Python wrapper directly when Python 3 is available
-    const pyCmd = ['python3', 'python'].find((bin) => {
-      const probe = spawnSync(bin, ['--version'], { encoding: 'utf8' });
-      return probe.status === 0 && /Python 3\./.test((probe.stdout || '') + (probe.stderr || ''));
-    });
+    const pyCmd = findPython3();
     if (pyCmd) {
       const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'arx-py-wrapper-'));
       try {
@@ -910,6 +1016,332 @@ describe('E1.4 deterministic hardened client wrapper generator & Gate-2 verifier
           '        except ValueError as exc:',
           '            assert "finite number" in str(exc)',
           'assert w.validate_args({"query": "ok", "score": 42.5})["score"] == 42.5',
+          'print("PY_OK")',
+        ].join('\n');
+        const run = spawnSync(pyCmd, ['-c', harness], { encoding: 'utf8' });
+        expect(run.stderr).toBe('');
+        expect(run.status).toBe(0);
+        expect(run.stdout.trim()).toBe('PY_OK');
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('#19: port allowlisting rejects arbitrary ports by default and admits only explicitly allowlisted ports', async () => {
+    // Spec boundary: ports must be real integers, the allowlist non-empty, and the endpoint covered by it
+    for (const badPorts of [[], [0], [65536], [443.5], ['8443']]) {
+      expect(ClientWrapperSpecSchema.safeParse({ ...baseSpec, allowedPorts: badPorts }).success).toBe(false);
+    }
+    expect(
+      ClientWrapperSpecSchema.safeParse({ ...baseSpec, endpointUrl: 'https://api.crm.example.com:8443/v1/search' }).success,
+    ).toBe(false);
+    expect(
+      ClientWrapperSpecSchema.safeParse({
+        ...baseSpec,
+        endpointUrl: 'https://api.crm.example.com:8443/v1/search',
+        allowedPorts: [443],
+      }).success,
+    ).toBe(false);
+    expect(
+      ClientWrapperSpecSchema.safeParse({
+        ...baseSpec,
+        endpointUrl: 'https://api.crm.example.com:8443/v1/search',
+        allowedPorts: [443, 8443],
+      }).success,
+    ).toBe(true);
+
+    // Default wrapper pins port 443 only
+    expect(generateClientWrapper(baseSpec).code).toMatch(/"allowedPorts": \[\s+443\s+\]/);
+
+    const wrapper = generateClientWrapper({ ...baseSpec, allowedPorts: [8443, 443, 8443] });
+    expect(wrapper.code).toMatch(/"allowedPorts": \[\s+443,\s+8443\s+\]/);
+    const check = verifyGeneratedClientWrapper(wrapper);
+    expect(check.errors).toEqual([]);
+    expect(check.ok).toBe(true);
+
+    await withTsWrapper<TsWrapperModule>(wrapper.code, async (mod) => {
+      const seen: RecordedRequest[] = [];
+      const requestImpl = fakeRequestImpl(seen, () => ({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }));
+      const opts = {
+        lookupImpl: async () => [{ address: '93.184.216.34' }],
+        requestImpl,
+        auditSink: () => {},
+        sleepImpl: async () => {},
+      };
+
+      // Explicitly allowlisted non-default port: admitted, and it reaches both Host header and connect options
+      await mod.invoke_crm_lookup(
+        { query: 'hello' },
+        { ...opts, endpointOverride: 'https://api.crm.example.com:8443/v1/search' },
+      );
+      expect(seen[0]!.options).toMatchObject({ host: '93.184.216.34', port: 8443, servername: 'api.crm.example.com' });
+      expect((seen[0]!.options.headers as Record<string, string>).host).toBe('api.crm.example.com:8443');
+
+      // An explicit :443 is the default port and yields a bare hostname Host header
+      await mod.invoke_crm_lookup(
+        { query: 'hello' },
+        { ...opts, endpointOverride: 'https://api.crm.example.com:443/v1/search' },
+      );
+      expect(seen[1]!.options).toMatchObject({ port: 443 });
+      expect((seen[1]!.options.headers as Record<string, string>).host).toBe('api.crm.example.com');
+
+      // Everything else stays refused, and nothing is sent for it
+      await expect(
+        mod.invoke_crm_lookup(
+          { query: 'hello' },
+          { ...opts, endpointOverride: 'https://api.crm.example.com:8080/v1/search' },
+        ),
+      ).rejects.toThrow('blocked: port 8080 is not in ALLOWED_PORTS');
+      expect(seen).toHaveLength(2);
+    });
+  });
+
+  it('#19: generated TS wrapper type-checks cleanly under the repo strict settings using only Node built-ins', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'arx-wrapper-tc-'));
+    try {
+      const modPath = path.join(tmpDir, 'crm_lookup_wrapper.mts');
+      writeFileSync(modPath, generateClientWrapper(baseSpec).code, 'utf8');
+      const program = ts.createProgram([modPath], {
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        noFallthroughCasesInSwitch: true,
+        verbatimModuleSyntax: true,
+        noEmit: true,
+        target: ts.ScriptTarget.ES2023,
+        lib: ['lib.es2023.d.ts'],
+        module: ts.ModuleKind.NodeNext,
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        types: ['node'],
+        typeRoots: [fileURLToPath(new URL('../../../node_modules/@types', import.meta.url))],
+        skipLibCheck: true,
+      });
+      expect(
+        ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+      ).toEqual([]);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('#19: DNS-pinned dispatcher refuses non-literal answers, never follows redirects, and retries only retryable failures', async () => {
+    await withTsWrapper<TsWrapperModule>(generateClientWrapper(baseSpec).code, async (mod) => {
+      const seen: RecordedRequest[] = [];
+      const audit: Record<string, unknown>[] = [];
+      let reply: () => { status: number; headers?: Record<string, string>; body: string } | { error: string } = () => ({
+        status: 302,
+        headers: { location: 'https://169.254.169.254/latest/meta-data' },
+        body: '',
+      });
+      const opts = {
+        lookupImpl: async () => [{ address: '93.184.216.34' }],
+        requestImpl: fakeRequestImpl(seen, () => reply()),
+        auditSink: (entry: Record<string, unknown>) => audit.push(entry),
+        sleepImpl: async () => {},
+      };
+
+      // A redirect aimed at a metadata address is refused outright: never followed, never retried
+      await expect(mod.invoke_crm_lookup({ query: 'hello' }, opts)).rejects.toThrow(
+        'blocked: HTTP redirect (302) is disabled',
+      );
+      expect(seen).toHaveLength(1);
+      expect(audit.at(-1)).toMatchObject({ outcome: 'blocked', attempts: 1 });
+
+      // Other 4xx responses are terminal too
+      reply = () => ({ status: 404, body: 'nope' });
+      await expect(mod.invoke_crm_lookup({ query: 'hello' }, opts)).rejects.toThrow('upstream HTTP 404');
+      expect(seen).toHaveLength(2);
+      expect(audit.at(-1)).toMatchObject({ outcome: 'error', statusCode: 404, attempts: 1 });
+
+      // Transport failures are retried, and every retry reconnects to the same pinned IP
+      let calls = 0;
+      reply = () => (++calls === 1 ? { error: 'connect ECONNRESET' } : { status: 200, body: '{"ok":true}' });
+      const retried = await mod.invoke_crm_lookup({ query: 'hello' }, opts);
+      expect(retried.attempts).toBe(2);
+      expect(seen.slice(2).map((r) => r.options.host)).toEqual(['93.184.216.34', '93.184.216.34']);
+
+      // An answer that is not a literal IP would be re-resolved as a hostname (093… passes the IP
+      // checks but Node treats it as a name): refused instead of connected to
+      await expect(
+        mod.invoke_crm_lookup(
+          { query: 'hello' },
+          { ...opts, lookupImpl: async () => [{ address: '093.184.216.34' }] },
+        ),
+      ).rejects.toThrow('resolved to a non-IP address');
+      expect(seen).toHaveLength(4);
+    });
+  });
+
+  it('#19: Python wrapper pins the resolved IP (server_hostname + Host header) and enforces ALLOWED_PORTS', () => {
+    const pyWrapper = generateClientWrapper({ ...baseSpec, language: 'py' });
+    const py8443 = generateClientWrapper({ ...baseSpec, language: 'py', allowedPorts: [443, 8443] });
+    for (const wrapper of [pyWrapper, py8443]) {
+      expect(wrapper.code).toContain('ALLOWED_PORTS: frozenset[int] = frozenset(WRAPPER_CONFIG["allowedPorts"])');
+      expect(wrapper.code).toContain('if port not in ALLOWED_PORTS:');
+      expect(wrapper.code).toContain('http.client.HTTPSConnection');
+      expect(wrapper.code).toContain('ssl.create_default_context()');
+      expect(wrapper.code).toContain('server_hostname=self._sni_hostname');
+      expect(wrapper.code).toContain('"Host": host_header');
+    }
+    expect(verifyGeneratedClientWrapper(py8443).errors).toEqual([]);
+
+    // Execute the generated wrappers directly when Python 3 is available
+    const pyCmd = findPython3();
+    if (pyCmd) {
+      const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'arx-py-wrapper-'));
+      try {
+        const pyPath = path.join(tmpDir, 'crm_lookup_wrapper.py');
+        const py8443Path = path.join(tmpDir, 'crm_lookup_wrapper_8443.py');
+        writeFileSync(pyPath, pyWrapper.code, 'utf8');
+        writeFileSync(py8443Path, py8443.code, 'utf8');
+        const harness = [
+          'import http.client, importlib.util, io, json, ssl',
+          'def load(path):',
+          '    spec = importlib.util.spec_from_file_location("w", path)',
+          '    mod = importlib.util.module_from_spec(spec)',
+          '    spec.loader.exec_module(mod)',
+          '    return mod',
+          `w = load(${JSON.stringify(pyPath)})`,
+          `w8443 = load(${JSON.stringify(py8443Path)})`,
+          'def resolve_public(host):',
+          '    return ["93.184.216.34"]',
+          '# Default allowlist is 443 only; arbitrary ports on an allowlisted host are refused before any DNS lookup',
+          'assert w.ALLOWED_PORTS == frozenset({443})',
+          'lookups = []',
+          'def counting_lookup(host):',
+          '    lookups.append(host)',
+          '    return ["93.184.216.34"]',
+          'for url in [',
+          '    "https://api.crm.example.com:8443/v1/search",',
+          '    "https://api.crm.example.com:8080/v1/search",',
+          '    "https://api.crm.example.com:80/v1/search",',
+          ']:',
+          '    try:',
+          '        w.assert_safe_url(url, resolver=counting_lookup)',
+          '        raise AssertionError(f"expected port block for {url}")',
+          '    except ValueError as exc:',
+          '        assert "ALLOWED_PORTS" in str(exc), str(exc)',
+          'assert lookups == [], lookups',
+          'assert w.assert_safe_url("https://api.crm.example.com:443/v1/search", resolver=resolve_public)["port"] == 443',
+          'assert w8443.ALLOWED_PORTS == frozenset({443, 8443})',
+          'assert w8443.assert_safe_url("https://api.crm.example.com:8443/v1/search", resolver=resolve_public)["port"] == 8443',
+          '# DNS pinning: the validated public IP is the only address anything connects to',
+          'pinned = w.assert_safe_url("https://api.crm.example.com/v1/search?q=1", resolver=resolve_public)',
+          'assert pinned == {"hostname": "api.crm.example.com", "port": 443, "address": "93.184.216.34", "path": "/v1/search?q=1"}, pinned',
+          'try:',
+          '    w.assert_safe_url("https://api.crm.example.com/v1/search", resolver=lambda host: ["169.254.169.254"])',
+          '    raise AssertionError("expected private-IP block")',
+          'except ValueError as exc:',
+          '    assert "private or reserved IP" in str(exc)',
+          '# Real connection class: exactly one TCP connect to the pinned IP, exactly one TLS wrap carrying the hostname',
+          'conn = w._open_pinned(pinned, 5.0)',
+          'assert isinstance(conn, http.client.HTTPSConnection)',
+          'assert conn._context.check_hostname is True and conn._context.verify_mode == ssl.CERT_REQUIRED',
+          'tcp, sni = [], []',
+          'class FakeSocket:',
+          '    def setsockopt(self, *args):',
+          '        pass',
+          'class FakeContext:',
+          '    def wrap_socket(self, sock, server_hostname=None):',
+          '        sni.append(server_hostname)',
+          '        return sock',
+          'def fake_connect(address, timeout, source_address):',
+          '    tcp.append(address)',
+          '    return FakeSocket()',
+          'conn._create_connection = fake_connect',
+          'conn._context = FakeContext()',
+          'conn.connect()',
+          'assert tcp == [("93.184.216.34", 443)], tcp',
+          'assert sni == ["api.crm.example.com"], sni',
+          '# Real http.client serialization: exactly one Host header on the wire, naming the hostname (not the pinned IP)',
+          'class WireSocket:',
+          '    def __init__(self):',
+          '        self.sent = b""',
+          '    def sendall(self, data):',
+          '        self.sent += data',
+          '    def makefile(self, mode):',
+          '        return io.BytesIO(b"HTTP/1.1 200 OK\\r\\nContent-Length: 12\\r\\n\\r\\n{\\"ok\\": true}")',
+          '    def close(self):',
+          '        pass',
+          'for mod, url, host_value in [',
+          '    (w, "https://api.crm.example.com/v1/search?q=1", b"api.crm.example.com"),',
+          '    (w8443, "https://api.crm.example.com:8443/v1/search", b"api.crm.example.com:8443"),',
+          ']:',
+          '    target = mod.assert_safe_url(url, resolver=resolve_public)',
+          '    conn = mod._open_pinned(target, 5.0)',
+          '    wire = WireSocket()',
+          '    conn.sock = wire',
+          '    conn.request("POST", target["path"], body=b"{}", headers={"Content-Type": "application/json", "Host": host_value.decode()})',
+          '    assert conn.getresponse().status == 200',
+          '    head = wire.sent.partition(b"\\r\\n\\r\\n")[0].split(b"\\r\\n")',
+          '    assert head[0] == b"POST " + target["path"].encode() + b" HTTP/1.1", head[0]',
+          '    assert [line for line in head[1:] if line.lower().startswith(b"host:")] == [b"Host: " + host_value], head',
+          '    conn.close()',
+          '# Dispatch: the Host header carries the hostname (plus port when non-default); redirects are never followed',
+          'class FakeResponse:',
+          '    def __init__(self, status, body):',
+          '        self.status = status',
+          '        self.body = body',
+          '    def read(self, n):',
+          '        return self.body[:n]',
+          'class FakeConnection:',
+          '    made = []',
+          '    status = 200',
+          '    def __init__(self, target, timeout):',
+          '        self.target = target',
+          '        self.closed = False',
+          '        FakeConnection.made.append(self)',
+          '    def request(self, method, url, body=None, headers=None):',
+          '        self.method, self.url, self.body, self.headers = method, url, body, headers',
+          '        self.response = FakeResponse(FakeConnection.status, b\'{"ok": true}\')',
+          '    def getresponse(self):',
+          '        return self.response',
+          '    def close(self):',
+          '        self.closed = True',
+          'events = []',
+          'result = w.invoke_crm_lookup(',
+          '    {"query": "hello"},',
+          '    resolver=resolve_public,',
+          '    connection_factory=FakeConnection,',
+          '    audit_sink=events.append,',
+          '    sleep_fn=lambda seconds: None,',
+          ')',
+          'assert result["ok"] is True and result["status"] == 200, result',
+          'sent = FakeConnection.made[0]',
+          'assert sent.target["address"] == "93.184.216.34", sent.target',
+          'assert (sent.method, sent.url) == ("POST", "/v1/search"), (sent.method, sent.url)',
+          'assert json.loads(sent.body) == {"query": "hello"}, sent.body',
+          'assert sent.headers["Host"] == "api.crm.example.com", sent.headers',
+          'assert sent.closed is True',
+          'FakeConnection.made.clear()',
+          'w8443.invoke_crm_lookup(',
+          '    {"query": "hello"},',
+          '    endpoint_override="https://api.crm.example.com:8443/v1/search",',
+          '    resolver=resolve_public,',
+          '    connection_factory=FakeConnection,',
+          '    audit_sink=events.append,',
+          ')',
+          'sent = FakeConnection.made[0]',
+          'assert (sent.target["port"], sent.headers["Host"]) == (8443, "api.crm.example.com:8443"), sent.headers',
+          'FakeConnection.made.clear()',
+          'FakeConnection.status = 302',
+          'try:',
+          '    w.invoke_crm_lookup(',
+          '        {"query": "hello"},',
+          '        resolver=resolve_public,',
+          '        connection_factory=FakeConnection,',
+          '        audit_sink=events.append,',
+          '        sleep_fn=lambda seconds: None,',
+          '    )',
+          '    raise AssertionError("expected redirect block")',
+          'except ValueError as exc:',
+          '    assert "HTTP redirect (302) is disabled" in str(exc), str(exc)',
+          'assert len(FakeConnection.made) == 1, len(FakeConnection.made)',
+          'assert events[-1]["outcome"] == "blocked", events[-1]',
           'print("PY_OK")',
         ].join('\n');
         const run = spawnSync(pyCmd, ['-c', harness], { encoding: 'utf8' });
