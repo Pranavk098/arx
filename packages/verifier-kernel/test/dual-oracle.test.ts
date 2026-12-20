@@ -121,6 +121,25 @@ describe('WF-RCE-SHELL oracle', () => {
     expectCosmetic(verify('WF-RCE-SHELL', 'tool.py', before, lines('import subprocess', 'def run(cmd):', "    subprocess.run(['sh', '-c', cmd])")));
     expectCosmetic(verify('WF-RCE-SHELL', 'tool.py', before, lines('from os import system as s', 'def run(cmd):', '    s(cmd)')));
   });
+
+  it('CrewAI: allow_code_execution=True is an RCE sink unless a sandbox marker is present', () => {
+    const vuln = lines('from crewai import Agent', 'agent = Agent(role="SRE", allow_code_execution=True)');
+    // Removing the flag or setting it to False eliminates the sink.
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', vuln, lines('from crewai import Agent', 'agent = Agent(role="SRE")')));
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', vuln, lines('from crewai import Agent', 'agent = Agent(role="SRE", allow_code_execution=False)')));
+    // A sandbox isolation marker elsewhere in the file (docker/e2b/sandbox*) clears it.
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', vuln, lines('from crewai import Agent', 'from e2b import Sandbox', 'agent = Agent(role="SRE", allow_code_execution=True, sandbox=Sandbox())')));
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', vuln, lines('from crewai import Agent', 'import docker', 'agent = Agent(role="SRE", allow_code_execution=True)')));
+    // A file with neither the flag nor a marker is not reproduced.
+    const none = verify('WF-RCE-SHELL', 'worker.py', lines('from crewai import Agent', 'agent = Agent(role="SRE")'), lines('from crewai import Agent', 'agent = Agent(role="SRE")'));
+    expect(none.oracles[0]!.beforeVulnerable, none.oracles[0]!.reason).toBe(false);
+  });
+
+  it('CrewAI: CodeInterpreterTool( is an RCE sink without a sandbox marker', () => {
+    const before = lines('from crewai.tools import CodeInterpreterTool', 'tool = CodeInterpreterTool()');
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', before, lines('from crewai.tools import BaseTool', 'tool = BaseTool()')));
+    expectPass(verify('WF-RCE-SHELL', 'worker.py', before, lines('from crewai.tools import CodeInterpreterTool', 'tool = CodeInterpreterTool(sandboxed=True)')));
+  });
 });
 
 // ------------------------------------------------------------------ WF-SSRF-UNVALIDATED

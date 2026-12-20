@@ -661,12 +661,16 @@ function argvExecSite(ctx: JsCtx, fn: string, args: readonly ts.Expression[], no
 const PY_SHELL_ARGV_RE = /\[\s*(['"])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh|dash|cmd|powershell|pwsh)(?:\.exe)?\1\s*,\s*(['"])(?:-c|\/c|-Command)\2/i;
 const PY_RCE_DESC_RE = /^(?:os\.(?:system|popen|exec\w*|spawn\w*)\(|eval\(|exec\(|compile\(|builtins\.(?:eval|exec|compile)\(|__import__\()/;
 const PY_IMPORT_RE = /^\s*(?:import|from)\s+[A-Za-z_]/;
+/** Scanner's CrewAI sandbox-isolation marker (mirrors `workflow-scanner/src/rules.ts` SANDBOX_MARKER). */
+const SANDBOX_MARKER_RE = /\b(?:sandbox\w*|docker|e2b)\b/i;
 
 function pyRce(text: string): Analysis {
   const vulnerable: Site[] = [];
   const lines = text.split('\n').map(stripPyComment);
   // Import lines carry no calls; prepending them keeps alias resolution (`import os as o`) per line.
   const imports = lines.filter((l) => PY_IMPORT_RE.test(l)).join('\n');
+  // CrewAI code execution mirrors the scanner's WF-RCE-SHELL grounding (rules.ts) so Gate 1 reproduces it.
+  const crewSandboxed = lines.some((l) => l.trim() !== '' && SANDBOX_MARKER_RE.test(l));
   lines.forEach((code, i) => {
     if (!code.trim() || PY_IMPORT_RE.test(code)) return;
     const descs = findPythonDangerousCallsAst(`${imports}\n${code}`);
@@ -675,6 +679,8 @@ function pyRce(text: string): Analysis {
     const sub = descs.find((d) => d.startsWith('subprocess.'));
     if (sub && (/\bshell\s*=\s*(?!False\b)\w/.test(code) || /^subprocess\.(?:getoutput|getstatusoutput)\(/.test(sub))) vulnerable.push({ line: i + 1, desc: `${sub}…, shell=True)` });
     if (PY_SHELL_ARGV_RE.test(code)) vulnerable.push({ line: i + 1, desc: "['sh', '-c', …] shell argv" });
+    if (!crewSandboxed && /\ballow_code_execution\s*=\s*True\b/.test(code)) vulnerable.push({ line: i + 1, desc: 'CrewAI allow_code_execution=True (no sandbox)' });
+    if (!crewSandboxed && /\bCodeInterpreterTool\s*\(/.test(code)) vulnerable.push({ line: i + 1, desc: 'CrewAI CodeInterpreterTool( (no sandbox)' });
   });
   return { vulnerable };
 }
@@ -685,6 +691,20 @@ const HTTP_METHODS = new Set(['get', 'post', 'put', 'delete', 'patch', 'head', '
 const HOST_NAMES = new Set(['hostname', 'host', 'origin']);
 const MEMBERSHIP_NAMES = new Set(['has', 'includes', 'some', 'every', 'test', 'endsWith', 'indexOf']);
 const SSRF_FN_RE = /private|internal|loopback|ssrf|allowed|allowlist|isSafe/i;
+
+/** True when a function body performs a host guard (hostname/host/origin + equality/membership). */
+function bodyIsSsrFGuard(body: ts.Node): boolean {
+  const names = [...namesIn(body)];
+  if (!names.some((n) => HOST_NAMES.has(n))) return false;
+  let equality = false;
+  const membership = names.some((n) => MEMBERSHIP_NAMES.has(n));
+  const walk = (c: ts.Node): void => {
+    if (ts.isBinaryExpression(c) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken].includes(c.operatorToken.kind)) equality = true;
+    ts.forEachChild(c, walk);
+  };
+  walk(body);
+  return equality || membership;
+}
 
 function ssrfGuard(ctx: JsCtx): (g: Guard) => boolean {
   return (g) => {
@@ -704,7 +724,20 @@ function ssrfGuard(ctx: JsCtx): (g: Guard) => boolean {
     };
     walk(g.cond);
     if (hostCheck && (equality || names.some((n) => MEMBERSHIP_NAMES.has(n)))) return true;
-    return names.includes('protocol') && names.some((n) => SSRF_FN_RE.test(n));
+    if (names.includes('protocol') && names.some((n) => SSRF_FN_RE.test(n))) return true;
+    // Delegated guard: `if (!isAllowedHost(url)) throw` where `isAllowedHost` is an in-file
+    // host/scheme validator (returns false / throws), even when it does not itself throw.
+    let delegated = false;
+    const callWalk = (c: ts.Node): void => {
+      if (delegated) return;
+      if (ts.isCallExpression(c) && ts.isIdentifier(c.expression)) {
+        const body = ctx.funcs.get(c.expression.text);
+        if (body && bodyIsSsrFGuard(body)) delegated = true;
+      }
+      ts.forEachChild(c, callWalk);
+    };
+    callWalk(g.cond);
+    return delegated;
   };
 }
 
@@ -1112,7 +1145,9 @@ function runSecretOracle(
   const secrets = beforeHits.map((h) => squash(h.value)).filter((v) => v.length >= 8);
   for (const [p, text] of after) {
     const hits = findSecrets(p, text);
-    if (hits.length > 0) problems.push(`secret literal remains in ${p}: ${hits.map((h) => h.desc).join(', ')}`);
+    // Only the finding's own file must be secret-free; other files are checked below for a
+    // *relocated* copy of the original secret value, never for unrelated secrets.
+    if (p === o.path && hits.length > 0) problems.push(`secret literal remains in ${p}: ${hits.map((h) => h.desc).join(', ')}`);
     const squashed = squash(text);
     const decoded = base64Candidates(text).map(squash);
     for (const s of secrets) {

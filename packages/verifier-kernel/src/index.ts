@@ -6,6 +6,7 @@ export {
   FindingProofSchema,
   Gate1GroundingSchema,
   Gate2ScopeAndSecuritySchema,
+  Gate2_5DualOracleSchema,
   Gate3CounterfactualSchema,
   Gate4AttestationSchema,
   ModelIdentitySchema,
