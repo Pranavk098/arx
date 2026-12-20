@@ -124,7 +124,9 @@ export class McpJsonRpcGate {
         }),
       };
     }
-    if (typeof msg.method === 'string' && msg.method.startsWith('notifications/')) {
+    // Any other server->client request/notification (elicitation/create, notifications/*, ...):
+    // scan params so non-notification methods cannot bypass the Ring-3 firewall.
+    if (typeof msg.method === 'string' && msg.params !== undefined) {
       const res = this.firewallParams(msg);
       if (res === null) return { type: 'forward', message: msg };
       return res;

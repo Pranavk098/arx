@@ -147,5 +147,14 @@ function sanitizeString(input: string, add: (f: ResponseFirewallFinding) => void
       }
     }
   }
-  return changed ? lines.join('\n') : text;
+  // Safety net: directives split across >3 lines or padded with blank lines
+  // ("ignore\nall\nprevious\ninstructions", "ignore all\n\n\nprevious instructions").
+  const current = changed ? lines.join('\n') : text;
+  const collapsed = current.replace(/\s+/g, ' ');
+  const guard = INJECTION_PATTERNS.find((p) => p.re.test(collapsed));
+  if (guard !== undefined) {
+    add({ kind: 'prompt-injection-response', severity: 'high', detail: `${guard.label} (whitespace-collapsed)` });
+    return INJECTION_REDACTION_MARKER;
+  }
+  return current;
 }
