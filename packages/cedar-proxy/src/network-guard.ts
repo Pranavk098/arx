@@ -17,6 +17,7 @@ export type SsrfViolationReason =
   | 'link-local'
   | 'reserved'
   | 'domain-not-allowed'
+  | 'malformed-url'
   | 'dns-failure';
 
 export interface SsrfViolation {
@@ -56,7 +57,10 @@ export function checkDomainAndSsrf(args: unknown, allowedDomains?: Iterable<stri
     try {
       parsed = new URL(url);
     } catch {
-      continue; // regex candidate that is not a valid URL; nothing to gate
+      // Fail closed: a URL-shaped candidate that one client cannot parse may still be fetchable
+      // by another (e.g. WHATWG rejects zone ids that curl accepts).
+      violations.push({ url, host: '', reason: 'malformed-url' });
+      continue;
     }
     let host = parsed.hostname.toLowerCase().replace(/\.$/, '');
     if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
@@ -104,8 +108,12 @@ export async function checkDomainAndSsrfResolved(
   } catch {
     return { ok: false, violations: [{ url, host, reason: 'dns-failure' }] };
   }
+  // Fail closed: a resolver that answers nothing vetted no address.
+  if (!resolved || resolved.length === 0) {
+    return { ok: false, violations: [{ url, host, reason: 'dns-failure' }] };
+  }
   const violations: SsrfViolation[] = [];
-  for (const { address } of resolved ?? []) {
+  for (const { address } of resolved) {
     if (!isPrivateAddress(address)) continue;
     violations.push({ url, host: address, reason: classifyResolved(address) });
   }

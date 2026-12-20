@@ -256,4 +256,44 @@ describe('H2-IPV6-EGRESS: post-DNS-resolution SSRF gate (checkDomainAndSsrfResol
     expect(checkDomainAndSsrf({ url: 'https://[::ffff:169.254.169.254]/' }, allow)).toMatchObject({ ok: false });
     expect(checkDomainAndSsrf({ url: 'https://8.8.8.8/' }, ['8.8.8.8'])).toEqual({ ok: true, violations: [] });
   });
+
+  it('fails closed on a zone-id URL the WHATWG parser rejects (curl would accept it)', async () => {
+    for (const url of ['https://[fe80::1%25eth0]/', 'https://[::ffff:127.0.0.1%25lo0]/', 'https://[fe80::1%25en0]/x']) {
+      const withAllowlist = checkDomainAndSsrf({ url }, allow);
+      expect(withAllowlist.ok, url).toBe(false);
+      expect(withAllowlist.violations[0]?.reason, url).toBe('malformed-url');
+      expect(withAllowlist.violations[0]?.url, url).toBe(url);
+      const withoutAllowlist = checkDomainAndSsrf({ url });
+      expect(withoutAllowlist.ok, url).toBe(false);
+      expect(withoutAllowlist.violations[0]?.reason, url).toBe('malformed-url');
+    }
+    const resolved = await checkDomainAndSsrfResolved('https://[fe80::1%25eth0]/', {
+      allowedDomains: allow,
+      lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    expect(resolved.ok).toBe(false);
+    expect(resolved.violations[0]?.reason).toBe('malformed-url');
+  });
+
+  it('fails closed on other URL-shaped candidates the WHATWG parser rejects', () => {
+    for (const url of ['https://[::1/', 'https://[not-a-host]/', 'https://[::1:2:3:4:5:6:7:8]/', 'https://[]/x', 'https://[zz::1]/']) {
+      const result = checkDomainAndSsrf({ url });
+      expect(result.ok, url).toBe(false);
+      expect(result.violations[0]?.reason, url).toBe('malformed-url');
+    }
+  });
+
+  it('still treats plain non-URL text as clean', () => {
+    expect(checkDomainAndSsrf('just some plain text without any url scheme')).toEqual({ ok: true, violations: [] });
+    expect(checkDomainAndSsrf({ url: 'https://api.github.com/x' }, ['github.com'])).toEqual({ ok: true, violations: [] });
+  });
+
+  it('fails closed when the resolver answers zero addresses', async () => {
+    const result = await checkDomainAndSsrfResolved('https://api.anthropic.com/', {
+      allowedDomains: allow,
+      lookupFn: async () => [],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.violations).toEqual([{ url: 'https://api.anthropic.com/', host: 'api.anthropic.com', reason: 'dns-failure' }]);
+  });
 });
