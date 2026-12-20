@@ -154,11 +154,19 @@ describe('clean-room image (deploy/docker/clean-room)', () => {
 
 // ---------- docker.ts wiring ----------
 describe('docker.ts transparent capture defaults', () => {
-  it('default capture command runs the root-only gateway as uid 10002 with the same drop as entrypoint.sh', () => {
+  it('default capture command is entrypoint.sh capture, which runs the root-only gateway as uid 10002 with the full drop', () => {
     expect(TRANSPARENT_PROXY_PATH).toBe('/usr/local/libexec/netd/transparent-proxy.mjs');
-    expect(DEFAULT_CAPTURE_COMMAND).toContain(TRANSPARENT_PROXY_PATH);
-    expect(DEFAULT_CAPTURE_COMMAND).toMatch(/^setpriv --reuid=10002 --regid=10002 --clear-groups --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs -- node /);
+    expect(DEFAULT_CAPTURE_COMMAND).toBe('/usr/local/libexec/netd/entrypoint.sh capture');
     expect(DEFAULT_CAPTURE_COMMAND).not.toMatch(/\/opt\/|arx/i);
+    // The single privilege-drop path lives in entrypoint.sh: uid/gid 10002, zero caps, no-new-privs, root-only source on stdin.
+    const e = read('entrypoint.sh');
+    expect(e).toContain('NETD_UID=10002');
+    expect(e).toContain('NETD_GID=10002');
+    expect(e).toMatch(/exec setpriv --reuid="\$NETD_UID" --regid="\$NETD_GID" --clear-groups \\\n\s+--inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \\\n\s+-- node --input-type=module - < "\$NETD_DIR\/transparent-proxy\.mjs"/);
+    expect(path.posix.join('/usr/local/libexec/netd', 'transparent-proxy.mjs')).toBe(TRANSPARENT_PROXY_PATH);
+    // docker.ts no longer carries a second setpriv drop of its own.
+    const dockerSrc = readFileSync(path.resolve(HERE, '..', 'src', 'docker.ts'), 'utf8');
+    expect(dockerSrc).not.toMatch(/setpriv --reuid/);
   });
 
   it('capture container: resets the guest entrypoint, adds only the setuid caps, exempts uid 10002', async () => {
@@ -171,9 +179,15 @@ describe('docker.ts transparent capture defaults', () => {
     const s = await p.create({ allowHosts: ['api.anthropic.com'] });
     try {
       const cap = calls.find((c) => c[0] === 'run' && c.includes('-d'))!;
-      expect(cap[cap.indexOf('--entrypoint') + 1]).toBe('');
+      // Unified startup: the image entrypoint in capture mode (fail-closed nft -c + nft -f, then the setpriv drop).
+      expect(cap[cap.indexOf('--entrypoint') + 1]).toBe('/usr/local/libexec/netd/entrypoint.sh');
       expect(cap).toEqual(expect.arrayContaining(['--cap-add', 'SETUID', '--cap-add', 'SETGID', '--cap-add', 'SETPCAP', '--cap-add', 'NET_ADMIN']));
-      expect(cap.at(-1)).toBe(`nft -f /etc/nftables.d/egress.nft && exec ${DEFAULT_CAPTURE_COMMAND}`);
+      expect(cap.slice(-2)).toEqual(['netd/workspace:v2', 'capture']);
+      expect(`${cap[cap.indexOf('--entrypoint') + 1]} ${cap.at(-1)}`).toBe(DEFAULT_CAPTURE_COMMAND);
+      expect(cap).toContain('NETD_RULES_FILE=/etc/nftables.d/egress.nft');
+      expect(cap).toContain(`${path.join(s.paths.root, 'egress.nft')}:/etc/nftables.d/egress.nft:ro`);
+      expect(cap).not.toContain('sh');
+      expect(cap.some((a) => a.includes('NETD_TPROXY_MARK'))).toBe(false);
       expect(cap.join(' ')).not.toContain('/opt/arx');
       expect(cap).toContain('EGRESS_LOG_FILE=/run/netd/egress.ndjson');
       const rules = readFileSync(path.join(s.paths.root, 'egress.nft'), 'utf8');

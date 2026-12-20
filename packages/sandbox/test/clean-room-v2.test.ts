@@ -220,7 +220,11 @@ describe('DockerCleanRoomV2Provider', () => {
       const persona = generateCleanRoomPersona('fixed');
       expect(cap.args[cap.args.indexOf('--hostname') + 1]).toBe(persona.hostname);
       expect(cap.args).toEqual(expect.arrayContaining(['--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN']));
-      expect(cap.args.at(-1)).toMatch(/^nft -f \/etc\/nftables\.d\/egress\.nft && exec /);
+      // entrypoint.sh capture loads the mounted ruleset (nft -c, nft -f) before the privilege drop.
+      expect(cap.args[cap.args.indexOf('--entrypoint') + 1]).toBe('/usr/local/libexec/netd/entrypoint.sh');
+      expect(cap.args.at(-1)).toBe('capture');
+      expect(cap.args).toEqual(expect.arrayContaining(['-e', 'NETD_RULES_FILE=/etc/nftables.d/egress.nft']));
+      expect(cap.args.some((a) => a.endsWith(':/etc/nftables.d/egress.nft:ro'))).toBe(true);
       expect(readFileSync(path.join(s.paths.root, 'egress.nft'), 'utf8')).toContain('redirect to :15001');
     } finally {
       await s.dispose();
