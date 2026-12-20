@@ -100,8 +100,9 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -keyout tls-pg/server.key -out tls-pg/server.crt \
             -days 2 -nodes -subj "/CN=localhost" -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" -sha256
           # postgres:16-alpine runs as uid 70 and refuses group/world-readable private keys.
-          sudo chown 70:70 tls-pg/server.key tls-pg/server.crt
+          # chmod must run before chown: after chown the runner user can no longer chmod the key.
           chmod 600 tls-pg/server.key
+          sudo chown 70:70 tls-pg/server.key tls-pg/server.crt
           docker run -d --name arx-pg-tls \
             -e POSTGRES_USER=arx -e POSTGRES_PASSWORD=arx -e POSTGRES_DB=arx_test \
             -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
