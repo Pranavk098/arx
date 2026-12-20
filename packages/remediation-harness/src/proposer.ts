@@ -1026,14 +1026,9 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
       return r.findings.some((f) => f.ruleId === finding.ruleId && normalizeRelPath(f.path) === findingPath);
     }
     const detail = r.detail;
-    if (!detail) return true;
+    if (!detail) return false;
     const tokens = [...detail.matchAll(/([A-Za-z][A-Za-z0-9_-]*)@([^\s,:;()]+)(?::\d+)?/g)].map((m) => ({ ruleId: m[1]!, path: m[2]! }));
-    if (tokens.some((t) => t.ruleId === finding.ruleId && normalizeRelPath(t.path) === findingPath)) return true;
-    if (tokens.length === 0) return true;
-    // Detail summaries may list only blocking findings; only reject when the summary covers every targeted finding.
-    const counts = /^(\d+)\s+targeted\s*\+\s*(\d+)\s+blocking/i.exec(detail);
-    if (counts && Number(counts[1]) === Number(counts[2])) return false;
-    return true;
+    return tokens.some((t) => t.ruleId === finding.ruleId && normalizeRelPath(t.path) === findingPath);
   };
   const kernel = (over: {
     afterFiles: Record<string, string>;

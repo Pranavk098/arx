@@ -235,59 +235,124 @@ describe('per-finding beforeFindingCheck rejects a different BEFORE rule', () =>
     expect(res.verdict).toBe('VERIFIED');
   });
 
-  it('afterFindingsCheck fallback rejects an exhaustive detail mismatch and falls back for non-blocking omissions', async () => {
-    const fix = (ctx: ProposerContext) => {
+  const fixProposer = () =>
+    proposer((ctx) => {
       ctx.tools.propose_patch_op({ filePath: 'SKILL.md', replacementText: fixed(ctx), declaredScope: SCOPE, rationale: 'fix' });
       return { declaredScope: SCOPE };
-    };
-    const mismatchDir = makeAwsFixture();
-    const mismatch = await runRemediationHarness(
-      awsInput(mismatchDir, {
-        findings: [makeNonOracleFinding(mismatchDir, 'WF-MISSING-HITL')],
-        proposer: proposer(fix),
+    });
+  const counterfactualPass = async () => ({ ok: true as const, afterVerdict: 'PASS' as const, nonZeroExitTrials: 0 });
+
+  it('afterFindingsCheck with no per-finding evidence fails closed for WF-MISSING-HITL', async () => {
+    const dir = makeAwsFixture();
+    const res = await runRemediationHarness(
+      awsInput(dir, {
+        findings: [makeNonOracleFinding(dir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
+        afterFindingsCheck: async () => ({
+          ok: false,
+          afterVerdict: 'FAIL',
+          nonZeroExitTrials: 0,
+          detail: '1 targeted WF-* finding(s) remain in batch X',
+        }),
+        counterfactualCheck: counterfactualPass,
+      }),
+    );
+    expect(res.verdict).toBe('REJECTED');
+    expect(res.proof!.gate1_grounding.passed).toBe(false);
+    expect(res.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ ruleId: 'WF-MISSING-HITL', firedBefore: false });
+    expect(res.proof!.rejectionReasons.some((r) => r.includes('beforeCheck did not reproduce'))).toBe(true);
+  });
+
+  it('afterFindingsCheck detail rejects a mismatched rule@path', async () => {
+    const dir = makeAwsFixture();
+    const res = await runRemediationHarness(
+      awsInput(dir, {
+        findings: [makeNonOracleFinding(dir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
         afterFindingsCheck: async () => ({
           ok: false,
           afterVerdict: 'FAIL',
           nonZeroExitTrials: 0,
           detail: '1 targeted + 1 blocking WF-* finding(s) remain: WF-RCE-SHELL@SKILL.md:1',
         }),
-        counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+        counterfactualCheck: counterfactualPass,
       }),
     );
-    expect(mismatch.proof!.gate1_grounding.passed).toBe(false);
-    expect(mismatch.proof!.rejectionReasons.some((r) => r.includes('beforeCheck did not reproduce'))).toBe(true);
+    expect(res.proof!.gate1_grounding.passed).toBe(false);
+    expect(res.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ firedBefore: false });
+    expect(res.proof!.rejectionReasons.some((r) => r.includes('beforeCheck did not reproduce'))).toBe(true);
+  });
 
-    const mediumDir = makeAwsFixture();
-    const fallback = await runRemediationHarness(
-      awsInput(mediumDir, {
-        findings: [makeNonOracleFinding(mediumDir, 'WF-MISSING-HITL')],
-        proposer: proposer(fix),
+  it('structured findings exact (ruleId, path) confirms BEFORE=FAIL while wrong rule or path fails closed', async () => {
+    const exactDir = makeAwsFixture();
+    const exact = await runRemediationHarness(
+      awsInput(exactDir, {
+        findings: [makeNonOracleFinding(exactDir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
         afterFindingsCheck: async () => ({
           ok: false,
           afterVerdict: 'FAIL',
           nonZeroExitTrials: 0,
-          detail: '2 targeted + 1 blocking WF-* finding(s) remain: WF-RCE-SHELL@SKILL.md:1',
+          findings: [{ ruleId: 'WF-MISSING-HITL', path: 'SKILL.md' }],
         }),
-        counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+        counterfactualCheck: counterfactualPass,
       }),
     );
-    expect(fallback.proof!.gate1_grounding.passed).toBe(true);
-    expect(fallback.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ firedBefore: true });
+    expect(exact.proof!.gate1_grounding.passed).toBe(true);
+    expect(exact.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ ruleId: 'WF-MISSING-HITL', firedBefore: true });
+    expect(exact.verdict).toBe('VERIFIED');
 
-    const structuredDir = makeAwsFixture();
-    const structured = await runRemediationHarness(
-      awsInput(structuredDir, {
-        findings: [makeNonOracleFinding(structuredDir, 'WF-MISSING-HITL')],
-        proposer: proposer(fix),
+    const wrongRuleDir = makeAwsFixture();
+    const wrongRule = await runRemediationHarness(
+      awsInput(wrongRuleDir, {
+        findings: [makeNonOracleFinding(wrongRuleDir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
         afterFindingsCheck: async () => ({
           ok: false,
           afterVerdict: 'FAIL',
           nonZeroExitTrials: 0,
           findings: [{ ruleId: 'WF-RCE-SHELL', path: 'SKILL.md' }],
         }),
-        counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+        counterfactualCheck: counterfactualPass,
       }),
     );
-    expect(structured.proof!.gate1_grounding.passed).toBe(false);
+    expect(wrongRule.proof!.gate1_grounding.passed).toBe(false);
+    expect(wrongRule.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ firedBefore: false });
+
+    const wrongPathDir = makeAwsFixture();
+    const wrongPath = await runRemediationHarness(
+      awsInput(wrongPathDir, {
+        findings: [makeNonOracleFinding(wrongPathDir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
+        afterFindingsCheck: async () => ({
+          ok: false,
+          afterVerdict: 'FAIL',
+          nonZeroExitTrials: 0,
+          findings: [{ ruleId: 'WF-MISSING-HITL', path: 'README.md' }],
+        }),
+        counterfactualCheck: counterfactualPass,
+      }),
+    );
+    expect(wrongPath.proof!.gate1_grounding.passed).toBe(false);
+    expect(wrongPath.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ firedBefore: false });
+  });
+
+  it('afterFindingsCheck detail matching the exact rule@path confirms BEFORE=FAIL', async () => {
+    const dir = makeAwsFixture();
+    const res = await runRemediationHarness(
+      awsInput(dir, {
+        findings: [makeNonOracleFinding(dir, 'WF-MISSING-HITL')],
+        proposer: fixProposer(),
+        afterFindingsCheck: async () => ({
+          ok: false,
+          afterVerdict: 'FAIL',
+          nonZeroExitTrials: 0,
+          detail: '1 targeted + 1 blocking WF-* finding(s) remain: WF-MISSING-HITL@SKILL.md:1',
+        }),
+        counterfactualCheck: counterfactualPass,
+      }),
+    );
+    expect(res.proof!.gate1_grounding.passed).toBe(true);
+    expect(res.proof!.gate1_grounding.groundedFindings[0]).toMatchObject({ firedBefore: true });
   });
 });
