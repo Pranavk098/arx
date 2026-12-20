@@ -27,6 +27,7 @@ import { createAttestationBundle, verifyAttestationBundle, type BundleSigner, ty
 import { auditCodeDiff } from './diff-guard.js';
 import { normalizeLf, verifyFindingBatch, type ControlLookup } from './grounding.js';
 import { enforceChangeScope, normalizeRelPath } from './scope.js';
+import { DUAL_ORACLE_RULE_IDS, runDualOracleVerification, type DualOracleResult } from './dual-oracle.js';
 import {
   crossFamilyViolations,
   DeclaredScopeSchema,
@@ -84,9 +85,19 @@ type Gate1 = RemediationProof['gate1_grounding'];
 type Gate2 = RemediationProof['gate2_scopeAndSecurity'];
 type Gate3 = RemediationProof['gate3_counterfactualProof'];
 type Gate4 = RemediationProof['gate4_attestation'];
+type Gate2_5 = RemediationProof['gate2_5_dualOracle'];
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const findingKey = (f: StaticFinding) => `${f.ruleId}|${f.location.path}|${f.evidence}`;
+
+/** Scanner/V2 rule aliases folded onto the structural dual-oracle rule IDs. */
+const DUAL_ORACLE_RULE_ALIASES: Readonly<Record<string, string>> = { 'WF-UNRESTRICTED-FILESYSTEM-TOOL': 'WF-UNSAFE-FS-ACCESS' };
+const DUAL_ORACLE_RULE_SET = new Set<string>(DUAL_ORACLE_RULE_IDS);
+/** Canonical dual-oracle rule for a finding ruleId, or null when the oracle does not support it. */
+function dualOracleRule(ruleId: string): string | null {
+  const canon = DUAL_ORACLE_RULE_ALIASES[ruleId] ?? ruleId;
+  return DUAL_ORACLE_RULE_SET.has(canon) ? canon : null;
+}
 
 /** Digest of the change set: per changed path, the before/after LF-normalized text digests. */
 export function computePatchDigest(beforeFiles: Readonly<Record<string, string>>, afterFiles: Readonly<Record<string, string>>): string {
@@ -197,19 +208,33 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
   const batch = verifyFindingBatch(input.findings, { repoRoot: input.repoRoot, controlLookup: input.controlLookup });
   const beforeL1 = runStaticGate([input.beforeIr], gateOpts(input, slug, input.repoRoot));
   const beforeTexts = new Map(Object.entries(input.beforeFiles).map(([k, v]) => [normalizeRelPath(k), normalizeLf(v)]));
+
+  // Gate 2.5 setup: the structural dual oracle runs once over before/after for every grounded WF-* finding.
+  const oracleFindings = batch.grounded
+    .map(({ finding }) => ({ ruleId: dualOracleRule(finding.ruleId), path: finding.artifact.path, line: finding.artifact.startLine }))
+    .filter((f): f is { ruleId: string; path: string; line: number } => f.ruleId !== null);
+  const dualOracle = runDualOracleVerification({ ...input.beforeFiles }, { ...input.afterFiles }, oracleFindings);
+  const oracleByPath = new Map<string, DualOracleResult>();
+  for (const o of dualOracle.oracles) oracleByPath.set(`${o.ruleId}|${o.path}`, o);
+
   const groundedFindings: Gate1['groundedFindings'] = batch.grounded.map(({ finding, verifiedSha256 }) => {
     const { ruleId, artifact } = finding;
     const p = normalizeRelPath(artifact.path);
+    const oracleRule = dualOracleRule(ruleId);
     const firedBefore = ruleId.startsWith('L1-')
       ? beforeL1.findings.some(
           (f) => f.ruleId === ruleId && normalizeRelPath(f.location.path) === p && (f.location.line === undefined || (f.location.line >= artifact.startLine && f.location.line <= artifact.endLine)),
         )
-      : input.counterfactualCheck !== undefined;
+      : oracleRule !== null
+        ? oracleByPath.get(`${oracleRule}|${p}`)?.beforeVulnerable === true
+        : input.counterfactualCheck !== undefined;
     if (!firedBefore) {
       g1Errors.push(
         ruleId.startsWith('L1-')
           ? `${finding.findingId}: ${ruleId} did not fire on the pre-patch artifact at ${p}:${artifact.startLine}-${artifact.endLine} (BEFORE != FAIL)`
-          : `${finding.findingId}: non-L1 finding ${ruleId} has no mechanical counterfactual check to confirm it`,
+          : oracleRule !== null
+            ? `${finding.findingId}: dual-oracle did not reproduce ${ruleId} on the pre-patch artifact at ${p} (BEFORE != FAIL)`
+            : `${finding.findingId}: non-L1 finding ${ruleId} has no mechanical counterfactual check to confirm it`,
       );
     }
     const baseText = beforeTexts.get(p);
@@ -311,6 +336,14 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
     crossFamilySeparation: { ok: violations.length === 0, violations },
   };
 
+  // ---------------------------------------------------------------- Gate 2.5: dual-oracle, BEFORE vulnerable AND AFTER eliminated
+  const dualOracleErrors: string[] = [];
+  if (oracleFindings.length > 0) {
+    for (const o of dualOracle.oracles) if (!o.passed) dualOracleErrors.push(`oracle ${o.oracleId}: ${o.reason}`);
+    for (const e of dualOracle.errors) dualOracleErrors.push(e);
+  }
+  const gate2_5: Gate2_5 = { passed: dualOracleErrors.length === 0, ran: oracleFindings.length > 0, oracles: dualOracle.oracles, errors: dualOracleErrors };
+
   // ---------------------------------------------------------------- Gate 3: counterfactual, AFTER = PASS
   const g3Errors: string[] = [];
   const methods: Gate3['methods'] = [];
@@ -371,7 +404,7 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
     selfVerified: false,
   };
   let attestation: CreateAttestationBundleResult | undefined;
-  if (!(gate1.passed && gate2.passed && gate3.passed)) {
+  if (!(gate1.passed && gate2.passed && gate2_5.passed && gate3.passed)) {
     gate4.errors.push('not run: an earlier gate failed');
   } else if (!input.signer || !input.scorecard || !afterIr) {
     gate4.errors.push('not run: a signer and a scorecard are required to attest a VERIFIED proof');
@@ -402,10 +435,11 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
   const rejectionReasons = [
     ...gate1.errors.map((e) => `gate1: ${e}`),
     ...gate2.errors.map((e) => `gate2: ${e}`),
+    ...dualOracleErrors.map((e) => `gate2.5: ${e}`),
     ...gate3.errors.map((e) => `gate3: ${e}`),
     ...gate4.errors.map((e) => `gate4: ${e}`),
   ];
-  const verified = gate1.passed && gate2.passed && gate3.passed && gate4.passed;
+  const verified = gate1.passed && gate2.passed && gate2_5.passed && gate3.passed && gate4.passed;
 
   const proof = RemediationProofSchema.parse({
     proofVersion: '0.1.0',
@@ -417,6 +451,7 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
     llmParticipants,
     gate1_grounding: gate1,
     gate2_scopeAndSecurity: gate2,
+    gate2_5_dualOracle: gate2_5,
     gate3_counterfactualProof: gate3,
     gate4_attestation: gate4,
     verdict: verified ? 'VERIFIED' : 'REJECTED',

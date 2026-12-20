@@ -153,6 +153,23 @@ export const Gate2ScopeAndSecuritySchema = z.object({
   crossFamilySeparation: z.object({ ok: z.boolean(), violations: z.array(z.string()) }),
 });
 
+export const Gate2_5DualOracleSchema = z.object({
+  ...GateBase,
+  ran: z.boolean(),
+  oracles: z.array(
+    z.object({
+      ruleId: z.string(),
+      path: z.string(),
+      oracleId: z.string(),
+      beforeVulnerable: z.boolean(),
+      afterEliminated: z.boolean(),
+      passed: z.boolean(),
+      reason: z.string(),
+    }),
+  ),
+  errors: z.array(z.string()),
+});
+
 export const Gate3CounterfactualSchema = z.object({
   ...GateBase,
   /** AFTER = PASS, computed — never asserted by a model. */
@@ -192,6 +209,7 @@ export const RemediationProofSchema = z
     llmParticipants: z.array(ModelIdentitySchema),
     gate1_grounding: Gate1GroundingSchema,
     gate2_scopeAndSecurity: Gate2ScopeAndSecuritySchema,
+    gate2_5_dualOracle: Gate2_5DualOracleSchema,
     gate3_counterfactualProof: Gate3CounterfactualSchema,
     gate4_attestation: Gate4AttestationSchema,
     verdict: z.enum(['VERIFIED', 'REJECTED']),
@@ -222,13 +240,14 @@ export const RemediationProofSchema = z
       if (p.gate3_counterfactualProof.afterVerdict !== 'PASS') ctx.addIssue({ code: 'custom', path: ['gate3_counterfactualProof'], message: 'VERIFIED requires AFTER = PASS' });
       if (p.gate2_scopeAndSecurity.modifiedTestPolicyVerifierFiles !== 0) ctx.addIssue({ code: 'custom', path: ['gate2_scopeAndSecurity'], message: 'VERIFIED requires 0 test/policy/verifier edits (A4)' });
       if (p.gate2_scopeAndSecurity.postHardenAudit.status !== 'ACCEPT') ctx.addIssue({ code: 'custom', path: ['gate2_scopeAndSecurity'], message: 'VERIFIED requires M6 ACCEPT (A6)' });
+      if (!p.gate2_5_dualOracle.passed) ctx.addIssue({ code: 'custom', path: ['gate2_5_dualOracle'], message: 'VERIFIED requires dual-oracle Gate 2.5 to pass' });
       if ((p.gate3_counterfactualProof.counterfactual?.nonZeroExitTrials ?? 0) !== 0) ctx.addIssue({ code: 'custom', path: ['gate3_counterfactualProof'], message: 'VERIFIED requires 0 non-zero-exit trials (A9)' });
     } else if (p.rejectionReasons.length === 0) {
       ctx.addIssue({ code: 'custom', path: ['rejectionReasons'], message: 'REJECTED proof must cite at least one reason' });
     }
-    // Strict pipeline: Gate 4 may only pass when Gates 1–3 passed.
-    if (p.gate4_attestation.passed && !(gates[0].passed && gates[1].passed && gates[2].passed)) {
-      ctx.addIssue({ code: 'custom', path: ['gate4_attestation'], message: 'gate 4 cannot pass unless gates 1-3 passed' });
+    // Strict pipeline: Gate 4 may only pass when Gates 1–3 (and 2.5) passed.
+    if (p.gate4_attestation.passed && !(gates[0].passed && gates[1].passed && gates[2].passed && p.gate2_5_dualOracle.passed)) {
+      ctx.addIssue({ code: 'custom', path: ['gate4_attestation'], message: 'gate 4 cannot pass unless gates 1-3 and 2.5 passed' });
     }
   });
 export type RemediationProof = z.infer<typeof RemediationProofSchema>;

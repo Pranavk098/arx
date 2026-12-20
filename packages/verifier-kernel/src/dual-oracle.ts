@@ -686,6 +686,20 @@ const HOST_NAMES = new Set(['hostname', 'host', 'origin']);
 const MEMBERSHIP_NAMES = new Set(['has', 'includes', 'some', 'every', 'test', 'endsWith', 'indexOf']);
 const SSRF_FN_RE = /private|internal|loopback|ssrf|allowed|allowlist|isSafe/i;
 
+/** True when a function body performs a host guard (hostname/host/origin + equality/membership). */
+function bodyIsSsrFGuard(body: ts.Node): boolean {
+  const names = [...namesIn(body)];
+  if (!names.some((n) => HOST_NAMES.has(n))) return false;
+  let equality = false;
+  const membership = names.some((n) => MEMBERSHIP_NAMES.has(n));
+  const walk = (c: ts.Node): void => {
+    if (ts.isBinaryExpression(c) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken].includes(c.operatorToken.kind)) equality = true;
+    ts.forEachChild(c, walk);
+  };
+  walk(body);
+  return equality || membership;
+}
+
 function ssrfGuard(ctx: JsCtx): (g: Guard) => boolean {
   return (g) => {
     if (g.fnName) {
@@ -704,7 +718,20 @@ function ssrfGuard(ctx: JsCtx): (g: Guard) => boolean {
     };
     walk(g.cond);
     if (hostCheck && (equality || names.some((n) => MEMBERSHIP_NAMES.has(n)))) return true;
-    return names.includes('protocol') && names.some((n) => SSRF_FN_RE.test(n));
+    if (names.includes('protocol') && names.some((n) => SSRF_FN_RE.test(n))) return true;
+    // Delegated guard: `if (!isAllowedHost(url)) throw` where `isAllowedHost` is an in-file
+    // host/scheme validator (returns false / throws), even when it does not itself throw.
+    let delegated = false;
+    const callWalk = (c: ts.Node): void => {
+      if (delegated) return;
+      if (ts.isCallExpression(c) && ts.isIdentifier(c.expression)) {
+        const body = ctx.funcs.get(c.expression.text);
+        if (body && bodyIsSsrFGuard(body)) delegated = true;
+      }
+      ts.forEachChild(c, callWalk);
+    };
+    callWalk(g.cond);
+    return delegated;
   };
 }
 
@@ -1112,7 +1139,9 @@ function runSecretOracle(
   const secrets = beforeHits.map((h) => squash(h.value)).filter((v) => v.length >= 8);
   for (const [p, text] of after) {
     const hits = findSecrets(p, text);
-    if (hits.length > 0) problems.push(`secret literal remains in ${p}: ${hits.map((h) => h.desc).join(', ')}`);
+    // Only the finding's own file must be secret-free; other files are checked below for a
+    // *relocated* copy of the original secret value, never for unrelated secrets.
+    if (p === o.path && hits.length > 0) problems.push(`secret literal remains in ${p}: ${hits.map((h) => h.desc).join(', ')}`);
     const squashed = squash(text);
     const decoded = base64Candidates(text).map(squash);
     for (const s of secrets) {
