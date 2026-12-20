@@ -3,7 +3,8 @@
  * on client→server `tools/call`, blocks unsolicited server→client `sampling/createMessage`,
  * and verifies live `tools/list` results against pinned tool digests (rug-pull detection).
  * Also gates `resources/read` (sensitive URIs) and `prompts/get`, runs the tool-response
- * firewall on server results, and supports a non-blocking `observeOnly` shadow mode.
+ * firewall on server results and server→client notification/sampling params, and supports a
+ * non-blocking `observeOnly` shadow mode.
  */
 import { performance } from 'node:perf_hooks';
 import type { Readable, Writable } from 'node:stream';
@@ -106,7 +107,14 @@ export class McpJsonRpcGate {
   handleServerMessage(msg: unknown): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
     if (msg.method === 'sampling/createMessage') {
-      if (this.allowSampling || this.observeOnly) return { type: 'forward', message: msg };
+      if (this.allowSampling || this.observeOnly) {
+        if (this.allowSampling) {
+          this.audit('sampling/createMessage', msg.params ?? {}, 'PERMIT', ['SAMPLING-ALLOWED-OPT-IN'], [], 0);
+        }
+        const res = this.firewallParams(msg);
+        if (res === null) return { type: 'forward', message: msg };
+        return res;
+      }
       return {
         type: 'block',
         response: errorResponse(msg.id, -32003, 'CEDAR-FORBID-SAMPLING', {
@@ -115,6 +123,11 @@ export class McpJsonRpcGate {
           matchedRuleIds: [],
         }),
       };
+    }
+    if (typeof msg.method === 'string' && msg.method.startsWith('notifications/')) {
+      const res = this.firewallParams(msg);
+      if (res === null) return { type: 'forward', message: msg };
+      return res;
     }
     if (msg.method === undefined && isToolsListResponse(msg)) return this.handleToolsList(msg);
     if (msg.method === undefined && msg.result !== undefined && this.responseFirewall !== false) {
@@ -281,8 +294,14 @@ export class McpJsonRpcGate {
     };
   }
 
-  private handleResultFirewall(msg: JsonRpcMessage, opts: ResponseFirewallOptions): GateOutcome {
-    const result = inspectToolResponse(msg, opts);
+  /** Runs the response firewall over server→client request `params` (notifications, opt-in sampling); null when nothing to scan. */
+  private firewallParams(msg: JsonRpcMessage): GateOutcome | null {
+    if (this.responseFirewall === false || msg.params === undefined) return null;
+    return this.handleResultFirewall(msg, this.responseFirewall, 'params');
+  }
+
+  private handleResultFirewall(msg: JsonRpcMessage, opts: ResponseFirewallOptions, field: 'result' | 'params' = 'result'): GateOutcome {
+    const result = inspectToolResponse(msg, { ...opts, field });
     const idKey = msg.id !== undefined && msg.id !== null ? String(msg.id) : undefined;
     if (result.action === 'allow') {
       if (idKey !== undefined) this.pendingSpans.delete(idKey);
