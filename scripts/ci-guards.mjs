@@ -58,9 +58,20 @@ const phraseRes = FORBIDDEN_PHRASES.map((p) => ({
   re: new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'gi'),
 }));
 
-// A phrase preceded by an explicit prohibition/negation is allowed (e.g. "never claim 'HIPAA-certified'").
-const NEGATION_CUE_RE =
-  /\b(?:never|not|no|nor|don't|do\s+not|does\s+not|without|avoid|forbids?|forbidden|prohibits?|prohibited|bans?|banned|cannot|can't|must\s+not|shall\s+not|refuses?|refused|rejects?|rejected|disallows?|disallowed)\b/i;
+// README-only direct prohibition/negation: the cue must immediately govern the phrase
+// (within a short preceding window), so "no config and is HIPAA certified" or
+// "Not only fast: SOC 2 certified" are still violations.
+const README_NEGATION_WINDOW = 24;
+const README_DIRECT_NEGATION_RE =
+  /(?:^|[^A-Za-z0-9])(?:not|never|no|nor|without|avoid|forbids?|forbidden|prohibits?|prohibited|bans?|banned|cannot|can't|don't|do\s+not|does\s+not|must\s+not|shall\s+not|refuses?|refused|rejects?|rejected|disallows?|disallowed)(?:\s+(?:a\s+|an\s+|the\s+)?(?:claims?|claiming|uses?|using|writes?|writing|says?|saying|asserts?|asserting|states?|stating|makes?|making|emits?|emitting|presents?|presenting|calls?|calling|describes?|describing|labels?|labeling|marks?|marking|warrants?|warranting))?\s*$/i;
+
+function directlyNegatedInReadme(line, matchIndex) {
+  const raw = line
+    .slice(Math.max(0, matchIndex - README_NEGATION_WINDOW), matchIndex)
+    .replace(/['"`“‘’]+$/u, '')
+    .trimEnd();
+  return README_DIRECT_NEGATION_RE.test(raw);
+}
 
 function walk(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -82,14 +93,15 @@ function listPackages(root) {
 const isCommentLine = (line) => /^\s*(?:\/\/|\/\*|\*|#|<!--)/.test(line);
 const rel = (root, f) => path.relative(root, f).split(path.sep).join('/');
 
-function wordingViolations(line, source) {
+function wordingViolations(line, source, { allowProhibition = false } = {}) {
   const violations = [];
   for (const { phrase, re } of phraseRes) {
     re.lastIndex = 0;
     let match;
     while ((match = re.exec(line)) !== null) {
-      const prefix = line.slice(0, match.index);
-      if (!NEGATION_CUE_RE.test(prefix)) violations.push(`${source}: forbidden warranty wording "${phrase}"`);
+      if (!(allowProhibition && directlyNegatedInReadme(line, match.index))) {
+        violations.push(`${source}: forbidden warranty wording "${phrase}"`);
+      }
       if (match[0].length === 0) re.lastIndex += 1;
     }
   }
@@ -121,7 +133,7 @@ export function checkLegalWording(root) {
   const readme = path.join(root, 'README.md');
   if (existsSync(readme)) {
     readFileSync(readme, 'utf8').split(/\r?\n/).forEach((line, i) => {
-      violations.push(...wordingViolations(line, `${rel(root, readme)}:${i + 1}`));
+      violations.push(...wordingViolations(line, `${rel(root, readme)}:${i + 1}`, { allowProhibition: true }));
     });
   }
   return violations;
