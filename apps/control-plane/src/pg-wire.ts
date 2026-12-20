@@ -11,9 +11,11 @@
  *   - Authentication: SCRAM-SHA-256 (client nonce prefix check, bounded PBKDF2 iteration count,
  *     constant-time server-signature verification before login), upgraded to SCRAM-SHA-256-PLUS
  *     with RFC 5929 `tls-server-end-point` channel binding when TLS is active and the server
- *     advertises it (`channelBinding: 'require'` refuses the downgrade). Cleartext, MD5 and trust
- *     (`AuthenticationOk` before SASL) are refused whenever a password is configured, unless
- *     `requireAuth: 'any'` / `?require_auth=any` opts in.
+ *     advertises it (`channelBinding: 'require'` refuses the downgrade). Over TLS without PLUS the
+ *     client signals downgrade awareness with the RFC 5802 `y,,` GS2 header; certs whose signature
+ *     has no RFC 5929 hash (Ed25519, RSA-PSS) fall back to SCRAM-SHA-256 in `prefer` and fail closed
+ *     in `require`. Cleartext, MD5 and trust (`AuthenticationOk` before SASL) are refused whenever a
+ *     password is configured, unless `requireAuth: 'any'` / `?require_auth=any` opts in.
  *   - Framing: every backend message length is bounded to `[4, maxMessageBytes]` before its
  *     payload is buffered; a violation, or any malformed message, destroys the socket so a
  *     half-read response is never handed to the next caller.
@@ -373,10 +375,10 @@ function derOid(buf: Buffer): string {
 }
 
 /**
- * RFC 5929 `tls-server-end-point` channel-binding data: the hash of the server's DER certificate,
- * using SHA-256 for MD5/SHA-1/SHA-256 certificate signatures and the matching hash for SHA-384/512.
+ * RFC 5929 hash name for the certificate's signature algorithm, or `null` when it cannot be
+ * derived (Ed25519, RSA-PSS, ...). Malformed DER still throws.
  */
-export function tlsServerEndPointData(certDer: Buffer): Buffer {
+export function certSignatureHash(certDer: Buffer): string | null {
   // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE, signatureAlgorithm SEQUENCE { OID, .. }, .. }
   const cert = derElement(certDer, 0);
   const tbs = derElement(certDer, cert.start);
@@ -386,8 +388,16 @@ export function tlsServerEndPointData(certDer: Buffer): Buffer {
     throw new PgWireError('malformed peer certificate: unexpected DER structure');
   }
   const sigOid = derOid(certDer.subarray(oid.start, oid.end));
-  const hash = CERT_SIG_HASH[sigOid];
-  if (!hash) throw new PgWireError(`unsupported certificate signature algorithm ${sigOid} for tls-server-end-point channel binding`);
+  return CERT_SIG_HASH[sigOid] ?? null;
+}
+
+/**
+ * RFC 5929 `tls-server-end-point` channel-binding data: the hash of the server's DER certificate,
+ * using SHA-256 for MD5/SHA-1/SHA-256 certificate signatures and the matching hash for SHA-384/512.
+ */
+export function tlsServerEndPointData(certDer: Buffer): Buffer {
+  const hash = certSignatureHash(certDer);
+  if (!hash) throw new PgWireError('unsupported certificate signature algorithm for tls-server-end-point channel binding');
   return createHash(hash).update(certDer).digest();
 }
 
@@ -589,17 +599,28 @@ export class PgWireClient implements PgQueryExecutor {
           if (cbMode === 'require' && !tlsSock) throw new PgWireError('channel_binding=require but the connection is not using TLS');
           const plus = cbMode !== 'disable' && tlsSock !== null && mechanisms.includes('SCRAM-SHA-256-PLUS');
           if (cbMode === 'require' && !plus) throw new PgWireError('channel_binding=require but the server does not offer SCRAM-SHA-256-PLUS (refusing downgrade)');
-          const mechanism = plus ? 'SCRAM-SHA-256-PLUS' : 'SCRAM-SHA-256';
-          if (!mechanisms.includes(mechanism)) throw new PgWireError(`no supported SASL mechanism (server offers ${mechanisms.join(', ')})`);
-          this.requirePassword();
+          let mechanism = plus ? 'SCRAM-SHA-256-PLUS' : 'SCRAM-SHA-256';
           let gs2Header = 'n,,';
           let channelBinding = 'biws'; // base64('n,,')
           if (plus) {
             const der = tlsSock!.getPeerCertificate().raw;
             if (!der || der.length === 0) throw new PgWireError('TLS peer certificate is unavailable for channel binding');
-            gs2Header = 'p=tls-server-end-point,,';
-            channelBinding = Buffer.concat([Buffer.from(gs2Header, 'utf8'), tlsServerEndPointData(der)]).toString('base64');
+            const hash = certSignatureHash(der);
+            if (hash === null) {
+              // Ed25519/RSA-PSS certs have no RFC 5929 hash: require fails closed, prefer downgrades.
+              if (cbMode === 'require') throw new PgWireError('unsupported certificate signature algorithm for tls-server-end-point channel binding but channel_binding=require');
+              mechanism = 'SCRAM-SHA-256';
+            } else {
+              gs2Header = 'p=tls-server-end-point,,';
+              channelBinding = Buffer.concat([Buffer.from(gs2Header, 'utf8'), createHash(hash).update(der).digest()]).toString('base64');
+            }
+          } else if (tlsSock && cbMode !== 'disable') {
+            // RFC 5802: the client supports channel binding but the server did not advertise PLUS.
+            gs2Header = 'y,,';
+            channelBinding = 'eSws'; // base64('y,,')
           }
+          if (!mechanisms.includes(mechanism)) throw new PgWireError(`no supported SASL mechanism (server offers ${mechanisms.join(', ')})`);
+          this.requirePassword();
           const clientNonce = randomBytes(24).toString('base64');
           const clientFirstBare = `n=*,r=${clientNonce}`;
           const first = Buffer.from(`${gs2Header}${clientFirstBare}`, 'utf8');

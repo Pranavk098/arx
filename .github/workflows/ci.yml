@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: azure/setup-helm@bf6a7d304bc2fdb57e0331155b7ebf2c504acf0a # v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: v3.16.3
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
@@ -94,3 +94,27 @@ jobs:
           ARX_TEST_POSTGRES_URL: postgres://arx:arx@127.0.0.1:5432/arx_test
           ARX_TEST_POSTGRES_REQUIRED: '1'
         run: npx vitest run apps/control-plane/test/pg-live.test.ts
+      - name: Start TLS Postgres 16 (self-signed cert, ssl=on, scram-sha-256)
+        run: |
+          mkdir -p tls-pg
+          openssl req -x509 -newkey rsa:2048 -keyout tls-pg/server.key -out tls-pg/server.crt \
+            -days 2 -nodes -subj "/CN=localhost" -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" -sha256
+          # postgres:16-alpine runs as uid 70 and refuses group/world-readable private keys.
+          sudo chown 70:70 tls-pg/server.key tls-pg/server.crt
+          chmod 600 tls-pg/server.key
+          docker run -d --name arx-pg-tls \
+            -e POSTGRES_USER=arx -e POSTGRES_PASSWORD=arx -e POSTGRES_DB=arx_test \
+            -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 \
+            -p 5433:5432 -v "$PWD/tls-pg:/tls-pg:ro" \
+            postgres:16-alpine -c ssl=on -c ssl_cert_file=/tls-pg/server.crt -c ssl_key_file=/tls-pg/server.key
+          for i in $(seq 1 30); do
+            if docker exec arx-pg-tls pg_isready -U arx -d arx_test; then break; fi
+            sleep 2
+          done
+          docker exec arx-pg-tls pg_isready -U arx -d arx_test
+      - name: Live TLS Postgres 16 suite (SCRAM-SHA-256-PLUS, maxRows, delivery-worker cycle)
+        env:
+          ARX_TEST_POSTGRES_TLS_URL: postgres://arx:arx@127.0.0.1:5433/arx_test?sslmode=verify-full
+          ARX_TEST_POSTGRES_TLS_CA_FILE: ${{ github.workspace }}/tls-pg/server.crt
+          ARX_TEST_POSTGRES_TLS_REQUIRED: '1'
+        run: npx vitest run apps/control-plane/test/pg-live-tls.test.ts

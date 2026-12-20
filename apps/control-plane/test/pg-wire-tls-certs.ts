@@ -1,8 +1,9 @@
 /**
  * Self-signed TLS fixtures for the pg-wire SCRAM-SHA-256-PLUS tests (E6-27, issue #27).
  * Generated once with OpenSSL: RSA 2048, CN=localhost, SAN IP:127.0.0.1/DNS:localhost,
- * ~100-year validity; one key signs SHA-256/384/512, SHA-1 and MD5 signature variants so the
- * RFC 5929 tls-server-end-point hash selection is testable. Test-only material, never for production.
+ * ~100-year validity; one RSA key signs SHA-256/384/512, SHA-1, MD5 and RSA-PSS signature
+ * variants, plus an Ed25519 cert, so the RFC 5929 tls-server-end-point hash selection and the
+ * unsupported-algorithm fallback are testable. Test-only material, never for production.
  */
 
 export const TLS_KEY_PEM = `
@@ -143,5 +144,49 @@ vnvEBeAkE8WF773TTVjFcwxc2pCw68nTbU17puENbis2uglVxsRZMGE8gmR40tde
 PNorZttWY2kBDiG8OuZj+cus6+HPVlet8Xdy+kk5Mrst2xIc5COGUIZ3ucWE2efO
 QmZBDxiQVfcSaHVwHfZFTb/th66xGjssfV59rLuUpbDacjNMnAW+4CIVwqtZ3w1U
 jN++fvrzMd24X2eUSkqRInBGuGRkNYScx9BhcrcguLuXY/Vizmuuy+XS/Q==
+-----END CERTIFICATE-----
+`;
+
+export const TLS_CERT_ED25519_PEM = `
+-----BEGIN CERTIFICATE-----
+MIIBWzCCAQ2gAwIBAgIUeJ3mbyB7kr7RGN1UnwGBZT8E0hwwBQYDK2VwMBQxEjAQ
+BgNVBAMMCWxvY2FsaG9zdDAgFw0yNjEyMjAwMDQzNTBaGA8yMTI2MTEyNjAwNDM1
+MFowFDESMBAGA1UEAwwJbG9jYWxob3N0MCowBQYDK2VwAyEAglg6YBJcj+J3RjoG
+b2MtEb8QmQusB2IIrFai5rIyId2jbzBtMB0GA1UdDgQWBBTBTe9nukSplujzDlWu
+29Lv48EzuzAfBgNVHSMEGDAWgBTBTe9nukSplujzDlWu29Lv48EzuzAPBgNVHRMB
+Af8EBTADAQH/MBoGA1UdEQQTMBGHBH8AAAGCCWxvY2FsaG9zdDAFBgMrZXADQQCR
+r2MXWP3m+d5I9V7Jug48X9IJcvp4DXzezzahKPP3buw5EvX8/H6NcwP5NAQ/w1pB
+qBm5+cTo6dcPHtXIaqQP
+-----END CERTIFICATE-----
+`;
+
+export const TLS_ED25519_KEY_PEM = `
+-----BEGIN PRIVATE KEY-----
+MC4CAQAwBQYDK2VwBCIEIDek0wGgugKbXPdKDS9KkKi8e4nYy3G3Sr3YKpcpg1UM
+-----END PRIVATE KEY-----
+`;
+
+export const TLS_CERT_PSS_PEM = `
+-----BEGIN CERTIFICATE-----
+MIIDjzCCAkOgAwIBAgIUFELwefTxQzdKowI7RcQlfZDGM4EwQQYJKoZIhvcNAQEK
+MDSgDzANBglghkgBZQMEAgEFAKEcMBoGCSqGSIb3DQEBCDANBglghkgBZQMEAgEF
+AKIDAgEgMBQxEjAQBgNVBAMMCWxvY2FsaG9zdDAgFw0yNjEyMjAwMDQzNTBaGA8y
+MTI2MTEyNjAwNDM1MFowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvFns4G/H0pHnWRN3sFrg1JJTNuhqiHO+EYRG
+tydjkHOW3qBmRXznGEJBpBYMhgJj9qPGn+WNQpcIxOAK5kICbu8HLzM5GEBRUTPi
+Ley08WhIvfttwWhlHu5m96CpoN+KfDJ04NPQAr6RgWXrkNrLsfI1ujFQhjix4l3f
+Am/V9EJK0hLSppcvbiAUm1tGVj+cA8xQkgw7WGF0lpidcH2obSHAkrThZWl+t1iM
+e08il98TlJ33M4FXPZDIcBofknb3IydRFwig9/zWW/oHQgRfCaGZbnZVzuhXlJku
+gwcHbnOuDcNeUVayGJ4BctgukPAveUnl9oNQTsu+hiv8VqJvswIDAQABo28wbTAd
+BgNVHQ4EFgQUHvzVEXjqzdfxUtDhktEMCHsHomcwHwYDVR0jBBgwFoAUHvzVEXjq
+zdfxUtDhktEMCHsHomcwDwYDVR0TAQH/BAUwAwEB/zAaBgNVHREEEzARhwR/AAAB
+gglsb2NhbGhvc3QwQQYJKoZIhvcNAQEKMDSgDzANBglghkgBZQMEAgEFAKEcMBoG
+CSqGSIb3DQEBCDANBglghkgBZQMEAgEFAKIDAgEgA4IBAQBD7xc/xbwyF5sdQ+Ae
+4cLqaE+sGWqScCd7agWqd9mNVuEzneSpEY5O658aQebUoU8m+ydjb7PglpdFJ1cy
+5LcQ32mmY6zqNtvs3py+5Rwb6LyvH6A3SzrDOwFbn41cQlHXVsv+i5KtYYhRoMkt
+qN7SjYnHU7xpGMVMq/GJ2/7CY/wQ5zCVhEsQzGKjPN2zgokMPlyZOcdKMakFehw3
+znoLkq98np7WN/eoYqrOkS7qzOoQtRQexijHx4iHJegq7Cuzl9ZL/SAieiOf5yHH
+JuNlmrpidpqL9wwg0mit7t9GyWX/uT0M6rJd1Ps1zYEpUIxBbyFo8c5TrfkTYaJw
+tGMH
 -----END CERTIFICATE-----
 `;

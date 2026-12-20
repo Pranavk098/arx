@@ -11,6 +11,7 @@ import {
   PgWireClient,
   PgWireError,
   PgWirePool,
+  certSignatureHash,
   createPgWireExecutor,
   decodePgValue,
   encodePgParam,
@@ -20,7 +21,17 @@ import {
   type PgWireConfig,
 } from '../src/pg-wire.js';
 import { createControlPlaneStore, resolveStoreConfigFromEnv } from '../src/store-factory.js';
-import { TLS_CERT_MD5_PEM, TLS_CERT_SHA1_PEM, TLS_CERT_SHA256_PEM, TLS_CERT_SHA384_PEM, TLS_CERT_SHA512_PEM, TLS_KEY_PEM } from './pg-wire-tls-certs.js';
+import {
+  TLS_CERT_ED25519_PEM,
+  TLS_CERT_MD5_PEM,
+  TLS_CERT_PSS_PEM,
+  TLS_CERT_SHA1_PEM,
+  TLS_CERT_SHA256_PEM,
+  TLS_CERT_SHA384_PEM,
+  TLS_CERT_SHA512_PEM,
+  TLS_ED25519_KEY_PEM,
+  TLS_KEY_PEM,
+} from './pg-wire-tls-certs.js';
 
 // ── in-process mock Postgres v3 server ───────────────────────────────────────
 
@@ -124,7 +135,7 @@ class MockPgServer {
     const password = this.opts.password ?? 'pw';
     let user = '';
     let md5Salt = Buffer.alloc(0);
-    let scram: { clientFirstBare: string; serverFirst: string; nonce: string; salted: Buffer; mechanism: string } | null = null;
+    let scram: { clientFirstBare: string; serverFirst: string; nonce: string; salted: Buffer; mechanism: string; gs2: string } | null = null;
     let pending: { sql: string; params: (string | null)[] } | null = null;
 
     const ready = () => {
@@ -241,7 +252,17 @@ class MockPgServer {
         expect(this.opts.mechanisms ?? ['SCRAM-SHA-256']).toContain(mechanism);
         const len = body.readInt32BE(mechEnd + 1);
         const clientFirst = body.toString('utf8', mechEnd + 5, mechEnd + 5 + len);
-        const gs2 = mechanism === 'SCRAM-SHA-256-PLUS' ? 'p=tls-server-end-point,,' : 'n,,';
+        const plusAdvertised = (this.opts.mechanisms ?? ['SCRAM-SHA-256']).includes('SCRAM-SHA-256-PLUS');
+        let gs2: string;
+        if (mechanism === 'SCRAM-SHA-256-PLUS') gs2 = 'p=tls-server-end-point,,';
+        else if (clientFirst.startsWith('y,,')) {
+          // RFC 5802: 'y' is only legal when the server did not advertise PLUS (real Postgres agrees).
+          if (plusAdvertised) {
+            out.end(errorMsg('client sent an unexpected channel binding flag', '28P01'));
+            return;
+          }
+          gs2 = 'y,,';
+        } else gs2 = 'n,,';
         if (!clientFirst.startsWith(gs2)) {
           out.end(errorMsg('invalid SCRAM GS2 header', '28P01'));
           return;
@@ -253,7 +274,7 @@ class MockPgServer {
         const iterations = this.opts.scram?.iterations ?? 4096;
         const serverFirst = `r=${nonce},s=${salt.toString('base64')},i=${iterations}`;
         const salted = iterations >= 1 && iterations <= 1_000_000 ? pbkdf2Sync(password, salt, iterations, 32, 'sha256') : Buffer.alloc(32);
-        scram = { clientFirstBare, serverFirst, nonce, salted, mechanism };
+        scram = { clientFirstBare, serverFirst, nonce, salted, mechanism, gs2 };
         this.sasl.push({ mechanism, clientFirst, clientFinal: '' });
         stage = 'sasl-final';
         out.write(auth(11, Buffer.from(serverFirst)));
@@ -263,12 +284,13 @@ class MockPgServer {
         const clientFinal = body.toString('utf8');
         this.sasl[this.sasl.length - 1]!.clientFinal = clientFinal;
         // Build client-final-no-proof from the server's own channel-binding data (the TLS fixture
-        // cert is SHA-256-signed), so a stripped or altered c= attribute fails the proof check.
+        // cert is SHA-256-signed) or the GS2 flag parsed from client-first, so a stripped or
+        // altered c= attribute fails the proof check.
         const cbCert = this.opts.scram?.channelBindingCert ?? this.opts.tls?.cert;
         const expectedC =
           scram.mechanism === 'SCRAM-SHA-256-PLUS'
             ? Buffer.concat([Buffer.from('p=tls-server-end-point,,'), createHash('sha256').update(pemToDer(cbCert!)).digest()]).toString('base64')
-            : 'biws';
+            : Buffer.from(scram.gs2, 'utf8').toString('base64');
         const withoutProof = `c=${expectedC},r=${scram.nonce}`;
         const proof = Buffer.from(/p=([^,]+)$/.exec(clientFinal)![1]!, 'base64');
         const authMessage = `${scram.clientFirstBare},${scram.serverFirst},${withoutProof}`;
@@ -956,13 +978,13 @@ describe('E6-27: SCRAM-SHA-256-PLUS channel binding', () => {
     await client.close();
   });
 
-  it('keeps plain SCRAM-SHA-256 over TLS when PLUS is not advertised', async () => {
+  it('signals downgrade awareness with the RFC 5802 y,, GS2 header over TLS when PLUS is not advertised', async () => {
     const server = await tlsMock({ mechanisms: ['SCRAM-SHA-256'] });
     const client = new PgWireClient(server.config({ sslmode: 'require' }));
     await expect(client.query('SELECT 1')).resolves.toBeDefined();
     expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
-    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
-    expect(server.sasl[0]!.clientFinal.startsWith('c=biws,')).toBe(true);
+    expect(server.sasl[0]!.clientFirst.startsWith('y,,n=*,r=')).toBe(true);
+    expect(server.sasl[0]!.clientFinal.startsWith('c=eSws,')).toBe(true); // base64('y,,')
     await client.close();
   });
 
@@ -1002,6 +1024,40 @@ describe('E6-27: SCRAM-SHA-256-PLUS channel binding', () => {
   it('rejects when only PLUS is offered but TLS is inactive', async () => {
     const server = await mock({ ssl: 'N', mechanisms: ['SCRAM-SHA-256-PLUS'] });
     const client = new PgWireClient(server.config());
+    await expect(client.connect()).rejects.toThrow(/no supported SASL mechanism/);
+    await client.close();
+  });
+
+  it('falls back to SCRAM-SHA-256 in prefer mode for an Ed25519 certificate (no RFC 5929 hash)', async () => {
+    const server = await tlsMock({ tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
+    expect(server.sasl[0]!.clientFinal.startsWith('c=biws,')).toBe(true);
+    await client.close();
+  });
+
+  it('falls back to SCRAM-SHA-256 in prefer mode for an RSA-PSS certificate', async () => {
+    const server = await tlsMock({ tls: { key: TLS_KEY_PEM, cert: TLS_CERT_PSS_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
+    await client.close();
+  });
+
+  it('fails closed in require mode when the certificate signature has no RFC 5929 hash', async () => {
+    const server = await tlsMock({ tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require', channelBinding: 'require' }));
+    await expect(client.connect()).rejects.toThrow(/unsupported certificate signature algorithm .* channel_binding=require/);
+    expect(client.alive).toBe(false);
+    await client.close();
+  });
+
+  it('rejects an Ed25519 certificate when only PLUS is offered (fallback mechanism unavailable)', async () => {
+    const server = await tlsMock({ mechanisms: ['SCRAM-SHA-256-PLUS'], tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
     await expect(client.connect()).rejects.toThrow(/no supported SASL mechanism/);
     await client.close();
   });
@@ -1050,6 +1106,20 @@ describe('E6-27: RFC 5929 tls-server-end-point hash selection', () => {
     const patched = Buffer.from(der);
     patched[at + oidBytes.length - 1] = 0x63;
     expect(() => tlsServerEndPointData(patched)).toThrow(/unsupported certificate signature algorithm/);
+    for (const pem of [TLS_CERT_ED25519_PEM, TLS_CERT_PSS_PEM]) {
+      expect(certSignatureHash(pemToDer(pem))).toBeNull();
+      expect(() => tlsServerEndPointData(pemToDer(pem))).toThrow(/unsupported certificate signature algorithm/);
+    }
+  });
+
+  it('certSignatureHash maps supported signature algorithms and returns null for Ed25519/RSA-PSS', () => {
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA256_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA384_PEM))).toBe('sha384');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA512_PEM))).toBe('sha512');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA1_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_MD5_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_ED25519_PEM))).toBeNull();
+    expect(certSignatureHash(pemToDer(TLS_CERT_PSS_PEM))).toBeNull();
   });
 
   it('rejects malformed certificate DER', () => {
