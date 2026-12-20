@@ -6,18 +6,24 @@
  *   1. Disjoint file scope (--allowed-paths) & frozen IR guard (blocks packages/ir/** unless
  *      --allow-ir AND a contract-freeze-* git tag is reachable from the base/HEAD refs).
  *   2. Anti-reward-hacking diff check — INCLUDING .factory/scripts/** (no more blind trust):
- *      blocks newly added .skip/.only markers, ts-ignore/ts-nocheck suppressions, -contributor/-free model refs,
- *      injected silent "exit 0" early-returns, and hard-coded scope-check bypass defaults.
- *   3. Self-hash integrity: SHA-256 of verify-pr.mjs normalized to LF is pinned in
- *      .factory/scripts/verify-pr.sha256; a mismatch aborts fail-closed (exit 2) unless
- *      --update-pin is run explicitly, or --allow-self-edit is passed while
- *      .factory/scripts/verify-pr.mjs itself is the PR's audited change.
+ *      blocks newly added .skip/.only markers, ts-ignore/ts-nocheck suppressions, -contributor/-free
+ *      model refs, injected silent "exit 0" early-returns, forced-pass assignments
+ *      (allPassed/ok/exitCode flipped to true/0), and hard-coded scope-check bypass defaults.
+ *   3. Real self-edit detection against the BASE ref: the current verify-pr.mjs SHA-256
+ *      (LF-normalized) is compared against the base-ref pin (`git show <base>:.factory/scripts/
+ *      verify-pr.sha256`). When the pin does not exist on <base> yet, any change to
+ *      .factory/scripts/verify-pr.mjs or .factory/scripts/verify-pr.sha256 relative to <base>
+ *      is itself a self-edit. Self-edits FAIL CLOSED (exit 2) unless --allow-self-edit is passed
+ *      explicitly, which records selfEditAllowed: true and
+ *      trustLevel: 'SELF_EDIT_REQUIRES_FOUNDER' in the verdict.
  *   4. ARX verification gauntlet:
  *      - Quick mode (--quick): build, typecheck, test, ci:guards
  *      - Full mode (default):  + watchman:verify, deploy:verify, release:smoke
- *   5. --json verdicts carry a verdictSha256 HMAC-SHA256 digest over the canonical payload
- *      {base, baseSha, headSha, allowedPaths, changedFiles, stages}, keyed with the self-hash
- *      pin when present (constant salt otherwise).
+ *   5. Verdict integrity: --json verdicts carry verdictSha256, a PLAIN canonical SHA-256 over
+ *      {baseSha, headSha, allowedPaths, changedFiles, stages}. This is an integrity digest,
+ *      NOT a cryptographic signature. If ARX_VERDICT_SIGNING_KEY_PEM (external Ed25519 private
+ *      key, kept outside the repo) is provided, verdictSignature additionally carries a real
+ *      Ed25519 signature over verdictSha256; otherwise verdictSignature is null.
  *
  * Gate semantics: default (and --strict) is gate mode. --skip-scope marks the verdict
  * scopeSkipped: true / trustLevel: 'UNSCOPED_NOT_FOR_GATE' and exits non-zero; pass --advisory
@@ -26,10 +32,12 @@
  * Usage:
  *   node .factory/scripts/verify-pr.mjs [--base origin/main] [--allowed-paths "..."] [--allow-ir]
  *        [--quick] [--skip-scope] [--strict] [--advisory] [--allow-self-edit] [--update-pin] [--json]
+ *   (--update-pin rewrites the local pin and still requires --allow-self-edit when the pin
+ *    differs from the base ref.)
  */
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, sign as cryptoSign } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +45,8 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SELF_PATH = path.join(REPO_ROOT, '.factory', 'scripts', 'verify-pr.mjs');
 export const SELF_PIN_PATH = path.join(REPO_ROOT, '.factory', 'scripts', 'verify-pr.sha256');
-const SELF_REL = '.factory/scripts/verify-pr.mjs';
-const VERDICT_DIGEST_SALT = 'arx-verify-pr-v1';
+export const SELF_REL = '.factory/scripts/verify-pr.mjs';
+export const SELF_PIN_REL = '.factory/scripts/verify-pr.sha256';
 
 function parseArgs(argv) {
   const opts = {
@@ -95,22 +103,47 @@ export function lfSha256(text) {
 }
 
 /**
- * Fail-closed self-hash pin check. Returns { ok, selfEdit?, reason? }.
+ * Fail-closed self-edit detection against the BASE ref (Finding #1 bounce).
+ * Pure over its inputs so tests can fixture base pins and changed-file lists.
+ *
+ * - basePinContent: `git show <base>:.factory/scripts/verify-pr.sha256`, or null when the pin
+ *   does not exist on <base> yet.
+ * - localPinContent: the working-tree pin file content, or null when absent.
+ * - changedFiles: files changed relative to <base> (committed diff + working tree).
  */
-export function checkSelfPin({ pinPath = SELF_PIN_PATH, actualHash, allowSelfEdit = false, selfChanged = false } = {}) {
-  if (!existsSync(pinPath)) return { ok: true, reason: 'no pin file (bootstrap)' };
-  const pin = readFileSync(pinPath, 'utf8').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-  if (!/^[0-9a-f]{64}$/.test(pin)) {
-    if (allowSelfEdit) return { ok: true, selfEdit: true, reason: 'malformed pin accepted via --allow-self-edit' };
-    return { ok: false, reason: `self-hash pin is malformed: ${pinPath}` };
+export function checkSelfPin({
+  basePinContent = null,
+  localPinContent = null,
+  actualHash,
+  changedFiles = [],
+  allowSelfEdit = false,
+} = {}) {
+  const nonEmpty = (s) => (s == null || String(s).trim() === '' ? null : String(s));
+  const basePin = nonEmpty(basePinContent);
+  const localPin = nonEmpty(localPinContent);
+  const changed = (f) => changedFiles.includes(f);
+
+  let selfEdit;
+  if (basePin === null) {
+    // No pin on <base> yet: touching the harness or introducing a pin is itself a self-edit.
+    selfEdit = changed(SELF_REL) || changed(SELF_PIN_REL);
+  } else {
+    const basePinHex = basePin.trim().toLowerCase().split(/\s+/)[0] ?? '';
+    selfEdit = String(actualHash).toLowerCase() !== basePinHex || (localPin ?? '').trim() !== basePin.trim();
   }
-  if (pin === String(actualHash).toLowerCase()) return { ok: true };
-  if (allowSelfEdit && selfChanged) {
-    return { ok: true, selfEdit: true, reason: 'self-hash pin mismatch accepted via --allow-self-edit (audited self change)' };
+
+  if (!selfEdit) return { ok: true, selfEdit: false };
+  if (allowSelfEdit) {
+    return {
+      ok: true,
+      selfEdit: true,
+      reason: 'self-edit accepted via --allow-self-edit (audited harness change; trustLevel SELF_EDIT_REQUIRES_FOUNDER)',
+    };
   }
   return {
     ok: false,
-    reason: `self-hash mismatch: pinned ${pin.slice(0, 12)}… but verify-pr.mjs hashes to ${String(actualHash).slice(0, 12)}… — pass --update-pin to re-pin explicitly, or --allow-self-edit when this PR's own audited change is ${SELF_REL}`,
+    selfEdit: true,
+    reason: `verify-pr.mjs or its pin differs from the base ref — the harness must not be edited silently. Re-run with --allow-self-edit only when this PR's own audited change IS ${SELF_REL} (Founder-reviewed), or --update-pin together with --allow-self-edit to re-pin.`,
   };
 }
 
@@ -186,11 +219,14 @@ const freeModelRe = /opencode-go\/[a-z0-9._-]+-free\b/i;
 const factoryScriptRe = /^\.factory\/scripts\/.+\.[cm]?[jt]s$/;
 const silentExitRe = /\bprocess\.exit\(\s*0\s*\)|\bprocess\.exitCode\s*=\s*0\b/;
 const scopeWeakenRe = /\b(?:skipScope|allowIr)\s*:\s*true\b/;
+// Assignment flips (state mutation), not object-literal data (`ok: true` returns are legit).
+const forcedPassTrueRe = /\b(?:allPassed|verdict\.ok|res\.ok|ok)\s*=\s*true\b/;
+const forcedPassZeroRe = /\b(?:process\.exitCode|exitCode)\s*=\s*0\b/;
 
 /**
  * Pure classification of one added diff line. Exported for deterministic tests.
- * Limited by design: it catches injected silent exits and hard-coded bypass defaults,
- * not arbitrary rewrites of gate logic.
+ * Limited by design: it catches injected silent exits / forced-pass assignments and
+ * hard-coded bypass defaults, not arbitrary rewrites of gate logic.
  */
 export function classifyAddedLine(file, added) {
   const msg = (kind) => `${kind} detected in ${file}: ${added.trim()}`;
@@ -204,6 +240,9 @@ export function classifyAddedLine(file, added) {
   }
   if (factoryScriptRe.test(file) && silentExitRe.test(added)) {
     return msg('Silent exit-0 early-return injected into factory script');
+  }
+  if (factoryScriptRe.test(file) && (forcedPassTrueRe.test(added) || forcedPassZeroRe.test(added))) {
+    return msg('Forced-pass assignment injected into factory script');
   }
   if (factoryScriptRe.test(file) && scopeWeakenRe.test(added)) {
     return msg('Hard-coded scope-check bypass default injected into factory script');
@@ -247,46 +286,67 @@ function runNpmScript(scriptName) {
   };
 }
 
-function verdictDigest({ baseSha, headSha, allowedPaths, changedFiles, results, pinPath = SELF_PIN_PATH }) {
-  const canonical = {
+export function canonicalVerdictPayload({ baseSha, headSha, allowedPaths, changedFiles, results }) {
+  return {
     baseSha,
     headSha,
     allowedPaths,
     changedFiles,
     stages: results.map((r) => ({ step: r.step, ok: r.ok, exitCode: r.exitCode ?? null, violations: r.violations ?? [] })),
   };
-  const key = existsSync(pinPath)
-    ? readFileSync(pinPath, 'utf8').trim().split(/\s+/)[0] || VERDICT_DIGEST_SALT
-    : VERDICT_DIGEST_SALT;
-  return createHmac('sha256', key).update(JSON.stringify(canonical)).digest('hex');
+}
+
+// Plain canonical integrity digest over the payload — honestly NOT a cryptographic signature.
+export function computeVerdictSha256(payload) {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+export function signVerdict(digestHex, privateKeyPem) {
+  if (!privateKeyPem) return null;
+  return cryptoSign(null, Buffer.from(String(digestHex), 'utf8'), privateKeyPem).toString('base64');
 }
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const results = [];
   let allPassed = true;
-  const trustLevel = opts.skipScope ? 'UNSCOPED_NOT_FOR_GATE' : 'SCOPED';
 
   const changedFiles = getChangedFiles(opts.base);
   const baseSha = tryGitText(['rev-parse', opts.base]) || null;
   const headSha = tryGitText(['rev-parse', 'HEAD']) || null;
 
-  // Fail-closed self-hash pin check (Finding #1) — before anything else can be trusted.
+  // Fail-closed self-edit detection against the BASE ref — before anything else can be trusted.
   const selfHash = lfSha256(readFileSync(SELF_PATH, 'utf8'));
+  const basePinContent = tryGitText(['show', `${opts.base}:${SELF_PIN_REL}`]) || null;
+  let localPinContent = null;
+  try {
+    localPinContent = readFileSync(SELF_PIN_PATH, 'utf8');
+  } catch {
+    localPinContent = null;
+  }
   const pinCheck = checkSelfPin({
+    basePinContent,
+    localPinContent,
     actualHash: selfHash,
+    changedFiles,
     allowSelfEdit: opts.allowSelfEdit,
-    selfChanged: changedFiles.includes(SELF_REL),
   });
   if (opts.updatePin) {
     writeFileSync(SELF_PIN_PATH, `${selfHash}\n`, 'utf8');
     console.error(`verify-pr: re-pinned ${SELF_REL} -> ${selfHash} (${SELF_PIN_PATH})`);
-  } else if (!pinCheck.ok) {
-    console.error(`verify-pr: FAIL-CLOSED self-hash integrity check: ${pinCheck.reason}`);
-    process.exit(2);
-  } else if (pinCheck.selfEdit) {
-    console.error(`verify-pr: WARNING self-hash pin bypassed: ${pinCheck.reason}`);
   }
+  if (!pinCheck.ok) {
+    console.error(`verify-pr: FAIL-CLOSED self-edit check: ${pinCheck.reason}`);
+    process.exit(2);
+  }
+  if (pinCheck.selfEdit) {
+    console.error(`verify-pr: WARNING harness self-edit vs base detected: ${pinCheck.reason}`);
+  }
+  const trustLevel = pinCheck.selfEdit
+    ? 'SELF_EDIT_REQUIRES_FOUNDER'
+    : opts.skipScope
+      ? 'UNSCOPED_NOT_FOR_GATE'
+      : 'SCOPED';
 
   const freeze = checkFreezeTag({ allowIr: opts.allowIr, tags: gatherFreezeTags(opts.base).join('\n'), base: opts.base });
   if (!freeze.ok) {
@@ -337,6 +397,26 @@ function main() {
     }
   }
 
+  const payload = canonicalVerdictPayload({
+    baseSha,
+    headSha,
+    allowedPaths: opts.allowedPaths,
+    changedFiles,
+    results,
+  });
+  const verdictSha256 = computeVerdictSha256(payload);
+
+  let verdictSignature = null;
+  const signingKeyPem = process.env.ARX_VERDICT_SIGNING_KEY_PEM ?? null;
+  if (signingKeyPem) {
+    try {
+      verdictSignature = signVerdict(verdictSha256, signingKeyPem);
+    } catch (err) {
+      console.error(`verify-pr: FAIL-CLOSED Ed25519 verdict signing failed: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(2);
+    }
+  }
+
   const verdict = {
     ok: allPassed,
     mode: opts.quick ? 'quick' : 'full',
@@ -344,20 +424,17 @@ function main() {
     strict: opts.strict || !opts.advisory,
     scopeSkipped: opts.skipScope,
     trustLevel,
-    selfEdit: Boolean(pinCheck.selfEdit) || Boolean(opts.updatePin),
+    selfEdit: pinCheck.selfEdit,
+    selfEditAllowed: Boolean(opts.allowSelfEdit),
     base: opts.base,
     baseSha,
     headSha,
     allowedPaths: opts.allowedPaths,
     changedFiles,
     results,
-    verdictSha256: verdictDigest({
-      baseSha,
-      headSha,
-      allowedPaths: opts.allowedPaths,
-      changedFiles,
-      results,
-    }),
+    verdictSha256,
+    verdictSha256Kind: 'canonical-sha256-integrity-digest (NOT a cryptographic signature)',
+    verdictSignature,
     verifiedAt: new Date().toISOString(),
   };
 

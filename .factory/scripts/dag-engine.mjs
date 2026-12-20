@@ -194,8 +194,9 @@ export function validateSprint(manifest) {
     } else if (!ALLOWED_MODEL_RE.test(node.model)) {
       violations.push(`${node.id}: model "${node.model}" is not in the approved routing table`);
     } else {
+      // L-007 gate applies to active/planned nodes only; DONE rows are historical record.
       const modelId = node.model.includes('/') ? node.model.split('/').pop() : node.model;
-      if (HEAVY_OPENCODE_MODELS.has(modelId.toLowerCase()) && !node.founderApprovedHeavyModel) {
+      if (node.status !== 'done' && HEAVY_OPENCODE_MODELS.has(modelId.toLowerCase()) && !node.founderApprovedHeavyModel) {
         violations.push(
           `${node.id}: heavy OpenCode model "${node.model}" requires founderApprovedHeavyModel: true (L-007 Flash-first discipline)`,
         );
@@ -651,11 +652,13 @@ function selftest() {
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'U', model: 'unknown/model' })] });
   ok(!v.ok && v.violations.some((x) => /not in the approved routing table/.test(x)), 'unknown model rejected');
 
-  // L-007 Flash-first: heavy OpenCode models need explicit Founder approval.
+  // L-007 Flash-first: heavy OpenCode models need explicit Founder approval (active nodes only).
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max' })] });
   ok(!v.ok && v.violations.some((x) => /founderApprovedHeavyModel/.test(x)), 'heavy model without Founder flag rejected');
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max', founderApprovedHeavyModel: true })] });
   ok(v.ok, 'heavy model with founderApprovedHeavyModel accepted');
+  v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max', status: 'DONE' })] });
+  ok(v.ok, 'historical DONE heavy-model row passes without the flag');
 
   // IR requires a contract freeze tag and is solo.
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'IR', allowedPaths: ['packages/ir/**'], fileLocks: ['packages/ir/src/schema.ts'] })] });

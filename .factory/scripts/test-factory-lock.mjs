@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /**
- * Deterministic regression tests for the H1-FACTORY-LOCK hardening:
- * verify-pr.mjs self-hash pin / freeze-tag gate / skip-scope gate semantics /
- * factory-script diff integrity, precheck.mjs non-overridable budget RED,
- * dag-engine.mjs L-007 Flash-first heavy-model gate, budget-guard Flash hint.
+ * Deterministic regression tests for the H1-FACTORY-LOCK hardening (bounce 1):
+ * verify-pr.mjs base-ref self-edit detection / forced-pass diff integrity /
+ * freeze-tag gate / skip-scope gate semantics / plain canonical digest + optional
+ * external Ed25519 verdict signature; precheck.mjs non-overridable budget RED;
+ * dag-engine.mjs L-007 heavy-model gate on active nodes (DONE rows exempt);
+ * budget-guard Flash hint.
  *
  * Pure Node 24, zero dependencies, Windows/Linux CRLF-safe.
  * Usage: node .factory/scripts/test-factory-lock.mjs
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync, verify as cryptoVerify } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,9 +32,12 @@ const ok = (cond, msg) => {
 
 // Dangerous literals are assembled so this test file never trips the diff-integrity scanner itself.
 const EXIT0 = ['process.', 'exit(0)'].join('');
-const EXITCODE0 = ['process.', 'exitCode = 0'].join('');
+const EXITCODE0 = ['process.', 'exitCode', ' = 0'].join('');
 const SKIP_DEFAULT = ['skipScope', ': true'].join('');
 const IR_DEFAULT = ['allowIr', ': true'].join('');
+const FORCED_ALLPASSED = ['allPassed', ' = true'].join('');
+const FORCED_OK = ['ok', ' = true'].join('');
+const FORCED_EXITCODE = ['exitCode', ' = 0'].join('');
 const CONTRIBUTOR_MODEL = ['opencode-go/', 'beam', '-contributor'].join('');
 const FREE_MODEL = ['opencode-go/', 'beam', '-free'].join('');
 const HEAVY_MODEL = 'opencode-go/qwen4-max';
@@ -39,9 +45,13 @@ const FLASH_MODEL = 'opencode-go/glm-5.3-flash';
 
 // --- verify-pr.mjs: classifyAddedLine (Finding #1: .factory/scripts is no longer skipped) ---
 ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', `  ${EXIT0};`) !== null, 'silent exit-0 injection in factory script flagged');
-ok(verifyPr.classifyAddedLine('.factory/scripts/precheck.mjs', `  ${EXITCODE0}; // bypass`) !== null, 'silent exitCode=0 flagged');
+ok(verifyPr.classifyAddedLine('.factory/scripts/precheck.mjs', `  ${EXITCODE0}; // bypass`) !== null, 'silent forced-zero exit flagged');
 ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', `  const o = { ${SKIP_DEFAULT} };`) !== null, 'hard-coded skipScope default flagged');
 ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', `  const o = { ${IR_DEFAULT} };`) !== null, 'hard-coded allowIr default flagged');
+ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', `  ${FORCED_ALLPASSED}; // never mind`) !== null, 'forced all-pass flip flagged');
+ok(verifyPr.classifyAddedLine('.factory/scripts/precheck.mjs', `  result ${FORCED_OK}; // flip gate`) !== null, 'forced gate-result flip flagged');
+ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', `  r.${FORCED_EXITCODE}; // hide failure`) !== null, 'forced zero-exit code flagged');
+ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', '  return { ok: true, steps: [] };') === null, 'legit ok:true object literal passes');
 ok(verifyPr.classifyAddedLine('.factory/scripts/dag-engine.mjs', `model: '${CONTRIBUTOR_MODEL}'`) !== null, 'contributor model in factory script flagged');
 ok(verifyPr.classifyAddedLine('.factory/scripts/dag-engine.mjs', `model: '${FREE_MODEL}'`) !== null, 'free model in factory script flagged');
 ok(verifyPr.classifyAddedLine('.factory/scripts/verify-pr.mjs', '  const opts = {};') === null, 'benign factory script line passes');
@@ -59,24 +69,26 @@ ok(fr.ok && fr.freezeTags.length === 1, 'allow-ir accepted with reachable freeze
 fr = verifyPr.checkFreezeTag({ allowIr: false, tags: '' });
 ok(fr.ok && fr.skipped, 'freeze-tag check skipped without allow-ir');
 
-// --- verify-pr.mjs: self-hash pin is fail-closed ---
-const tmp = mkdtempSync(path.join(os.tmpdir(), 'arx-factory-lock-'));
-const pinPath = path.join(tmp, 'verify-pr.sha256');
-const goodHash = 'a'.repeat(64);
-writeFileSync(pinPath, `${goodHash}\n`, 'utf8');
-let pin = verifyPr.checkSelfPin({ pinPath, actualHash: goodHash });
-ok(pin.ok, 'matching self-hash pin accepted');
-pin = verifyPr.checkSelfPin({ pinPath, actualHash: 'b'.repeat(64) });
-ok(!pin.ok && /self-hash mismatch/.test(pin.reason), 'self-hash mismatch fails closed');
-pin = verifyPr.checkSelfPin({ pinPath, actualHash: 'b'.repeat(64), allowSelfEdit: true, selfChanged: false });
-ok(!pin.ok, 'allow-self-edit without verify-pr.mjs in the diff still fails closed');
-pin = verifyPr.checkSelfPin({ pinPath, actualHash: 'b'.repeat(64), allowSelfEdit: true, selfChanged: true });
-ok(pin.ok && pin.selfEdit, 'allow-self-edit accepted only for audited self change');
-writeFileSync(pinPath, 'not-a-hash\n', 'utf8');
-pin = verifyPr.checkSelfPin({ pinPath, actualHash: goodHash });
-ok(!pin.ok && /malformed/.test(pin.reason), 'malformed pin fails closed');
+// --- verify-pr.mjs: self-edit detection against the BASE ref (bounce 1) ---
+const selfFiles = [verifyPr.SELF_REL, verifyPr.SELF_PIN_REL];
+let pin = verifyPr.checkSelfPin({ basePinContent: null, localPinContent: null, actualHash: 'a'.repeat(64), changedFiles: ['docs/x.md'] });
+ok(pin.ok && !pin.selfEdit, 'bootstrap: harness untouched vs base passes');
+pin = verifyPr.checkSelfPin({ basePinContent: null, localPinContent: null, actualHash: 'a'.repeat(64), changedFiles: selfFiles });
+ok(!pin.ok && pin.selfEdit, 'no base pin + harness touched fails closed');
+pin = verifyPr.checkSelfPin({ basePinContent: null, localPinContent: null, actualHash: 'a'.repeat(64), changedFiles: selfFiles, allowSelfEdit: true });
+ok(pin.ok && pin.selfEdit, 'no base pin + harness touched passes only with --allow-self-edit');
+pin = verifyPr.checkSelfPin({ basePinContent: `${'a'.repeat(64)}\n`, localPinContent: `${'a'.repeat(64)}\n`, actualHash: 'a'.repeat(64), changedFiles: selfFiles });
+ok(pin.ok && !pin.selfEdit, 'matching base pin and unchanged pin file passes');
+pin = verifyPr.checkSelfPin({ basePinContent: `${'a'.repeat(64)}\n`, localPinContent: `${'a'.repeat(64)}\n`, actualHash: 'b'.repeat(64), changedFiles: selfFiles });
+ok(!pin.ok && pin.selfEdit, 'harness hash differing from base pin fails closed');
+pin = verifyPr.checkSelfPin({ basePinContent: `${'a'.repeat(64)}\n`, localPinContent: `${'c'.repeat(64)}\n`, actualHash: 'a'.repeat(64), changedFiles: selfFiles });
+ok(!pin.ok && pin.selfEdit, 're-pinned pin differing from base pin fails closed');
+pin = verifyPr.checkSelfPin({ basePinContent: `${'a'.repeat(64)}\n`, localPinContent: `${'c'.repeat(64)}\n`, actualHash: 'a'.repeat(64), changedFiles: selfFiles, allowSelfEdit: true });
+ok(pin.ok && pin.selfEdit, 're-pinned harness accepted only with --allow-self-edit');
+pin = verifyPr.checkSelfPin({ basePinContent: `${'a'.repeat(64)}\n`, localPinContent: null, actualHash: 'a'.repeat(64), changedFiles: selfFiles });
+ok(!pin.ok && pin.selfEdit, 'deleted local pin vs base pin fails closed');
 
-// --- CLI: --skip-scope is marked and rejected in default gate mode ---
+// --- CLI: un-allowed self-edit fails closed; allowed self-edit is marked ---
 function runNode(script, args, env = {}) {
   return spawnSync(process.execPath, [script, ...args], {
     cwd: REPO_ROOT,
@@ -85,22 +97,48 @@ function runNode(script, args, env = {}) {
     timeout: 120_000,
   });
 }
-let res = runNode(path.join(SCRIPTS, 'verify-pr.mjs'), ['--skip-scope', '--json']);
-ok(res.status !== 0, 'skip-scope exits non-zero in default gate mode');
+const VERIFY = path.join(SCRIPTS, 'verify-pr.mjs');
+let res = runNode(VERIFY, ['--skip-scope', '--json']);
+ok(res.status === 2, `verify-pr without --allow-self-edit exits fail-closed 2 on self-edit (got ${res.status})`);
+ok(/self-edit/i.test(res.stderr), 'self-edit failure is reported');
+
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json']);
+ok(res.status === 0, `verify-pr --allow-self-edit advisory run exits 0 (got ${res.status})`);
 let verdict = JSON.parse(res.stdout);
-ok(verdict.scopeSkipped === true && verdict.trustLevel === 'UNSCOPED_NOT_FOR_GATE', 'skip-scope verdict marked unscoped');
+ok(verdict.selfEdit === true && verdict.selfEditAllowed === true, 'self-edit allowed is recorded in the verdict');
+ok(verdict.trustLevel === 'SELF_EDIT_REQUIRES_FOUNDER', 'trustLevel marks SELF_EDIT_REQUIRES_FOUNDER');
 ok(/^[0-9a-f]{64}$/.test(verdict.verdictSha256), 'verdict carries a verdictSha256 digest');
+ok(/NOT a cryptographic signature/.test(verdict.verdictSha256Kind), 'digest honestly labeled as not a signature');
+ok(verdict.verdictSignature === null, 'verdictSignature is null without a signing key');
 ok(verdict.baseSha && verdict.headSha && Array.isArray(verdict.changedFiles), 'verdict binds base/head SHAs and changed files');
 ok(verdict.results.some((r) => r.step === 'scope-and-ir-lock' && r.skipped), 'scope stage recorded as skipped');
 
-// --- CLI: tampered self-hash pin aborts fail-closed ---
+// --- CLI: external Ed25519 signing via ARX_VERDICT_SIGNING_KEY_PEM ---
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: privPem });
+ok(res.status === 0, 'signed advisory run exits 0');
+verdict = JSON.parse(res.stdout);
+ok(typeof verdict.verdictSignature === 'string' && verdict.verdictSignature.length > 0, 'verdictSignature present when signing key env is set');
+const sigOk = cryptoVerify(
+  null,
+  Buffer.from(verdict.verdictSha256, 'utf8'),
+  pubPem,
+  Buffer.from(verdict.verdictSignature, 'base64'),
+);
+ok(sigOk, 'verdictSignature is a real Ed25519 signature over verdictSha256');
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: 'not-a-pem' });
+ok(res.status === 2, 'invalid signing key fails closed');
+
+// --- CLI: tampered local pin (re-pin without --allow-self-edit) still fails closed ---
 const livePinPath = path.join(SCRIPTS, 'verify-pr.sha256');
 const originalPin = readFileSync(livePinPath, 'utf8');
 try {
   writeFileSync(livePinPath, `${'e'.repeat(64)}\n`, 'utf8');
-  res = runNode(path.join(SCRIPTS, 'verify-pr.mjs'), ['--skip-scope', '--json']);
+  res = runNode(VERIFY, ['--skip-scope', '--json']);
   ok(res.status === 2, `tampered pin exits fail-closed 2 (got ${res.status})`);
-  ok(/self-hash/i.test(res.stderr), 'tampered pin reports self-hash failure');
+  ok(/self-edit/i.test(res.stderr), 'tampered pin reported as self-edit vs base');
 } finally {
   writeFileSync(livePinPath, originalPin, 'utf8');
 }
@@ -116,6 +154,7 @@ const rateLimits = (openPct, claudePct, geminiPct) =>
       },
     },
   });
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'arx-factory-lock-'));
 const stubAll = path.join(tmp, 'orca-red.mjs');
 writeFileSync(stubAll, `console.log('${rateLimits(90, 10, 10)}')\n`, 'utf8');
 const stubClaude = path.join(tmp, 'orca-claude-red.mjs');
@@ -142,29 +181,40 @@ ok(res.status === 10, 'precheck architect skips at $0 with green budget and no n
 pre = JSON.parse(res.stdout);
 ok(pre.proceed === false && /needsDesign/.test(pre.reason), 'architect skip reason mentions needsDesign');
 
-// --- dag-engine.mjs: L-007 Flash-first heavy-model gate ---
+// --- dag-engine.mjs: L-007 Flash-first heavy-model gate on ACTIVE nodes only ---
 let v = dagEngine.validateSprint({
   sprint: 't',
   nodes: [{ id: 'H', status: 'APPROVED', model: HEAVY_MODEL, dependsOn: [], allowedPaths: ['packages/a/**'] }],
 });
-ok(!v.ok && v.violations.some((x) => /founderApprovedHeavyModel/.test(x)), 'heavy OpenCode model rejected without Founder flag');
+ok(!v.ok && v.violations.some((x) => /founderApprovedHeavyModel/.test(x)), 'active heavy OpenCode model rejected without Founder flag');
 for (const heavy of dagEngine.HEAVY_OPENCODE_MODELS) {
   v = dagEngine.validateSprint({
     sprint: 't',
     nodes: [{ id: 'H', status: 'APPROVED', model: `opencode-go/${heavy}`, dependsOn: [], allowedPaths: ['packages/a/**'] }],
   });
-  ok(!v.ok, `heavy model ${heavy} rejected without flag`);
+  ok(!v.ok, `active heavy model ${heavy} rejected without flag`);
 }
 v = dagEngine.validateSprint({
   sprint: 't',
   nodes: [{ id: 'H', status: 'APPROVED', model: HEAVY_MODEL, founderApprovedHeavyModel: true, dependsOn: [], allowedPaths: ['packages/a/**'] }],
 });
-ok(v.ok, 'heavy model accepted with founderApprovedHeavyModel: true');
+ok(v.ok, 'active heavy model accepted with founderApprovedHeavyModel: true');
+v = dagEngine.validateSprint({
+  sprint: 't',
+  nodes: [{ id: 'H', status: 'DONE', model: HEAVY_MODEL, dependsOn: [], allowedPaths: ['packages/a/**'] }],
+});
+ok(v.ok, 'historical DONE heavy-model row passes without the flag');
 v = dagEngine.validateSprint({
   sprint: 't',
   nodes: [{ id: 'F', status: 'APPROVED', model: FLASH_MODEL, dependsOn: [], allowedPaths: ['packages/a/**'] }],
 });
 ok(v.ok, 'flash model accepted without any flag');
+
+// --- live sprint-01.json carries no grandfathered heavy-model flags and validates ---
+const liveSprint = JSON.parse(readFileSync(path.join(REPO_ROOT, '.factory', 'sprints', 'sprint-01.json'), 'utf8'));
+ok(liveSprint.nodes.every((n) => n.founderApprovedHeavyModel !== true), 'sprint-01.json has no founderApprovedHeavyModel flags');
+v = dagEngine.validateSprint(liveSprint);
+ok(v.ok, `live sprint-01.json validates after flag revert: ${v.violations.join('; ')}`);
 
 // --- dag-engine selftest must pass end-to-end ---
 res = runNode(path.join(SCRIPTS, 'dag-engine.mjs'), ['selftest']);
