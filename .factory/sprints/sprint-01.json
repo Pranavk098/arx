@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "arx-sprint/1",
+  "sprint": "sprint-01",
+  "title": "Hardening Closure + P0 Harness Safekeeping + Factory v2 Boot",
+  "targetRelease": "v2.1.0",
+  "approvedBy": "Founder",
+  "approvedAt": "2026-12-19",
+  "masterPlanRef": "docs/sprints/ARX-FRONTIER-MASTER-PLAN.md",
+  "nodes": [
+    {
+      "id": "E6-22",
+      "track": "1A",
+      "github": 22,
+      "status": "IN_REVIEW",
+      "pr": 40,
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/qwen4-max",
+      "allowedPaths": ["packages/workflow-scanner/**", "packages/cedar-proxy/**"],
+      "fileLocks": ["packages/cedar-proxy/src/graph-diff.ts"],
+      "summary": "Exact-host matching by default & stricter STATIC_TOOL_NODE_KINDS in graph-diff.ts (PR #40 PASS, awaiting Founder merge)"
+    },
+    {
+      "id": "H1-ORACLE",
+      "track": "1B",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/deepseek-v4-pro",
+      "allowedPaths": ["packages/verifier-kernel/**"],
+      "fileLocks": ["packages/verifier-kernel/src/pipeline.ts", "packages/verifier-kernel/src/dual-oracle.ts"],
+      "summary": "Wire runDualOracleVerification as mandatory Gate 2.5 in pipeline.ts + mechanical BEFORE=FAIL re-fire for WF-* findings (Harness Audit Finding #2)"
+    },
+    {
+      "id": "E6-27",
+      "track": "1A",
+      "github": 27,
+      "status": "APPROVED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/qwen4-max",
+      "allowedPaths": ["apps/control-plane/**", ".github/workflows/**"],
+      "fileLocks": ["apps/control-plane/src/pg-wire.ts", ".github/workflows/ci.yml"],
+      "summary": "pg-wire SCRAM-SHA-256-PLUS channel binding, row-accumulator cap & SHA-pinned CI actions"
+    },
+    {
+      "id": "E6-19",
+      "track": "1A",
+      "github": 19,
+      "status": "APPROVED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/glm-5.4",
+      "allowedPaths": ["packages/remediation-harness/**"],
+      "fileLocks": ["packages/remediation-harness/src/client-wrapper.ts"],
+      "summary": "DNS-pinning custom HTTP dispatcher & port allowlist pinning in generated TS/Python client wrappers"
+    },
+    {
+      "id": "H1-GUARDS-F2",
+      "track": "1B+1C",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": ["scripts/ci-guards.mjs", ".factory/**"],
+      "fileLocks": ["scripts/ci-guards.mjs", ".factory/scripts/dag-engine.mjs", ".factory/scripts/budget-guard.mjs", ".factory/scripts/guard-compiler.mjs", ".factory/guards.json"],
+      "summary": "Expand ci-guards.mjs to all 16 packages + docs wording guard (Finding #5), default budget-guard.mjs fail-closed (Finding #8), build Factory v2 dag-engine.mjs & guard-compiler.mjs with L-002 automated guard"
+    },
+    {
+      "id": "H1-CMD",
+      "track": "1B",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["H1-ORACLE", "E6-19"],
+      "model": "opencode-go/qwen4-max",
+      "allowedPaths": ["packages/remediation-harness/**", "packages/verifier-kernel/**"],
+      "fileLocks": ["packages/remediation-harness/src/proposer.ts", "packages/verifier-kernel/src/schemas.ts"],
+      "summary": "Remove model-controlled declaredNewCommands from CandidateProposalSchema; require signed operator CommandAllowlist (Harness Audit Finding #3)"
+    },
+    {
+      "id": "H1-FACTORY-LOCK",
+      "track": "1B",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["H1-GUARDS-F2"],
+      "model": "opencode-go/glm-5.4",
+      "allowedPaths": [".factory/**"],
+      "fileLocks": [".factory/scripts/verify-pr.mjs", ".factory/scripts/precheck.mjs"],
+      "summary": "Harden verify-pr.mjs (stop skipping .factory/, self-hash pin, verified freeze-tag gate on --allow-ir, signed verdict) & remove unauthenticated --force bypass in precheck.mjs (Harness Audit Finding #1/#8)"
+    },
+    {
+      "id": "E6-20",
+      "track": "1A",
+      "github": 20,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": [],
+      "model": "claude",
+      "allowedPaths": ["packages/attest/**", "packages/enterprise-sinks/**"],
+      "fileLocks": ["packages/enterprise-sinks/src/rfc3161.ts"],
+      "summary": "RFC 3161 ESSCertID/ESSCertIDv2, critical EKU & CA pathLenConstraint checks (RFC 5816)"
+    },
+    {
+      "id": "E6-24",
+      "track": "1A",
+      "github": 24,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["E6-22"],
+      "model": "claude",
+      "allowedPaths": ["packages/sandbox/**", "deploy/docker/clean-room/**"],
+      "fileLocks": ["deploy/docker/clean-room/transparent-proxy.mjs"],
+      "summary": "Transparent egress proxy ECH rejection, SO_ORIGINAL_DST port forensics & DNS rate limiting"
+    },
+    {
+      "id": "E6-25",
+      "track": "1A",
+      "github": 25,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["E6-24"],
+      "model": "claude",
+      "allowedPaths": ["packages/sandbox/**"],
+      "fileLocks": ["packages/sandbox/src/windows-launcher.ts"],
+      "summary": "Windows AppContainer launcher: HANDLE_LIST isolation, absolute PowerShell path & BatBadBut guard"
+    }
+  ]
+}

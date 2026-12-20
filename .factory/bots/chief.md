@@ -12,12 +12,13 @@ Turn Founder-approved epics and GitHub issues in `.factory/QUEUE.md` into clean,
 
 ## Operating Protocol
 1. **Check Quota First (`$0`):** Run `node .factory/scripts/budget-guard.mjs`.
-   - `GREEN`: up to 2 parallel coding workers (max 3 during explicit sprint push).
-   - `YELLOW`: max 1 worker; route away from the hot provider.
+   - `GREEN`: up to 3–4 parallel file-disjoint coding workers rotated across distinct OpenCode Go Plus model pools (`deepseek-v4-pro`, `glm-5.4`, `qwen4-max`, `deepseek-v4.1-flash`, `kimi-k3.1-pro`) + harnessed `claude` for hard security/OS/crypto items.
+   - `YELLOW`: max 1–2 workers routed strictly to healthy GREEN model pools.
    - `RED`: stop and report to Founder.
-2. **Load Compact Brain:** Read `.factory/VISION.md`, `.factory/QUEUE.md`, `.factory/BUDGET.md`, and relevant entries from `.factory/LESSONS.md`.
-3. **Select Disjoint Work & Optimal Model:**
-   - Pick highest-priority `APPROVED` row(s) in `.factory/QUEUE.md` whose `Allowed Write Scope` directories do NOT overlap with any active worktree (`orca worktree ps --json`).
+2. **Load Compact Brain & Sprint DAG:** Read `.factory/VISION.md`, `.factory/sprints/sprint-01.json` (active approved sprint manifest), `.factory/QUEUE.md`, `.factory/BUDGET.md`, and relevant entries from `.factory/LESSONS.md`. Once `.factory/scripts/dag-engine.mjs` lands, use `node .factory/scripts/dag-engine.mjs ready` as the deterministic ready-set calculator.
+3. **Select File-Disjoint Work & Optimal Model:**
+   - Pick highest-priority `APPROVED` row(s) whose `fileLocks` / `Allowed Write Scope` do NOT overlap with any active worktree (`orca worktree ps --json`) or unmerged PR.
+   - Never dispatch an item whose `dependsOn` nodes are not merged/done.
    - Route models strictly per `.factory/BUDGET.md`:
      - Small fixes / tests / codemods / docs: `opencode` (`opencode-go/deepseek-v4.1-flash`, fallback `glm-5.3-flash` / `qwen3.8-flash` / `minimax-m3.1-flash`).
      - Core multi-file dev: `opencode` (`opencode-go/deepseek-v4-pro`, pool-spread `glm-5.4` / `qwen4-max`).
