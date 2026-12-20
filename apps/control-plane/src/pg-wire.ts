@@ -9,12 +9,16 @@
  *     `NODE_ENV=production` a URL without `sslmode` defaults to `verify-full` (CA configured) or
  *     `require` (no CA), never `prefer`.
  *   - Authentication: SCRAM-SHA-256 (client nonce prefix check, bounded PBKDF2 iteration count,
- *     constant-time server-signature verification before login). Cleartext, MD5 and trust
+ *     constant-time server-signature verification before login), upgraded to SCRAM-SHA-256-PLUS
+ *     with RFC 5929 `tls-server-end-point` channel binding when TLS is active and the server
+ *     advertises it (`channelBinding: 'require'` refuses the downgrade). Cleartext, MD5 and trust
  *     (`AuthenticationOk` before SASL) are refused whenever a password is configured, unless
  *     `requireAuth: 'any'` / `?require_auth=any` opts in.
  *   - Framing: every backend message length is bounded to `[4, maxMessageBytes]` before its
  *     payload is buffered; a violation, or any malformed message, destroys the socket so a
  *     half-read response is never handed to the next caller.
+ *   - Row accumulation is capped at `maxRows` (default 100_000) per result set; exceeding it
+ *     aborts the query and destroys the connection so a runaway server cannot OOM the control plane.
  *   - Parameterized queries always use the Extended Query protocol with an unnamed statement and
  *     portal: parameter values never pass through SQL text.
  *   - `PgWirePool.query()` refuses transaction-control SQL; transactions run only through
@@ -37,6 +41,10 @@ const SSL_MODES: readonly PgSslMode[] = ['disable', 'prefer', 'require', 'verify
 export type PgRequireAuth = 'scram-sha-256' | 'any';
 const REQUIRE_AUTH_MODES: readonly PgRequireAuth[] = ['scram-sha-256', 'any'];
 
+/** SCRAM channel-binding policy: `prefer` uses PLUS when TLS is active, `require` refuses any downgrade. */
+export type PgChannelBinding = 'disable' | 'prefer' | 'require';
+const CHANNEL_BINDING_MODES: readonly PgChannelBinding[] = ['disable', 'prefer', 'require'];
+
 export interface PgWireConfig {
   host: string;
   port: number;
@@ -48,10 +56,14 @@ export interface PgWireConfig {
   caPem?: string;
   /** Accepted authentication methods. Defaults to `scram-sha-256` whenever `password` is non-empty. */
   requireAuth?: PgRequireAuth;
+  /** SCRAM channel-binding policy over TLS. Defaults to `prefer`. */
+  channelBinding?: PgChannelBinding;
   applicationName?: string;
   connectTimeoutMs?: number;
   queryTimeoutMs?: number;
   maxMessageBytes?: number;
+  /** Maximum rows accumulated per result set before the query is aborted. Defaults to 100_000. */
+  maxRows?: number;
 }
 
 export interface PgWirePoolOptions {
@@ -59,6 +71,7 @@ export interface PgWirePoolOptions {
 }
 
 export const DEFAULT_MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_ROWS = 100_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const DEFAULT_QUERY_TIMEOUT_MS = 30_000;
 const SCRAM_MIN_ITERATIONS = 4096;
@@ -94,9 +107,10 @@ export interface ParsePostgresUrlOptions {
 
 /**
  * Parses `postgres://` / `postgresql://` URLs. Throws `PgWireError` on anything else.
- * Supports `sslmode`, `sslrootcert` (PEM file path), `require_auth`, `application_name` and
- * `connect_timeout`. Without `sslmode`, `NODE_ENV=production` selects `verify-full` when a CA is
- * configured and `require` otherwise; other environments keep libpq's `prefer`.
+ * Supports `sslmode`, `sslrootcert` (PEM file path), `require_auth`, `channel_binding`,
+ * `application_name` and `connect_timeout`. Without `sslmode`, `NODE_ENV=production` selects
+ * `verify-full` when a CA is configured and `require` otherwise; other environments keep libpq's
+ * `prefer`.
  */
 export function parsePostgresUrl(url: string, opts: ParsePostgresUrlOptions = {}): PgWireConfig {
   let u: URL;
@@ -133,6 +147,11 @@ export function parsePostgresUrl(url: string, opts: ParsePostgresUrlOptions = {}
   if (requireAuth !== null) {
     if (!(REQUIRE_AUTH_MODES as readonly string[]).includes(requireAuth)) throw new PgWireError(`unsupported require_auth "${requireAuth}"`);
     config.requireAuth = requireAuth as PgRequireAuth;
+  }
+  const channelBinding = u.searchParams.get('channel_binding');
+  if (channelBinding !== null) {
+    if (!(CHANNEL_BINDING_MODES as readonly string[]).includes(channelBinding)) throw new PgWireError(`unsupported channel_binding "${channelBinding}"`);
+    config.channelBinding = channelBinding as PgChannelBinding;
   }
   const app = u.searchParams.get('application_name');
   if (app) config.applicationName = app;
@@ -306,6 +325,72 @@ function parseScramAttrs(msg: string): Map<string, string> {
   return out;
 }
 
+// ── RFC 5929 tls-server-end-point channel binding ─────────────────────────────
+
+/** Certificate signature OID → RFC 5929 hash; MD5/SHA-1 signatures are upgraded to SHA-256. */
+const CERT_SIG_HASH: Record<string, string> = {
+  '1.2.840.113549.1.1.4': 'sha256', // md5WithRSAEncryption
+  '1.2.840.113549.1.1.5': 'sha256', // sha1WithRSAEncryption
+  '1.2.840.113549.1.1.11': 'sha256', // sha256WithRSAEncryption
+  '1.2.840.113549.1.1.12': 'sha384', // sha384WithRSAEncryption
+  '1.2.840.113549.1.1.13': 'sha512', // sha512WithRSAEncryption
+  '1.2.840.10045.4.3.2': 'sha256', // ecdsa-with-SHA256
+  '1.2.840.10045.4.3.3': 'sha384', // ecdsa-with-SHA384
+  '1.2.840.10045.4.3.4': 'sha512', // ecdsa-with-SHA512
+};
+
+/** Reads one DER tag/length header at `pos` and returns its content range; throws on truncation. */
+function derElement(buf: Buffer, pos: number): { tag: number; start: number; end: number } {
+  if (pos + 2 > buf.length) throw new PgWireError('malformed peer certificate: truncated DER header');
+  const tag = buf[pos]!;
+  let len = buf[pos + 1]!;
+  let start = pos + 2;
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    if (n === 0 || n > 4 || start + n > buf.length) throw new PgWireError('malformed peer certificate: bad DER length');
+    len = 0;
+    for (let i = 0; i < n; i++) len = len * 256 + buf[start + i]!;
+    start += n;
+  }
+  const end = start + len;
+  if (end > buf.length) throw new PgWireError('malformed peer certificate: truncated DER element');
+  return { tag, start, end };
+}
+
+function derOid(buf: Buffer): string {
+  if (buf.length === 0) throw new PgWireError('malformed peer certificate: empty OID');
+  const first = buf[0]!;
+  const parts = [first < 40 ? 0 : first < 80 ? 1 : 2, first < 40 ? first : first < 80 ? first - 40 : first - 80];
+  let v = 0;
+  for (let i = 1; i < buf.length; i++) {
+    v = v * 128 + (buf[i]! & 0x7f);
+    if (!(buf[i]! & 0x80)) {
+      parts.push(v);
+      v = 0;
+    }
+  }
+  return parts.join('.');
+}
+
+/**
+ * RFC 5929 `tls-server-end-point` channel-binding data: the hash of the server's DER certificate,
+ * using SHA-256 for MD5/SHA-1/SHA-256 certificate signatures and the matching hash for SHA-384/512.
+ */
+export function tlsServerEndPointData(certDer: Buffer): Buffer {
+  // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE, signatureAlgorithm SEQUENCE { OID, .. }, .. }
+  const cert = derElement(certDer, 0);
+  const tbs = derElement(certDer, cert.start);
+  const sigAlg = derElement(certDer, tbs.end);
+  const oid = derElement(certDer, sigAlg.start);
+  if (cert.tag !== 0x30 || tbs.tag !== 0x30 || sigAlg.tag !== 0x30 || oid.tag !== 0x06) {
+    throw new PgWireError('malformed peer certificate: unexpected DER structure');
+  }
+  const sigOid = derOid(certDer.subarray(oid.start, oid.end));
+  const hash = CERT_SIG_HASH[sigOid];
+  if (!hash) throw new PgWireError(`unsupported certificate signature algorithm ${sigOid} for tls-server-end-point channel binding`);
+  return createHash(hash).update(certDer).digest();
+}
+
 // ── client ───────────────────────────────────────────────────────────────────
 
 export type PgTxStatus = 'I' | 'T' | 'E';
@@ -330,6 +415,10 @@ export class PgWireClient implements PgQueryExecutor {
 
   get maxMessageBytes(): number {
     return this.config.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES;
+  }
+
+  get maxRows(): number {
+    return this.config.maxRows ?? DEFAULT_MAX_ROWS;
   }
 
   /** True once connected and while the socket is healthy. */
@@ -461,7 +550,7 @@ export class PgWireClient implements PgQueryExecutor {
   }
 
   private async authenticate(): Promise<void> {
-    let scram: { clientNonce: string; clientFirstBare: string; expectedServerSignature?: Buffer } | null = null;
+    let scram: { clientNonce: string; clientFirstBare: string; channelBinding: string; expectedServerSignature?: Buffer } | null = null;
     let scramVerified = false;
     const scramOnly = this.requireAuth === 'scram-sha-256';
     for (;;) {
@@ -495,13 +584,27 @@ export class PgWireClient implements PgQueryExecutor {
             if (m === '') break;
             mechanisms.push(m);
           }
-          if (!mechanisms.includes('SCRAM-SHA-256')) throw new PgWireError(`no supported SASL mechanism (server offers ${mechanisms.join(', ')})`);
+          const tlsSock = this.socket instanceof tls.TLSSocket ? this.socket : null;
+          const cbMode = this.config.channelBinding ?? 'prefer';
+          if (cbMode === 'require' && !tlsSock) throw new PgWireError('channel_binding=require but the connection is not using TLS');
+          const plus = cbMode !== 'disable' && tlsSock !== null && mechanisms.includes('SCRAM-SHA-256-PLUS');
+          if (cbMode === 'require' && !plus) throw new PgWireError('channel_binding=require but the server does not offer SCRAM-SHA-256-PLUS (refusing downgrade)');
+          const mechanism = plus ? 'SCRAM-SHA-256-PLUS' : 'SCRAM-SHA-256';
+          if (!mechanisms.includes(mechanism)) throw new PgWireError(`no supported SASL mechanism (server offers ${mechanisms.join(', ')})`);
           this.requirePassword();
+          let gs2Header = 'n,,';
+          let channelBinding = 'biws'; // base64('n,,')
+          if (plus) {
+            const der = tlsSock!.getPeerCertificate().raw;
+            if (!der || der.length === 0) throw new PgWireError('TLS peer certificate is unavailable for channel binding');
+            gs2Header = 'p=tls-server-end-point,,';
+            channelBinding = Buffer.concat([Buffer.from(gs2Header, 'utf8'), tlsServerEndPointData(der)]).toString('base64');
+          }
           const clientNonce = randomBytes(24).toString('base64');
           const clientFirstBare = `n=*,r=${clientNonce}`;
-          const first = Buffer.from(`n,,${clientFirstBare}`, 'utf8');
-          scram = { clientNonce, clientFirstBare };
-          this.send(frame('p', Buffer.concat([cstr('SCRAM-SHA-256'), int32(first.length), first])));
+          const first = Buffer.from(`${gs2Header}${clientFirstBare}`, 'utf8');
+          scram = { clientNonce, clientFirstBare, channelBinding };
+          this.send(frame('p', Buffer.concat([cstr(mechanism), int32(first.length), first])));
           break;
         }
         case 11: {
@@ -521,7 +624,7 @@ export class PgWireClient implements PgQueryExecutor {
           const salted = await pbkdf2Async(this.requirePassword(), Buffer.from(saltB64, 'base64'), iterations, 32, 'sha256');
           const clientKey = hmac(salted, 'Client Key');
           const storedKey = createHash('sha256').update(clientKey).digest();
-          const clientFinalNoProof = `c=biws,r=${nonce}`;
+          const clientFinalNoProof = `c=${scram.channelBinding},r=${nonce}`;
           const authMessage = `${scram.clientFirstBare},${serverFirst},${clientFinalNoProof}`;
           const clientSignature = hmac(storedKey, authMessage);
           const proof = Buffer.alloc(clientKey.length);
@@ -712,6 +815,9 @@ export class PgWireClient implements PgQueryExecutor {
           row[f?.name ?? `col${i}`] = decodePgValue(f?.oid ?? 25, raw);
         }
         state.rows.push(row as Row);
+        if (state.rows.length > this.maxRows) {
+          throw new PgWireError(`query result exceeded the maxRows cap of ${this.maxRows}`);
+        }
         break;
       }
       case 'C': {
