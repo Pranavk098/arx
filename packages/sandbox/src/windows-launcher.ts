@@ -6,8 +6,15 @@
  * Windows PowerShell + an embedded C# P/Invoke harness compiled with `Add-Type`:
  *
  *   CreateJobObjectW -> SetInformationJobObject -> CreateAppContainerProfile / DeriveAppContainerSidFromAppContainerName
- *   -> PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES -> CreateProcessW(CREATE_SUSPENDED) -> AssignProcessToJobObject
- *   -> ResumeThread -> wait -> TerminateJobObject (reaps stragglers).
+ *   -> PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES + PROC_THREAD_ATTRIBUTE_HANDLE_LIST (stdio handles only)
+ *   -> CreateProcessW(CREATE_SUSPENDED) -> AssignProcessToJobObject -> ResumeThread -> wait -> TerminateJobObject (reaps
+ *   stragglers) -> DeleteAppContainerProfile (in the harness's `finally`, so the profile never outlives the run).
+ *
+ * Pre-confinement hardening: PowerShell is always `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` (never a
+ * bare name resolved through PATH) and is spawned with cwd `%SystemRoot%\System32`, so nothing planted in the target
+ * directory (DLLs, scripts) can load before confinement; the target cwd travels only inside the stdin payload.
+ * `.bat` / `.cmd` programs are refused (CreateProcessW runs them through cmd.exe, whose argument parsing does not follow
+ * the MSVCRT quoting rules: CVE-2024-24576 "BatBadBut").
  *
  * A low-integrity restricted token (`CreateRestrictedToken` + `CreateProcessAsUserW`) is used ONLY when
  * `allowFallbackToRestrictedToken` is set and the AppContainer path fails.
@@ -24,11 +31,12 @@
  * command is never run on the bare host.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import type { ExecResult } from './process.js';
-import { defaultWhich, type WhichFn } from './os-sandbox.js';
+import type { WhichFn } from './os-sandbox.js';
 
 /** Exit code used when the launcher itself could not confine the command. */
 const UNAVAILABLE_EXIT = 125;
@@ -41,7 +49,37 @@ const DEFAULT_ACTIVE_PROCESS_LIMIT = 64;
 const DEFAULT_TIMEOUT_MS = 600_000;
 /** Largest timeout the harness can wait for (`WaitForSingleObject` takes a DWORD; INFINITE is excluded). */
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const POWERSHELL_CANDIDATES = ['powershell', 'pwsh'] as const;
+
+/** `%SystemRoot%` of the host (launcher binary + spawn cwd). Only drive-absolute/UNC values without quotes are accepted. */
+export function resolveHostSystemRoot(systemRoot?: string): string {
+  for (const v of [systemRoot, process.env.SystemRoot, process.env.windir]) {
+    if (typeof v === 'string' && isWinAbsolute(v) && !v.includes('"') && !v.includes('\0')) return path.win32.normalize(v).replace(/[\\/]+$/, '');
+  }
+  return 'C:\\Windows';
+}
+
+/** The only PowerShell the launcher runs: `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`. */
+export function windowsPowerShellPath(systemRoot?: string): string {
+  return path.win32.join(resolveHostSystemRoot(systemRoot), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+/** Working directory PowerShell is spawned in (`%SystemRoot%\System32`), never the untrusted target directory. */
+export function windowsLauncherSpawnCwd(systemRoot?: string): string {
+  return path.win32.join(resolveHostSystemRoot(systemRoot), 'System32');
+}
+
+/**
+ * BatBadBut (CVE-2024-24576) guard: true when `command` names a `.bat` / `.cmd` script. Windows ignores surrounding
+ * quotes, trailing dots/spaces and the `::$DATA` stream suffix when opening a file, so those are stripped first.
+ */
+export function isBatchScriptCommand(command: string): boolean {
+  let c = command.trim().replace(/^"+|"+$/g, '');
+  for (let prev = ''; prev !== c; ) {
+    prev = c;
+    c = c.replace(/[. ]+$/, '').replace(/::\$data$/i, '');
+  }
+  return /\.(bat|cmd)$/i.test(c);
+}
 
 export interface WindowsLauncherOptions {
   command: string;
@@ -74,7 +112,10 @@ export interface WindowsLauncherOptions {
   timeoutMs?: number;
   /** `%USERPROFILE%` for the cwd safety check. Default: `env.USERPROFILE`, then the host env, then `os.homedir()`. */
   userProfileDir?: string;
-  /** `%SystemRoot%` for the cwd safety check. Default: `env.SystemRoot`, then the host env, then `C:\\Windows`. */
+  /**
+   * `%SystemRoot%` for the cwd safety check (default: `env.SystemRoot`, then the host env, then `C:\\Windows`), and for the
+   * absolute PowerShell path + its `System32` spawn cwd (default: the host env, then `C:\\Windows`).
+   */
   systemRoot?: string;
   /** Host platform override (tests). Default `process.platform`. */
   hostPlatform?: NodeJS.Platform;
@@ -111,6 +152,8 @@ export interface WindowsLauncherDiagnostics {
   aclDeny: 'ok' | 'failed' | 'skipped' | null;
   /** Removal of the temporary grant + deny ACEs after the run. */
   aclCleanup: 'ok' | 'failed' | 'skipped' | null;
+  /** `DeleteAppContainerProfile` on teardown: `ok`, `failed`, or `skipped` (no profile was created). */
+  profileCleanup: 'ok' | 'failed' | 'skipped' | null;
   job: { killOnJobClose: true; activeProcessLimit: number; memoryLimitBytes: number; cpuRatePercent: number | null };
   timedOut: boolean;
   message: string | null;
@@ -163,6 +206,9 @@ public static string Stage="init";public static string Confinement=null;public s
 [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool CreateProcessAsUserW(IntPtr tok,string app,StringBuilder cmd,IntPtr pa,IntPtr ta,bool inherit,uint flags,IntPtr env,string cwd,ref StartupInfoEx si,out ProcInfo pi);
 [DllImport("userenv.dll",CharSet=CharSet.Unicode)]static extern int CreateAppContainerProfile(string n,string d,string desc,IntPtr caps,uint count,out IntPtr sid);
 [DllImport("userenv.dll",CharSet=CharSet.Unicode)]static extern int DeriveAppContainerSidFromAppContainerName(string n,out IntPtr sid);
+[DllImport("userenv.dll",CharSet=CharSet.Unicode)]static extern int DeleteAppContainerProfile(string n);
+[DllImport("kernel32.dll",SetLastError=true)]static extern bool SetHandleInformation(IntPtr h,uint m,uint f);
+[DllImport("kernel32.dll")]static extern void DeleteProcThreadAttributeList(IntPtr l);
 [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool ConvertStringSidToSidW(string s,out IntPtr sid);
 [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool ConvertSidToStringSidW(IntPtr sid,out IntPtr s);
 [DllImport("advapi32.dll",SetLastError=true)]static extern bool OpenProcessToken(IntPtr p,uint a,out IntPtr t);
@@ -174,26 +220,35 @@ static IntPtr Sid(string s){IntPtr p;Check(ConvertStringSidToSidW(s,out p),"sid"
 public static string EnsureProfile(string name){Stage="appcontainer-profile";IntPtr sid;int hr=CreateAppContainerProfile(name,name,name,IntPtr.Zero,0,out sid);
 if(hr==unchecked((int)0x800700B7))hr=DeriveAppContainerSidFromAppContainerName(name,out sid);if(hr!=0)throw new Win32Exception(hr,Stage);
 IntPtr s;Check(ConvertSidToStringSidW(sid,out s),Stage);return Marshal.PtrToStringUni(s);}
+public static int DeleteProfile(string name){return DeleteAppContainerProfile(name);}
 static string Quote(string a){if(a.Length>0&&a.IndexOfAny(new char[]{' ','\t','\n','\v','"'})<0)return a;var sb=new StringBuilder("\"");int bs=0;
 foreach(char c in a){if(c=='\\'){bs++;continue;}if(c=='"')sb.Append('\\',bs*2+1);else sb.Append('\\',bs);bs=0;sb.Append(c);}
 sb.Append('\\',bs*2);sb.Append('"');return sb.ToString();}
 static StartupInfoEx BaseSi(bool ext){var si=new StartupInfoEx();si.Si.cb=ext?Marshal.SizeOf(typeof(StartupInfoEx)):Marshal.SizeOf(typeof(StartupInfo));si.Si.dwFlags=0x100;
 si.Si.hStdInput=GetStdHandle(-10);si.Si.hStdOutput=GetStdHandle(-11);si.Si.hStdError=GetStdHandle(-12);return si;}
+static IntPtr[] StdHandles(StartupInfoEx si){var l=new System.Collections.Generic.List<IntPtr>();
+foreach(var h in new IntPtr[]{si.Si.hStdInput,si.Si.hStdOutput,si.Si.hStdError}){if(h==IntPtr.Zero||h==new IntPtr(-1)||l.Contains(h))continue;Check(SetHandleInformation(h,1,1),"handle-list");l.Add(h);}return l.ToArray();}
+static IntPtr AttrList(IntPtr scp,int scSize,IntPtr[] hs){int n=(scp!=IntPtr.Zero?1:0)+(hs.Length>0?1:0);if(n==0)return IntPtr.Zero;
+IntPtr size=IntPtr.Zero;InitializeProcThreadAttributeList(IntPtr.Zero,n,0,ref size);IntPtr list=Marshal.AllocHGlobal(size);
+Check(InitializeProcThreadAttributeList(list,n,0,ref size),"attribute-list");
+if(scp!=IntPtr.Zero)Check(UpdateProcThreadAttribute(list,0,new IntPtr(0x00020009),scp,new IntPtr(scSize),IntPtr.Zero,IntPtr.Zero),"security-capabilities");
+if(hs.Length>0){IntPtr hb=Marshal.AllocHGlobal(IntPtr.Size*hs.Length);Marshal.Copy(hs,0,hb,hs.Length);
+Check(UpdateProcThreadAttribute(list,0,new IntPtr(0x00020002),hb,new IntPtr(IntPtr.Size*hs.Length),IntPtr.Zero,IntPtr.Zero),"handle-list");}
+return list;}
 static ProcInfo LaunchAppContainer(string cmd,string cwd,IntPtr env,string acSid,string[] caps){Stage="launch-appcontainer";
 var sc=new SecCaps();sc.AppContainerSid=Sid(acSid);sc.CapabilityCount=(uint)caps.Length;
 if(caps.Length>0){int sz=Marshal.SizeOf(typeof(SidAttr));sc.Capabilities=Marshal.AllocHGlobal(sz*caps.Length);
 for(int i=0;i<caps.Length;i++){var sa=new SidAttr();sa.Sid=Sid(caps[i]);sa.Attributes=4;Marshal.StructureToPtr(sa,new IntPtr(sc.Capabilities.ToInt64()+i*sz),false);}}
 IntPtr scp=Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SecCaps)));Marshal.StructureToPtr(sc,scp,false);
-IntPtr size=IntPtr.Zero;InitializeProcThreadAttributeList(IntPtr.Zero,1,0,ref size);IntPtr list=Marshal.AllocHGlobal(size);
-Check(InitializeProcThreadAttributeList(list,1,0,ref size),"attribute-list");
-Check(UpdateProcThreadAttribute(list,0,new IntPtr(0x00020009),scp,new IntPtr(Marshal.SizeOf(typeof(SecCaps))),IntPtr.Zero,IntPtr.Zero),"security-capabilities");
-var si=BaseSi(true);si.AttributeList=list;ProcInfo pi;
-Check(CreateProcessW(null,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,true,0x4|0x400|0x80000,env,cwd,ref si,out pi),Stage);Confinement="appcontainer";return pi;}
+var si=BaseSi(true);var hs=StdHandles(si);si.AttributeList=AttrList(scp,Marshal.SizeOf(typeof(SecCaps)),hs);ProcInfo pi;
+Check(CreateProcessW(null,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,hs.Length>0,0x4|0x400|0x80000,env,cwd,ref si,out pi),Stage);DeleteProcThreadAttributeList(si.AttributeList);Confinement="appcontainer";return pi;}
 static ProcInfo LaunchRestricted(string cmd,string cwd,IntPtr env){Stage="restricted-token";IntPtr tok,rt;
 Check(OpenProcessToken(GetCurrentProcess(),0x8B,out tok),Stage);Check(CreateRestrictedToken(tok,0x1|0x4,0,IntPtr.Zero,0,IntPtr.Zero,0,IntPtr.Zero,out rt),Stage);
 var tml=new SidAttr();tml.Sid=Sid("S-1-16-4096");tml.Attributes=0x20;Check(SetTokenInformation(rt,25,ref tml,Marshal.SizeOf(typeof(SidAttr))+GetLengthSid(tml.Sid)),Stage);
-Stage="launch-restricted-token";var si=BaseSi(false);ProcInfo pi;
-Check(CreateProcessAsUserW(rt,null,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,true,0x4|0x400,env,cwd,ref si,out pi),Stage);Confinement="restricted-token";return pi;}
+Stage="launch-restricted-token";var si=BaseSi(true);var hs=StdHandles(si);si.AttributeList=AttrList(IntPtr.Zero,0,hs);uint fl=0x4|0x400;
+if(si.AttributeList!=IntPtr.Zero)fl|=0x80000;else si.Si.cb=Marshal.SizeOf(typeof(StartupInfo));ProcInfo pi;
+Check(CreateProcessAsUserW(rt,null,new StringBuilder(cmd),IntPtr.Zero,IntPtr.Zero,hs.Length>0,fl,env,cwd,ref si,out pi),Stage);
+if(si.AttributeList!=IntPtr.Zero)DeleteProcThreadAttributeList(si.AttributeList);Confinement="restricted-token";return pi;}
 public static int Run(string[] argv,string cwd,string[] env,string acSid,string[] caps,bool allowFallback,long memBytes,uint procLimit,uint cpuPercent,uint timeoutMs){
 Stage="job-create";IntPtr job=CreateJobObjectW(IntPtr.Zero,null);Check(job!=IntPtr.Zero,Stage);
 Stage="job-limits";var ext=new ExtLimit();ext.Basic.LimitFlags=0x2000|0x8|0x400|(memBytes>0?0x200u:0u);ext.Basic.ActiveProcessLimit=procLimit;ext.JobMemoryLimit=new UIntPtr((ulong)memBytes);
@@ -221,7 +276,7 @@ TerminateJobObject(job,code);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Cl
  */
 const HARNESS_POWERSHELL = String.raw`$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
-$d=[ordered]@{ok=$false;stage='read-payload';win32Error=$null;confinement=$null;appContainerSid=$null;cwdGrant='skipped';aclDeny='skipped';aclCleanup='skipped';timedOut=$false;message=$null}
+$d=[ordered]@{ok=$false;stage='read-payload';win32Error=$null;confinement=$null;appContainerSid=$null;cwdGrant='skipped';aclDeny='skipped';aclCleanup='skipped';profileCleanup='skipped';timedOut=$false;message=$null}
 $code=125
 $ic=Join-Path ([Environment]::SystemDirectory) 'icacls.exe'
 $sid=$null;$granted=$false;$denied=New-Object Collections.Generic.List[string];$orig=@{};$kill=@()
@@ -258,7 +313,8 @@ foreach($x in $denied){try{Set-Dacl $x $orig[$x]}catch{$c='failed'}
 if(-not (Invoke-Acl @($x,'/remove:d',('*'+$sid),'/Q'))){$c='failed'}}
 if($granted -and -not (Invoke-Acl @([string]$p.cwd,'/remove:g',('*'+$sid),'/Q'))){$c='failed'}
 foreach($x in @(@([string]$p.cwd)+$denied)){try{$h=$false;foreach($r in (Get-Dacl $x).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($r.IdentityReference.Value -eq $sid){$h=$true}};if($h){$c='failed'}}catch{$c='failed'}}
-$d.aclCleanup=$c}}
+$d.aclCleanup=$c}
+if($sid){try{$d.profileCleanup=$(if([WinJobHarness]::DeleteProfile([string]$p.appContainerName) -eq 0){'ok'}else{'failed'})}catch{$d.profileCleanup='failed'}}}
 try{$d.stage=[WinJobHarness]::Stage;$d.confinement=[WinJobHarness]::Confinement;$d.timedOut=[WinJobHarness]::TimedOut}catch{}
 if($d.timedOut){$d.ok=$false}
 [Console]::Error.Write("` + '`n' + String.raw`@@WINJOB-DIAG@@"+($d|ConvertTo-Json -Compress)+"` + '`n' + String.raw`")
@@ -381,6 +437,7 @@ function resolveLimits(opts: WindowsLauncherOptions): ResolvedLimits {
 /** The canonical JSON payload written to the harness's stdin. Throws on invalid options. */
 export function buildWindowsLauncherPayload(opts: WindowsLauncherOptions): string {
   if (typeof opts.command !== 'string' || opts.command.length === 0) throw new Error('command is required');
+  if (isBatchScriptCommand(opts.command)) throw new Error(`refusing a .bat/.cmd command (BatBadBut, CVE-2024-24576): ${JSON.stringify(opts.command)}`);
   if (opts.command.includes('"')) throw new Error('command must not contain a double quote');
   const argv = [opts.command, ...(opts.args ?? [])];
   argv.forEach((a, i) => assertNoNul(`argv[${i}]`, a));
@@ -414,26 +471,32 @@ export function buildWindowsLauncherPayload(opts: WindowsLauncherOptions): strin
 }
 
 /** Detects whether the built-in launcher can run on this host. Never throws; never spawns. */
-export function probeWindowsLauncherCapabilities(opts: { hostPlatform?: NodeJS.Platform; whichFn?: WhichFn } = {}): WindowsLauncherCapabilities {
+export function probeWindowsLauncherCapabilities(opts: { hostPlatform?: NodeJS.Platform; whichFn?: WhichFn; systemRoot?: string } = {}): WindowsLauncherCapabilities {
   const hostPlatform = opts.hostPlatform ?? process.platform;
   const primitives = [
     'CreateJobObjectW', 'SetInformationJobObject', 'CreateAppContainerProfile', 'DeriveAppContainerSidFromAppContainerName',
-    'PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES', 'CreateProcessW(CREATE_SUSPENDED)', 'AssignProcessToJobObject', 'ResumeThread',
+    'PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES', 'PROC_THREAD_ATTRIBUTE_HANDLE_LIST', 'CreateProcessW(CREATE_SUSPENDED)',
+    'AssignProcessToJobObject', 'ResumeThread', 'DeleteAppContainerProfile',
   ];
   if (hostPlatform !== 'win32') return { available: false, hostPlatform, powershell: null, reason: `host platform is ${hostPlatform}, not win32`, primitives };
-  const which = opts.whichFn ?? ((n: string) => defaultWhich(n));
-  let powershell: string | null = null;
-  for (const name of POWERSHELL_CANDIDATES) {
+  // The executable is ALWAYS the absolute %SystemRoot% path; an injected `whichFn` only gates availability (a PATH hit is
+  // never executed). Without one, the absolute path itself must exist.
+  const canonical = windowsPowerShellPath(opts.systemRoot);
+  let present: boolean;
+  if (opts.whichFn) {
+    let found: string | null = null;
     try {
-      powershell = which(name);
+      found = opts.whichFn('powershell');
     } catch {
-      powershell = null;
+      found = null;
     }
-    if (powershell) break;
+    present = typeof found === 'string' && found.length > 0;
+  } else {
+    present = existsSync(canonical);
   }
-  return powershell
-    ? { available: true, hostPlatform, powershell, reason: null, primitives }
-    : { available: false, hostPlatform, powershell: null, reason: 'PowerShell (powershell.exe / pwsh) not found on PATH', primitives };
+  return present
+    ? { available: true, hostPlatform, powershell: canonical, reason: null, primitives }
+    : { available: false, hostPlatform, powershell: null, reason: `Windows PowerShell not found at ${canonical}`, primitives };
 }
 
 /** Default exec: spawns PowerShell directly (no shell), writes the payload to stdin, kills the tree on timeout. */
@@ -460,7 +523,7 @@ export const defaultWindowsLauncherExec: WindowsLauncherExecFn = (cmd, args, opt
     });
   });
 
-type HarnessDiag = Partial<Pick<WindowsLauncherDiagnostics, 'ok' | 'stage' | 'win32Error' | 'confinement' | 'appContainerSid' | 'cwdGrant' | 'aclDeny' | 'aclCleanup' | 'timedOut' | 'message'>>;
+type HarnessDiag = Partial<Pick<WindowsLauncherDiagnostics, 'ok' | 'stage' | 'win32Error' | 'confinement' | 'appContainerSid' | 'cwdGrant' | 'aclDeny' | 'aclCleanup' | 'profileCleanup' | 'timedOut' | 'message'>>;
 
 /** Splits the harness's trailing diagnostics line off stderr (the LAST marker wins: it is written after the job is terminated). */
 export function splitHarnessDiagnostics(stderr: string): { stderr: string; diag: HarnessDiag | null } {
@@ -486,6 +549,7 @@ export function splitHarnessDiagnostics(stderr: string): { stderr: string; diag:
       cwdGrant,
       aclDeny: tri(raw.aclDeny),
       aclCleanup: tri(raw.aclCleanup),
+      profileCleanup: tri(raw.profileCleanup),
       timedOut: raw.timedOut === true,
       message: str(raw.message),
     };
@@ -501,7 +565,11 @@ export function splitHarnessDiagnostics(stderr: string): { stderr: string; diag:
  */
 export async function runWindowsConfined(opts: WindowsLauncherOptions, execFn?: WindowsLauncherExecFn): Promise<WindowsLauncherResult> {
   const hostPlatform = opts.hostPlatform ?? process.platform;
-  const caps = probeWindowsLauncherCapabilities({ hostPlatform: execFn ? 'win32' : hostPlatform, ...(opts.whichFn ? { whichFn: opts.whichFn } : {}) });
+  const caps = probeWindowsLauncherCapabilities({
+    hostPlatform: execFn ? 'win32' : hostPlatform,
+    ...(opts.whichFn ? { whichFn: opts.whichFn } : {}),
+    ...(opts.systemRoot !== undefined ? { systemRoot: opts.systemRoot } : {}),
+  });
   let limits: ResolvedLimits | null = null;
   let payload: string | null = null;
   let invalidReason: string | null = null;
@@ -525,6 +593,7 @@ export async function runWindowsConfined(opts: WindowsLauncherOptions, execFn?: 
     cwdGrant: null,
     aclDeny: null,
     aclCleanup: null,
+    profileCleanup: null,
     job: {
       killOnJobClose: true,
       activeProcessLimit: limits?.activeProcessLimit ?? 0,
@@ -555,9 +624,10 @@ export async function runWindowsConfined(opts: WindowsLauncherOptions, execFn?: 
   let res: ExecResult;
   try {
     // PowerShell itself needs only the scrubbed env; the confined child gets exactly `opts.env` via the payload.
+    // Spawned from %SystemRoot%\System32 (never the target cwd, which reaches the child only through the payload).
     res = await (execFn ?? defaultWindowsLauncherExec)(caps.powershell, windowsHarnessArgs(), {
       stdin: payload,
-      cwd: opts.cwd,
+      cwd: windowsLauncherSpawnCwd(opts.systemRoot),
       env: { ...(opts.env ?? {}) },
       timeoutMs: timeoutMs + 30_000,
     });
@@ -584,6 +654,8 @@ export async function runWindowsConfined(opts: WindowsLauncherOptions, execFn?: 
   if (!diag.ok || diagnostics.confinement === null) {
     return unavailable(`confinement failed at stage ${diagnostics.stage}${diagnostics.win32Error !== null ? ` (win32 error ${diagnostics.win32Error})` : ''}`, res.stdout, stderr);
   }
-  const warn = diagnostics.aclCleanup === 'failed' ? 'os-sandbox: warning: could not remove the temporary AppContainer ACEs; inspect the cwd and deny paths with icacls\n' : '';
+  const warn =
+    (diagnostics.aclCleanup === 'failed' ? 'os-sandbox: warning: could not remove the temporary AppContainer ACEs; inspect the cwd and deny paths with icacls\n' : '') +
+    (diagnostics.profileCleanup === 'failed' ? `os-sandbox: warning: could not delete the AppContainer profile ${diagnostics.appContainerName}\n` : '');
   return { ok: res.exitCode === 0, exitCode: res.exitCode, reason: res.exitCode === 0 ? null : 'nonzero-exit', stdout: res.stdout, stderr: stderr + warn, diagnostics };
 }
