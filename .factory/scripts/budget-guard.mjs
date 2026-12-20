@@ -193,14 +193,14 @@ function extractProviderSummary(rl = {}) {
   };
 }
 
-function routingHintFor(providers, overallTier, maxWorkers) {
+export function routingHintFor(providers, overallTier, maxWorkers) {
   if (overallTier === 'RED') {
     return 'Quota RED or unavailable: pause non-critical runs until pools reset and state is readable.';
   }
   if (providers.opencode.tier === 'YELLOW' || overallTier === 'YELLOW') {
-    return `Budget YELLOW: limit to ${maxWorkers} worker(s) and rotate to under-used flash/GLM/Qwen pools.`;
+    return `Budget YELLOW: limit to ${maxWorkers} worker(s) and rotate to under-used Flash pools (deepseek-v4.1-flash / glm-5.3-flash / qwen3.8-flash / minimax-m3.1-flash).`;
   }
-  return `OpenCode Go Plus healthy: spread ${maxWorkers} workers across deepseek-v4.1-flash / deepseek-v4-pro / glm-5.4 / qwen4-max.`;
+  return `OpenCode Go Plus healthy: spread ${maxWorkers} worker(s) across Flash pools deepseek-v4.1-flash / glm-5.3-flash / qwen3.8-flash / minimax-m3.1-flash (L-007 Flash-first).`;
 }
 
 function failureReport({ provider, strictGreen, sprintPush, error, ledger, failOpen }) {

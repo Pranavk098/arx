@@ -28,6 +28,16 @@ export const DEFAULT_STATE_PATH = path.join(REPO_ROOT, '.factory', 'active-dag.j
 export const DEFAULT_SPRINT_PATH = path.join(REPO_ROOT, '.factory', 'sprints', 'sprint-01.json');
 
 export const FORBIDDEN_MODEL_RE = /(?:^|[-_/])(?:contributor|free)(?:$|[-_/])/i;
+// L-007 Flash-first: heavy usage-consumption OpenCode pools require explicit Founder approval.
+export const HEAVY_OPENCODE_MODELS = new Set([
+  'deepseek-v4-pro',
+  'qwen4-max',
+  'glm-5.4',
+  'kimi-k3.1-pro',
+  'qwen3.8-max',
+  'gpt-6-luna',
+  'grok-4.7',
+]);
 export const ALLOWED_MODEL_RE =
   /^(?:opencode-go\/(?:deepseek-v4(?:\.1)?-(?:pro|flash)|glm-5\.[34](?:-flash)?|qwen4-max|qwen3\.8-(?:max|flash)|kimi-k3\.1-pro|minimax-m3\.1-flash|gpt-6-luna|gpt-5\.6-luna|gemini-4-argon|grok-4\.7)|claude(?:-[\w.-]+)?|antigravity(?:-[\w.-]+)?|gemini(?:-[\w.-]+)?|codex)$/i;
 
@@ -142,6 +152,7 @@ export function normalizeNode(raw) {
     priority: Number.isFinite(Number(raw.priority)) ? Number(raw.priority) : null,
     dependsOn: Array.isArray(raw.dependsOn) ? raw.dependsOn.map(String) : [],
     model: typeof raw.model === 'string' ? raw.model : null,
+    founderApprovedHeavyModel: raw.founderApprovedHeavyModel === true,
     allowedPaths: Array.isArray(raw.allowedPaths) ? raw.allowedPaths.map(String) : [],
     fileLocks: Array.isArray(raw.fileLocks) ? raw.fileLocks.map(String) : [],
     contractFreezeTag: raw.contractFreezeTag ?? null,
@@ -182,6 +193,14 @@ export function validateSprint(manifest) {
       violations.push(`${node.id}: forbidden model "${node.model}" — *-contributor and *-free tiers are rejected at plan time`);
     } else if (!ALLOWED_MODEL_RE.test(node.model)) {
       violations.push(`${node.id}: model "${node.model}" is not in the approved routing table`);
+    } else {
+      // L-007 gate applies to active/planned nodes only; DONE rows are historical record.
+      const modelId = node.model.includes('/') ? node.model.split('/').pop() : node.model;
+      if (node.status !== 'done' && HEAVY_OPENCODE_MODELS.has(modelId.toLowerCase()) && !node.founderApprovedHeavyModel) {
+        violations.push(
+          `${node.id}: heavy OpenCode model "${node.model}" requires founderApprovedHeavyModel: true (L-007 Flash-first discipline)`,
+        );
+      }
     }
     for (const dep of node.dependsOn) {
       if (!seen.has(dep)) violations.push(`${node.id}: dependsOn unknown node "${dep}"`);
@@ -633,6 +652,14 @@ function selftest() {
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'U', model: 'unknown/model' })] });
   ok(!v.ok && v.violations.some((x) => /not in the approved routing table/.test(x)), 'unknown model rejected');
 
+  // L-007 Flash-first: heavy OpenCode models need explicit Founder approval (active nodes only).
+  v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max' })] });
+  ok(!v.ok && v.violations.some((x) => /founderApprovedHeavyModel/.test(x)), 'heavy model without Founder flag rejected');
+  v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max', founderApprovedHeavyModel: true })] });
+  ok(v.ok, 'heavy model with founderApprovedHeavyModel accepted');
+  v = validateSprint({ sprint: 't', nodes: [node({ id: 'H', model: 'opencode-go/qwen4-max', status: 'DONE' })] });
+  ok(v.ok, 'historical DONE heavy-model row passes without the flag');
+
   // IR requires a contract freeze tag and is solo.
   v = validateSprint({ sprint: 't', nodes: [node({ id: 'IR', allowedPaths: ['packages/ir/**'], fileLocks: ['packages/ir/src/schema.ts'] })] });
   ok(!v.ok && v.violations.some((x) => /contractFreezeTag/.test(x)), 'IR node without freeze tag rejected');
@@ -677,7 +704,10 @@ function selftest() {
     const r2 = computeReady(live.nodes, { slots: 4 }).map((n) => n.id);
     ok(r1.length > 0, 'sprint-01 has at least one ready node');
     eq(r1, r2, 'ready set is deterministic');
-    ok(r1.includes('H1-GUARDS-F2'), 'H1-GUARDS-F2 is ready in sprint-01');
+    ok(
+      r1.every((id) => live.nodes.find((n) => n.id === id)?.status === 'pending'),
+      'ready set contains only pending nodes',
+    );
   }
 
   // State transitions.

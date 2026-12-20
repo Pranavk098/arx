@@ -48,6 +48,14 @@
       "testOrFixtureId": "--quick",
       "addedByPR": "#29",
       "addedAt": "2026-12-16"
+    },
+    {
+      "lessonId": "L-007",
+      "guardType": "flash-first-model-gate",
+      "file": ".factory/scripts/dag-engine.mjs",
+      "testOrFixtureId": "selftest:heavy-model-requires-founderApproval",
+      "addedByPR": "H1-FACTORY-LOCK",
+      "addedAt": "2026-12-19"
     }
   ]
 }
