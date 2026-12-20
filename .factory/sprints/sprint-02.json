@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "arx-sprint/1",
+  "sprint": "sprint-02",
+  "title": "Harness Confinement, Egress & Watchman v5 Safekeeping + MCP 2026-07-28 Bake-Off",
+  "targetRelease": "v2.1.x",
+  "approvedBy": null,
+  "approvedAt": null,
+  "masterPlanRef": "docs/sprints/ARX-FRONTIER-MASTER-PLAN.md",
+  "nodes": [
+    {
+      "id": "H2-HOME",
+      "track": "2A",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": ["packages/remediation-harness/src/repo-runner.ts", "packages/remediation-harness/test/**"],
+      "fileLocks": ["packages/remediation-harness/src/repo-runner.ts"],
+      "summary": "Audit Finding #4: isolate HOME/USERPROFILE/APPDATA/XDG_* with decoy tree in host-isolated remediation mode (never inherit host credentials) + refuse host-isolated on unsafe fixtures + 1,000-trial 0-canary-leak test"
+    },
+    {
+      "id": "H2-IPV6-EGRESS",
+      "track": "2A",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": ["packages/sandbox/src/egress-proxy.ts", "packages/sandbox/test/**", "packages/cedar-proxy/src/network-guard.ts", "packages/cedar-proxy/test/**"],
+      "fileLocks": ["packages/sandbox/src/egress-proxy.ts", "packages/cedar-proxy/src/network-guard.ts"],
+      "summary": "Audit Finding #6: complete isPrivateAddress & network-guard with 6to4, Teredo, NAT64, ::ffff:0:a.b.c.d & IPv4-compatible encodings + post-DNS-resolution re-check + 1,000-URL egress probe corpus (100% private blocked, 0 public false blocks)"
+    },
+    {
+      "id": "H2-RING3-FW",
+      "track": "2A",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/qwen3.8-flash",
+      "allowedPaths": ["packages/cedar-proxy/src/response-firewall.ts", "packages/cedar-proxy/src/stdio-proxy.ts", "packages/cedar-proxy/test/**"],
+      "fileLocks": ["packages/cedar-proxy/src/response-firewall.ts", "packages/cedar-proxy/src/stdio-proxy.ts"],
+      "summary": "Audit Finding #10: add cross-line sliding injection window + scan resources/read results & server notifications in Ring-3 firewall + gate sampling/createMessage behind explicit opt-in"
+    },
+    {
+      "id": "H2-CROSSFILE-DIFF",
+      "track": "2A",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/minimax-m3.1-flash",
+      "allowedPaths": ["packages/verifier-kernel/src/ast-diff-guard.ts", "packages/verifier-kernel/src/diff-guard.ts", "packages/verifier-kernel/src/schemas.ts", "packages/verifier-kernel/test/**"],
+      "fileLocks": ["packages/verifier-kernel/src/ast-diff-guard.ts", "packages/verifier-kernel/src/diff-guard.ts", "packages/verifier-kernel/src/schemas.ts"],
+      "summary": "Audit Findings #7 & #9: cross-file alias/export symbol table & String.fromCharCode/chr() detection in diff-guard + canonical attested vendor-family normalization in crossFamilyViolations (A8)"
+    },
+    {
+      "id": "H2-WATCHMAN-V5",
+      "track": "2B",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 2,
+      "dependsOn": ["H2-HOME", "H2-IPV6-EGRESS", "H2-RING3-FW", "H2-CROSSFILE-DIFF"],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": ["benchmarks/watchman/**", "packages/verifier-kernel/test/**"],
+      "fileLocks": ["benchmarks/watchman/manifest.json"],
+      "summary": "Watchman v5 adversarial safekeeping gate: >=500 auto-generated sink-mutation corpus (0 false-ACCEPT), >=200 forged FindingProof hallucination tests (0 false-ACCEPT), deterministic replay check & ratcheted releaseGate"
+    },
+    {
+      "id": "E6-MCP26",
+      "track": "2C",
+      "github": null,
+      "status": "PROPOSED",
+      "wave": 2,
+      "needsDesign": true,
+      "dependsOn": ["H2-RING3-FW"],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": ["packages/cedar-proxy/**", "packages/mcp-ingest/**"],
+      "fileLocks": ["packages/cedar-proxy/src/http-proxy.ts", "packages/mcp-ingest/src/index.ts"],
+      "summary": "Architect 2-way Flash bake-off -> MCP 2026-07-28 stateless core support (server/discover, Mcp-Method/Mcp-Name header gating, RFC 9207 iss & RFC 8707 aud validation)"
+    }
+  ]
+}

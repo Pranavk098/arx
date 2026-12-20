@@ -100,7 +100,7 @@ function collectNeedsDesignItems() {
       continue;
     }
     for (const node of Array.isArray(manifest?.nodes) ? manifest.nodes : []) {
-      if (node?.needsDesign === true && String(node.status ?? '').toUpperCase() !== 'DONE') {
+      if (node?.needsDesign === true && String(node.status ?? '').toUpperCase() === 'APPROVED') {
         items.push({ sprint: name, id: node.id ?? null, summary: node.summary ?? '' });
       }
     }

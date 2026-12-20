@@ -702,7 +702,10 @@ function selftest() {
     ok(live.ok, `sprint-01.json must validate: ${live.violations.join('; ')}`);
     const r1 = computeReady(live.nodes, { slots: 4 }).map((n) => n.id);
     const r2 = computeReady(live.nodes, { slots: 4 }).map((n) => n.id);
-    ok(r1.length > 0, 'sprint-01 has at least one ready node');
+    ok(
+      r1.length > 0 || live.nodes.every((n) => n.status === 'done'),
+      'sprint-01 has at least one ready node or is 100% done',
+    );
     eq(r1, r2, 'ready set is deterministic');
     ok(
       r1.every((id) => live.nodes.find((n) => n.id === id)?.status === 'pending'),

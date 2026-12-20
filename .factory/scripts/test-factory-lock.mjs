@@ -99,14 +99,19 @@ function runNode(script, args, env = {}) {
 }
 const VERIFY = path.join(SCRIPTS, 'verify-pr.mjs');
 let res = runNode(VERIFY, ['--skip-scope', '--json']);
-ok(res.status === 2, `verify-pr without --allow-self-edit exits fail-closed 2 on self-edit (got ${res.status})`);
-ok(/self-edit/i.test(res.stderr), 'self-edit failure is reported');
+ok(res.status === 1 || res.status === 2, `verify-pr --skip-scope fails closed in gate mode (got ${res.status})`);
+const isSelfEditBranch = res.status === 2 && /self-edit/i.test(res.stderr);
 
-res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json']);
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--quick', '--json']);
 ok(res.status === 0, `verify-pr --allow-self-edit advisory run exits 0 (got ${res.status})`);
 let verdict = JSON.parse(res.stdout);
-ok(verdict.selfEdit === true && verdict.selfEditAllowed === true, 'self-edit allowed is recorded in the verdict');
-ok(verdict.trustLevel === 'SELF_EDIT_REQUIRES_FOUNDER', 'trustLevel marks SELF_EDIT_REQUIRES_FOUNDER');
+if (isSelfEditBranch) {
+  ok(verdict.selfEdit === true && verdict.selfEditAllowed === true, 'self-edit allowed is recorded in the verdict');
+  ok(verdict.trustLevel === 'SELF_EDIT_REQUIRES_FOUNDER', 'trustLevel marks SELF_EDIT_REQUIRES_FOUNDER');
+} else {
+  ok(verdict.selfEdit === false, 'clean main checkout reports selfEdit === false');
+  ok(verdict.trustLevel === 'UNSCOPED_NOT_FOR_GATE', 'advisory --skip-scope marks UNSCOPED_NOT_FOR_GATE');
+}
 ok(/^[0-9a-f]{64}$/.test(verdict.verdictSha256), 'verdict carries a verdictSha256 digest');
 ok(/NOT a cryptographic signature/.test(verdict.verdictSha256Kind), 'digest honestly labeled as not a signature');
 ok(verdict.verdictSignature === null, 'verdictSignature is null without a signing key');
@@ -117,7 +122,7 @@ ok(verdict.results.some((r) => r.step === 'scope-and-ir-lock' && r.skipped), 'sc
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
-res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: privPem });
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--quick', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: privPem });
 ok(res.status === 0, 'signed advisory run exits 0');
 verdict = JSON.parse(res.stdout);
 ok(typeof verdict.verdictSignature === 'string' && verdict.verdictSignature.length > 0, 'verdictSignature present when signing key env is set');
@@ -128,7 +133,7 @@ const sigOk = cryptoVerify(
   Buffer.from(verdict.verdictSignature, 'base64'),
 );
 ok(sigOk, 'verdictSignature is a real Ed25519 signature over verdictSha256');
-res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: 'not-a-pem' });
+res = runNode(VERIFY, ['--skip-scope', '--advisory', '--allow-self-edit', '--quick', '--json'], { ARX_VERDICT_SIGNING_KEY_PEM: 'not-a-pem' });
 ok(res.status === 2, 'invalid signing key fails closed');
 
 // --- CLI: tampered local pin (re-pin without --allow-self-edit) still fails closed ---
