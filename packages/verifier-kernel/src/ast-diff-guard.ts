@@ -687,7 +687,6 @@ interface SinkAlias {
 
 /** A cross-file module resolved inside one repo snapshot. */
 interface ResolvedModule {
-  path: string;
   exports: Map<string, SinkAlias>;
 }
 
@@ -981,7 +980,6 @@ interface PySinkAlias {
 }
 
 interface ResolvedPyModule {
-  path: string;
   exports: Map<string, PySinkAlias>;
 }
 
@@ -1136,7 +1134,7 @@ export function findCrossFileSinkAliases(files: Readonly<Record<string, string>>
   function resolveJs(fromPath: string, spec: string): ResolvedModule | undefined {
     const target = resolveModulePath(fromPath, spec, normalized);
     if (!target) return undefined;
-    return { path: target, exports: jsExportsOf(target) };
+    return { exports: jsExportsOf(target) };
   }
   for (const path of normalized.keys()) if (JS_EXT_RE.test(path)) jsExportsOf(path);
   for (const [path, src] of normalized) {
@@ -1155,7 +1153,7 @@ export function findCrossFileSinkAliases(files: Readonly<Record<string, string>>
       for (const alias of exports.values()) alias.origin = target;
       pyExports.set(target, exports);
     }
-    return { path: target, exports };
+    return { exports };
   }
   for (const [path, src] of normalized) {
     if (!PY_EXT_RE.test(path)) continue;
