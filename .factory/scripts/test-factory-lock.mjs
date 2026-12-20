@@ -232,5 +232,10 @@ const guards = JSON.parse(readFileSync(path.join(REPO_ROOT, '.factory', 'guards.
 const l007 = guards.guards.find((g) => g.lessonId === 'L-007');
 ok(l007 && l007.file === '.factory/scripts/dag-engine.mjs', 'L-007 registered against dag-engine.mjs in guards.json');
 
+// --- committed verify-pr.sha256 matches live verify-pr.mjs LF SHA-256 ---
+const committedPin = readFileSync(path.join(SCRIPTS, 'verify-pr.sha256'), 'utf8').trim();
+const actualVerifyPrHash = verifyPr.lfSha256(readFileSync(path.join(SCRIPTS, 'verify-pr.mjs'), 'utf8'));
+ok(committedPin === actualVerifyPrHash, `committed verify-pr.sha256 (${committedPin}) must equal lfSha256(verify-pr.mjs) (${actualVerifyPrHash})`);
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`ok test-factory-lock (${assertions} assertions)`);
