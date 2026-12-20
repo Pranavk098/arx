@@ -68,13 +68,14 @@ const CAPTURE_LOG = '/run/netd/egress.ndjson';
 export const CAPTURE_UID = 10002;
 /** Root-only gateway source in the clean-room image (`deploy/docker/clean-room/transparent-proxy.mjs`). */
 export const TRANSPARENT_PROXY_PATH = '/usr/local/libexec/netd/transparent-proxy.mjs';
+/** Image entrypoint (`deploy/docker/clean-room/entrypoint.sh`): the single owner of the capture privilege drop. */
+export const CAPTURE_ENTRYPOINT = '/usr/local/libexec/netd/entrypoint.sh';
 /**
- * Default capture command: root (after nft) drops to {@link CAPTURE_UID} with zero capabilities and no-new-privs,
- * and hands the root-only gateway source to node on a root-opened stdin. Mirrors `entrypoint.sh capture`.
+ * Default capture command: `entrypoint.sh capture`, which validates + loads the nftables rules (fail-closed), installs
+ * tproxy routing when asked, then drops to {@link CAPTURE_UID} with zero capabilities and no-new-privs and hands the
+ * root-only {@link TRANSPARENT_PROXY_PATH} to node on a root-opened stdin. No second privilege-drop path lives here.
  */
-export const DEFAULT_CAPTURE_COMMAND =
-  `setpriv --reuid=${CAPTURE_UID} --regid=${CAPTURE_UID} --clear-groups --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs` +
-  ` -- node --input-type=module - < ${TRANSPARENT_PROXY_PATH}`;
+export const DEFAULT_CAPTURE_COMMAND = `${CAPTURE_ENTRYPOINT} capture`;
 
 export type DockerRunFn = (args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number }) => SpawnSyncReturns<string>;
 
@@ -90,9 +91,9 @@ export interface DockerCleanRoomV2Options {
   /** Capture traffic at L3/L4 (netns + nftables) instead of via proxy env. Default false. */
   transparentEgress?: boolean;
   /**
-   * Command run (as root, CAP_NET_ADMIN + SETUID/SETGID/SETPCAP only) in the capture container after the nftables
-   * rules are loaded. Must drop to uid {@link CAPTURE_UID}, serve a transparent listener on the spec's capture port
-   * and log NDJSON to `$EGRESS_LOG_FILE`. Default {@link DEFAULT_CAPTURE_COMMAND}.
+   * Custom command run (as root, CAP_NET_ADMIN + SETUID/SETGID/SETPCAP only) in the capture container after the
+   * nftables rules are loaded. Must drop to uid {@link CAPTURE_UID}, serve a transparent listener on the spec's capture
+   * port and log NDJSON to `$EGRESS_LOG_FILE`. Unset (default): the image's {@link DEFAULT_CAPTURE_COMMAND}.
    */
   captureCommand?: string;
   /** Deterministic persona (tests / replay). */
@@ -160,7 +161,18 @@ export function buildCleanRoomV2RunArgs(plan: CleanRoomV2RunPlan): string[] {
   return args;
 }
 
-/** The capture container `docker run` argv (transparent egress only). */
+/** `NETD_TPROXY_*` env for `entrypoint.sh capture`, from the spec's `ip rule add fwmark <mark> lookup <table>`. */
+function tproxyEnv(routingCommands: readonly string[]): string[] {
+  if (routingCommands.length === 0) return [];
+  const m = routingCommands.map((c) => /^ip rule add fwmark (\S+) lookup (\d+)$/.exec(c)).find(Boolean);
+  if (!m) throw new SandboxError('UNSAFE_ARGUMENT', `unsupported capture routing commands: ${routingCommands.join('; ')}`);
+  return ['-e', `NETD_TPROXY_MARK=${m[1]}`, '-e', `NETD_TPROXY_TABLE=${m[2]}`];
+}
+
+/**
+ * The capture container `docker run` argv (transparent egress only). Default: the image entrypoint in `capture` mode
+ * with `NETD_RULES_FILE` pointing at the mounted ruleset. A custom `captureCommand` runs its own `sh -c` setup chain.
+ */
 export function buildCaptureContainerArgs(opts: {
   name: string;
   image: string;
@@ -169,13 +181,19 @@ export function buildCaptureContainerArgs(opts: {
   network: string;
   rulesFile: string;
   allowHosts: readonly string[];
-  captureCommand: string;
+  captureCommand?: string;
 }): string[] {
-  const setup = [`nft -f ${CAPTURE_RULES_GUEST}`, ...opts.egress.routingCommands, `exec ${opts.captureCommand}`].join(' && ');
+  const custom = opts.captureCommand;
+  const launch = custom === undefined
+    ? [...tproxyEnv(opts.egress.routingCommands), '-e', `NETD_RULES_FILE=${CAPTURE_RULES_GUEST}`]
+    : [];
+  const tail = custom === undefined
+    ? [opts.image, 'capture']
+    : [opts.image, 'sh', '-c', [`nft -f ${CAPTURE_RULES_GUEST}`, ...opts.egress.routingCommands, `exec ${custom}`].join(' && ')];
   return [
     'run', '-d', '--name', opts.name, '--user', '0:0',
-    // The image entrypoint refuses root (workload role); the capture role runs its own setup chain.
-    '--entrypoint', '',
+    // Pin the entrypoint explicitly (capture mode); a custom command bypasses it with its own setup chain.
+    '--entrypoint', custom === undefined ? CAPTURE_ENTRYPOINT : '',
     ...opts.egress.captureContainerFlags,
     // Only what the privilege drop itself needs (setuid/setgid + bounding-set clear); gone after `setpriv`.
     '--cap-add', 'SETUID', '--cap-add', 'SETGID', '--cap-add', 'SETPCAP',
@@ -184,8 +202,9 @@ export function buildCaptureContainerArgs(opts: {
     '-e', `EGRESS_TRANSPARENT_PORT=${opts.egress.capturePort}`,
     '-e', `EGRESS_DNS_PORT=${opts.egress.dnsPort}`,
     '-e', `EGRESS_LOG_FILE=${CAPTURE_LOG}`,
+    ...launch,
     '-v', `${opts.rulesFile}:${CAPTURE_RULES_GUEST}:ro`,
-    opts.image, 'sh', '-c', setup,
+    ...tail,
   ];
 }
 
@@ -274,7 +293,7 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
         const gw = this.run(
           buildCaptureContainerArgs({
             name: captureName, image, persona, egress, network: `${project}_egress`, rulesFile,
-            allowHosts: spec.allowHosts, captureCommand: this.opts.captureCommand ?? DEFAULT_CAPTURE_COMMAND,
+            allowHosts: spec.allowHosts, captureCommand: this.opts.captureCommand,
           }),
           { timeoutMs: 120_000 },
         );

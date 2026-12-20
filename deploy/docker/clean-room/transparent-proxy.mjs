@@ -137,9 +137,18 @@ export function isHostAllowed(host, allowHosts) {
 const invalid = (reason) => ({ status: 'invalid', reason });
 const INCOMPLETE = Object.freeze({ status: 'incomplete' });
 
+/** TLS Encrypted Client Hello extension (draft-ietf-tls-esni). */
+export const TLS_EXT_ECH = 0xfe0d;
+
 /**
  * Bounds-checked TLS ClientHello SNI extraction. Returns `{ status: 'ok', host }`, `{ status: 'incomplete' }`
  * (need more bytes) or `{ status: 'invalid', reason }`. The ClientHello must fit one record and fill it exactly.
+ *
+ * A ClientHello carrying ECH (0xfe0d) is refused (`tls_ech_rejected`, with the outer SNI as `host` for the log):
+ * the outer SNI would be an allowlisted cover name while the real destination rides encrypted in the inner hello.
+ * Residual limits (no TLS interception): the SNI is not bound to the HTTP Host inside the tunnel, so domain fronting
+ * through a CDN that serves an allowlisted name stays possible; on plaintext HTTP only the first request head of a
+ * keep-alive connection is inspected, so later requests may name another Host served by the same vetted address.
  */
 export function extractTlsSni(buf) {
   if (!Buffer.isBuffer(buf)) return invalid('not-a-buffer');
@@ -179,6 +188,7 @@ export function extractTlsSni(buf) {
   o += 2;
   if (o + extTotal !== hs.length) return invalid('extensions-length-mismatch');
   let host = null;
+  let ech = false;
   const seen = new Set();
   while (o < hs.length) {
     if (!need(4)) return invalid('truncated-extension');
@@ -188,6 +198,7 @@ export function extractTlsSni(buf) {
     if (!need(len)) return invalid('truncated-extension');
     if (seen.has(type)) return invalid('duplicate-extension');
     seen.add(type);
+    if (type === TLS_EXT_ECH) ech = true;
     if (type === 0x0000) {
       const ext = hs.subarray(o, o + len);
       if (ext.length < 2 || ext.readUInt16BE(0) + 2 !== ext.length) return invalid('bad-sni-list');
@@ -211,6 +222,7 @@ export function extractTlsSni(buf) {
     }
     o += len;
   }
+  if (ech) return { status: 'invalid', reason: 'tls_ech_rejected', host: host ?? '' };
   return host === null ? invalid('no-sni') : { status: 'ok', host };
 }
 
@@ -355,6 +367,91 @@ export function dnsAnswerAddresses(buf) {
   return out;
 }
 
+/** DNS QTYPEs the gateway forwards: A, CNAME, AAAA, HTTPS. Everything else (TXT, ANY, MX, SRV, NULL, ...) is REFUSED. */
+export const DNS_ALLOWED_QTYPES = Object.freeze([1, 5, 28, 65]);
+
+export function isDnsQtypeAllowed(qtype) {
+  return DNS_ALLOWED_QTYPES.includes(qtype);
+}
+
+/**
+ * Per-client token bucket for the DNS listener. The client map is bounded (`maxClients`, oldest evicted first) so a
+ * spray of source addresses cannot grow memory. `take(key)` returns `{ allowed, log, suppressed }`: a client's
+ * rejections are logged at most once per `logIntervalMs`, and the logged one carries how many were suppressed since.
+ */
+export function createDnsRateLimiter(opts = {}) {
+  const capacity = opts.capacity ?? 50;
+  const refillPerSec = opts.refillPerSec ?? 20;
+  const maxClients = opts.maxClients ?? 1024;
+  const logIntervalMs = opts.logIntervalMs ?? 5_000;
+  const now = opts.now ?? Date.now;
+  const clients = new Map();
+  return {
+    get size() {
+      return clients.size;
+    },
+    take(key) {
+      const t = now();
+      let b = clients.get(key);
+      if (b) clients.delete(key);
+      else {
+        if (clients.size >= maxClients) clients.delete(clients.keys().next().value);
+        b = { tokens: capacity, at: t, lastLog: -Infinity, suppressed: 0 };
+      }
+      clients.set(key, b); // re-insert: Map order doubles as least-recently-seen eviction order
+      b.tokens = Math.min(capacity, b.tokens + ((t - b.at) / 1000) * refillPerSec);
+      b.at = t;
+      if (b.tokens >= 1) {
+        b.tokens -= 1;
+        return { allowed: true, log: false, suppressed: 0 };
+      }
+      if (t - b.lastLog >= logIntervalMs) {
+        const suppressed = b.suppressed;
+        b.lastLog = t;
+        b.suppressed = 0;
+        return { allowed: false, log: true, suppressed };
+      }
+      b.suppressed += 1;
+      return { allowed: false, log: false, suppressed: 0 };
+    },
+  };
+}
+
+/**
+ * Original destination port of a redirected TCP flow from `/proc/net/nf_conntrack` text: the entry whose original
+ * tuple starts at `srcAddress:srcPort` and whose reply tuple comes from the capture listener port. This is the same
+ * conntrack tuple the kernel returns for `getsockopt(SO_ORIGINAL_DST)`, which Node does not expose. Null if absent.
+ */
+export function parseConntrackOriginalDstPort(text, { srcAddress, srcPort, listenPort }) {
+  const src = normalizeHost(String(srcAddress ?? '')).replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/, '$1');
+  for (const line of String(text ?? '').split('\n')) {
+    if (!/\btcp\b/.test(line)) continue;
+    const srcs = [...line.matchAll(/\bsrc=(\S+)/g)].map((m) => m[1]);
+    const sports = [...line.matchAll(/\bsport=(\d+)/g)].map((m) => Number(m[1]));
+    const dports = [...line.matchAll(/\bdport=(\d+)/g)].map((m) => Number(m[1]));
+    if (srcs.length < 2 || sports.length < 2 || dports.length < 1) continue;
+    if (normalizeHost(srcs[0]) === src && sports[0] === srcPort && sports[1] === listenPort) return dports[0];
+  }
+  return null;
+}
+
+/**
+ * Default original-destination lookup: Linux conntrack table when readable. The gateway runs with zero capabilities,
+ * and `/proc/net/nf_conntrack` is normally root-only, so this usually returns null and the log says `listener_fallback`.
+ */
+function conntrackOriginalDstPort(socket) {
+  if (process.platform !== 'linux') return null;
+  try {
+    return parseConntrackOriginalDstPort(readFileSync('/proc/net/nf_conntrack', 'utf8'), {
+      srcAddress: socket.remoteAddress,
+      srcPort: socket.remotePort,
+      listenPort: socket.localPort,
+    });
+  } catch {
+    return null;
+  }
+}
+
 function readResolvConfNameserver() {
   try {
     const m = readFileSync('/etc/resolv.conf', 'utf8').match(/^\s*nameserver\s+(\S+)/m);
@@ -370,7 +467,13 @@ function readResolvConfNameserver() {
  * opts: allowHosts, host ('127.0.0.1'), tcpPort (0), dnsPort (0), logFile (null), allowPorts ([443, 80]),
  *       lookup (host => Promise<{address,family}[]>, default dns.promises.lookup all:true),
  *       upstreamDns ({ host, port }), peekTimeoutMs (5000), onEvent,
+ *       originalDstPort (socket => number | null, default: conntrack lookup),
+ *       dnsRateLimit (createDnsRateLimiter options),
  *       allowPrivateUpstream / upstreamPortOverride (tests only).
+ *
+ * TCP events also carry `originalDstPort` + `originalDstPortSource`: `so_original_dst` when the redirected flow's real
+ * destination port was recovered, else `listener_fallback` (the port the gateway forwards to: 443 for TLS, the Host
+ * header port for HTTP). The port is recorded for forensics; the forwarding decision itself is unchanged.
  */
 export async function createTransparentCaptureServer(opts = {}) {
   const allowHosts = [...(opts.allowHosts ?? [])];
@@ -382,8 +485,11 @@ export async function createTransparentCaptureServer(opts = {}) {
   const sockets = new Set();
   if (opts.logFile) mkdirSync(path.dirname(opts.logFile), { recursive: true });
 
-  const record = (method, host, port, allowed, reason) => {
-    const e = { ts: new Date().toISOString(), method, host: String(host ?? ''), port: port ?? null, allowed, reason };
+  const originalDstPort = opts.originalDstPort ?? conntrackOriginalDstPort;
+  const dnsLimiter = createDnsRateLimiter(opts.dnsRateLimit);
+
+  const record = (method, host, port, allowed, reason, extra) => {
+    const e = { ts: new Date().toISOString(), method, host: String(host ?? ''), port: port ?? null, allowed, reason, ...extra };
     events.push(e);
     if (opts.logFile) {
       try {
@@ -416,12 +522,24 @@ export async function createTransparentCaptureServer(opts = {}) {
     sockets.add(client);
     client.on('close', () => sockets.delete(client));
     client.on('error', () => {});
+    let odst = null;
+    try {
+      odst = originalDstPort(client);
+    } catch {
+      /* forensic only: never affects the decision */
+    }
+    if (!(Number.isInteger(odst) && odst > 0 && odst <= 65535)) odst = null;
+    const tcpRecord = (method, host, port, allowed, reason) =>
+      record(method, host, port, allowed, reason, {
+        originalDstPort: odst ?? port ?? null,
+        originalDstPortSource: odst !== null ? 'so_original_dst' : 'listener_fallback',
+      });
     let buf = Buffer.alloc(0);
     let decided = false;
     const block = (method, host, port, reason) => {
       decided = true;
       clearTimeout(timer);
-      record(method, host, port, false, `${BLOCK}:${reason}`);
+      tcpRecord(method, host, port, false, `${BLOCK}:${reason}`);
       client.destroy();
     };
     const timer = setTimeout(() => {
@@ -439,6 +557,7 @@ export async function createTransparentCaptureServer(opts = {}) {
         return;
       }
       const method = tls ? 'TLS' : (r.method ?? 'HTTP');
+      if (r.status === 'invalid' && r.reason === 'tls_ech_rejected') return block('TLS', r.host, 443, 'tls_ech_rejected');
       if (r.status === 'invalid') return block(tls ? 'TLS' : 'TCP', '', null, `bad-request:${r.reason}`);
       const port = tls ? 443 : r.port;
       decided = true;
@@ -450,7 +569,7 @@ export async function createTransparentCaptureServer(opts = {}) {
 
     const forward = async (method, host, port) => {
       const blocked = (reason) => {
-        record(method, host, port, false, `${BLOCK}:${reason}`);
+        tcpRecord(method, host, port, false, `${BLOCK}:${reason}`);
         client.destroy();
       };
       if (!allowPorts.includes(port)) return blocked('port-not-allowed');
@@ -467,7 +586,7 @@ export async function createTransparentCaptureServer(opts = {}) {
       upstream.once('connect', () => {
         connected = true;
         clearTimeout(connectTimer);
-        record(method, host, port, true, `ALLOWLISTED:${entry}`);
+        tcpRecord(method, host, port, true, `ALLOWLISTED:${entry}`);
         upstream.write(buf);
         client.pipe(upstream);
         upstream.pipe(client);
@@ -475,7 +594,7 @@ export async function createTransparentCaptureServer(opts = {}) {
       });
       upstream.on('error', (err) => {
         clearTimeout(connectTimer);
-        if (!connected) record(method, host, port, false, `${BLOCK}:upstream-error:${err?.code ?? err?.message ?? 'error'}`);
+        if (!connected) tcpRecord(method, host, port, false, `${BLOCK}:upstream-error:${err?.code ?? err?.message ?? 'error'}`);
         client.destroy();
       });
       client.on('close', () => upstream.destroy());
@@ -487,12 +606,26 @@ export async function createTransparentCaptureServer(opts = {}) {
   const udp = dgram.createSocket(net.isIPv6(listenHost) ? 'udp6' : 'udp4');
   const upstreamDns = opts.upstreamDns ?? { host: readResolvConfNameserver() ?? '127.0.0.11', port: 53 };
   udp.on('message', (msg, rinfo) => {
+    const reply = (b) => udp.send(b, rinfo.port, rinfo.address, () => {});
+    // Rate limit before any parsing, logging or upstream socket: a query flood (valid or garbage) cannot exhaust
+    // UDP sockets or the log disk. Over budget: REFUSED when parseable, else silently dropped; logs are sampled.
+    const rl = dnsLimiter.take(rinfo.address);
+    if (!rl.allowed) {
+      const rq = parseDnsQuestion(msg);
+      if (rl.log) record('DNS', rq?.name ?? '', 53, false, `${BLOCK}:dns_rate_limited`, { client: rinfo.address, suppressed: rl.suppressed });
+      if (rq) reply(buildDnsErrorResponse(msg, rq, 5));
+      return;
+    }
     const q = parseDnsQuestion(msg);
     if (!q) {
       record('DNS', '', 53, false, `${BLOCK}:bad-request:dns-parse`);
       return;
     }
-    const reply = (b) => udp.send(b, rinfo.port, rinfo.address, () => {});
+    if (!isDnsQtypeAllowed(q.qtype)) {
+      record('DNS', q.name, 53, false, `${BLOCK}:dns_qtype_denied`, { qtype: q.qtype });
+      reply(buildDnsErrorResponse(msg, q, 5));
+      return;
+    }
     const entry = matchAllowEntry(q.name, allowHosts);
     if (!entry) {
       record('DNS', q.name, 53, false, `${BLOCK}:not-allowlisted`);
