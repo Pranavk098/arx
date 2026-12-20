@@ -5,11 +5,15 @@
  * Orca contract: exit 0 -> run LLM automation; any non-zero exit -> skip run
  * (`skipped_precheck`) at $0.00 token cost.
  *
+ * Budget RED is NEVER overridable (Finding #8). Cadence/idle skips are bypassed only with
+ * --force-allow-idle (--force is accepted as a deprecated alias for the same, and still
+ * cannot override a budget-guard RED stop).
+ *
  * Usage:
- *   node .factory/scripts/precheck.mjs <chief|uno|compass|herald|sentinel> [--force] [--json]
+ *   node .factory/scripts/precheck.mjs <chief|uno|compass|architect|herald|sentinel> [--force|--force-allow-idle] [--json]
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -83,14 +87,35 @@ function checkGitHubActionableForUno() {
   return { actionable: false, reason: '0 open PRs and 0 recent failed CI runs' };
 }
 
-function evaluateBot(bot, force) {
+function collectNeedsDesignItems() {
+  const dir = path.join(FACTORY_DIR, 'sprints');
+  if (!existsSync(dir)) return [];
+  const items = [];
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith('.json')) continue;
+    let manifest;
+    try {
+      manifest = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    for (const node of Array.isArray(manifest?.nodes) ? manifest.nodes : []) {
+      if (node?.needsDesign === true && String(node.status ?? '').toUpperCase() !== 'DONE') {
+        items.push({ sprint: name, id: node.id ?? null, summary: node.summary ?? '' });
+      }
+    }
+  }
+  return items;
+}
+
+function evaluateBot(bot, forceIdle) {
   const rows = readQueueRows();
 
   if (bot === 'chief') {
     const budget = evaluateBudget({ provider: 'opencode', strictGreen: false });
-    if (!budget.allowed) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — pausing chief` };
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — pausing chief (budget RED is not force-overridable)` };
     const approved = rows.filter((r) => r.status === 'APPROVED');
-    if (approved.length === 0 && !force) {
+    if (approved.length === 0 && !forceIdle) {
       return { proceed: false, code: 10, reason: '0 APPROVED tasks in .factory/QUEUE.md ($0 skip)' };
     }
     return { proceed: true, code: 0, reason: `${approved.length} APPROVED task(s) ready; budget ${budget.overallTier} (maxWorkers=${budget.maxWorkers})` };
@@ -98,21 +123,31 @@ function evaluateBot(bot, force) {
 
   if (bot === 'uno') {
     const budget = evaluateBudget({ provider: 'opencode', strictGreen: false });
-    if (!budget.allowed && !force) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — pausing scheduled uno` };
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — pausing scheduled uno (budget RED is not force-overridable)` };
     const inReview = rows.filter((r) => r.status === 'IN_REVIEW');
     if (inReview.length > 0) {
       return { proceed: true, code: 0, reason: `${inReview.length} IN_REVIEW item(s) in .factory/QUEUE.md` };
     }
     const gh = checkGitHubActionableForUno();
-    if (gh.actionable || force) return { proceed: true, code: 0, reason: gh.reason };
+    if (gh.actionable || forceIdle) return { proceed: true, code: 0, reason: gh.reason };
     return { proceed: false, code: 10, reason: `${gh.reason} ($0 skip)` };
+  }
+
+  if (bot === 'architect') {
+    const budget = evaluateBudget({ provider: 'gemini', strictGreen: false });
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Gemini/Antigravity budget ${budget.overallTier} — pausing architect (budget RED is not force-overridable)` };
+    const needsDesign = collectNeedsDesignItems();
+    if (needsDesign.length === 0 && !forceIdle) {
+      return { proceed: false, code: 10, reason: 'No needsDesign items in .factory/sprints/*.json ($0 skip)' };
+    }
+    return { proceed: true, code: 0, reason: `${needsDesign.length} needsDesign item(s) awaiting design bake-off` };
   }
 
   if (bot === 'compass') {
     const budget = evaluateBudget({ provider: 'all', strictGreen: true });
-    if (!budget.allowed && !force) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — skipping weekly compass` };
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — skipping weekly compass (budget RED is not force-overridable)` };
     const age = daysSinceModified(path.join(FACTORY_DIR, 'COMPETITORS.md'));
-    if (age < 5 && !force) {
+    if (age < 5 && !forceIdle) {
       return { proceed: false, code: 10, reason: `COMPETITORS.md updated ${age.toFixed(1)}d ago (<5d cadence; $0 skip)` };
     }
     return { proceed: true, code: 0, reason: `Weekly strategy sweep due (last update ${age.toFixed(1)}d ago)` };
@@ -120,7 +155,7 @@ function evaluateBot(bot, force) {
 
   if (bot === 'herald') {
     const budget = evaluateBudget({ provider: 'opencode', strictGreen: true });
-    if (!budget.allowed && !force) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — skipping herald` };
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Budget ${budget.overallTier} — skipping herald (budget RED is not force-overridable)` };
     const heraldApproved = rows.filter(
       (r) => r.status === 'APPROVED' && (r.wave === '6B' || r.wave === '6C' || r.model.toLowerCase().includes('herald')),
     );
@@ -131,29 +166,30 @@ function evaluateBot(bot, force) {
     if (metricsAge >= 5 && hasRecentMainCommits(7)) {
       return { proceed: true, code: 0, reason: `Weekly METRICS.md refresh due with recent commits` };
     }
-    if (force) return { proceed: true, code: 0, reason: 'Forced run' };
+    if (forceIdle) return { proceed: true, code: 0, reason: 'Forced idle-bypass run' };
     return { proceed: false, code: 10, reason: 'No APPROVED herald items and METRICS.md is fresh ($0 skip)' };
   }
 
   if (bot === 'sentinel') {
     const budget = evaluateBudget({ provider: 'claude', strictGreen: true });
-    if (!budget.allowed && !force) return { proceed: false, code: 2, reason: `Claude budget ${budget.overallTier} — skipping sentinel` };
-    if (!hasRecentMainCommits(7) && !force) {
+    if (!budget.allowed) return { proceed: false, code: 2, reason: `Claude budget ${budget.overallTier} — skipping sentinel (budget RED is not force-overridable)` };
+    if (!hasRecentMainCommits(7) && !forceIdle) {
       return { proceed: false, code: 10, reason: 'No new commits in last 7 days ($0 skip)' };
     }
     return { proceed: true, code: 0, reason: 'Recent commits present and Claude quota GREEN — red-team sweep ready' };
   }
 
-  return { proceed: false, code: 1, reason: `Unknown bot "${bot}". Expected: chief | uno | compass | herald | sentinel` };
+  return { proceed: false, code: 1, reason: `Unknown bot "${bot}". Expected: chief | uno | compass | architect | herald | sentinel` };
 }
 
 function main() {
   const args = process.argv.slice(2);
   const bot = (args.find((a) => !a.startsWith('-')) || '').toLowerCase();
-  const force = args.includes('--force');
+  // --force is a deprecated alias for --force-allow-idle; neither overrides a budget stop.
+  const forceIdle = args.includes('--force-allow-idle') || args.includes('--force');
   const asJson = args.includes('--json');
 
-  const result = evaluateBot(bot, force);
+  const result = evaluateBot(bot, forceIdle);
   if (asJson) {
     console.log(JSON.stringify({ bot, ...result }, null, 2));
   } else {

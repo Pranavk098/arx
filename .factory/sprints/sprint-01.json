@@ -16,6 +16,7 @@
       "wave": 1,
       "dependsOn": [],
       "model": "opencode-go/qwen4-max",
+      "founderApprovedHeavyModel": true,
       "allowedPaths": ["packages/workflow-scanner/**", "packages/cedar-proxy/**"],
       "fileLocks": ["packages/cedar-proxy/src/graph-diff.ts"],
       "summary": "Exact-host matching by default & stricter STATIC_TOOL_NODE_KINDS in graph-diff.ts (PR #40 PASS, awaiting Founder merge)"
@@ -29,6 +30,7 @@
       "wave": 1,
       "dependsOn": [],
       "model": "opencode-go/deepseek-v4-pro",
+      "founderApprovedHeavyModel": true,
       "allowedPaths": ["packages/verifier-kernel/**"],
       "fileLocks": ["packages/verifier-kernel/src/pipeline.ts", "packages/verifier-kernel/src/dual-oracle.ts"],
       "summary": "Wire runDualOracleVerification as mandatory Gate 2.5 in pipeline.ts + mechanical BEFORE=FAIL re-fire for WF-* findings (Harness Audit Finding #2)"
@@ -42,6 +44,7 @@
       "wave": 1,
       "dependsOn": [],
       "model": "opencode-go/qwen4-max",
+      "founderApprovedHeavyModel": true,
       "allowedPaths": ["apps/control-plane/**", ".github/workflows/**"],
       "fileLocks": ["apps/control-plane/src/pg-wire.ts", ".github/workflows/ci.yml"],
       "summary": "pg-wire SCRAM-SHA-256-PLUS channel binding, row-accumulator cap & SHA-pinned CI actions"
@@ -55,6 +58,7 @@
       "wave": 1,
       "dependsOn": [],
       "model": "opencode-go/glm-5.4",
+      "founderApprovedHeavyModel": true,
       "allowedPaths": ["packages/remediation-harness/**"],
       "fileLocks": ["packages/remediation-harness/src/client-wrapper.ts"],
       "summary": "DNS-pinning custom HTTP dispatcher & port allowlist pinning in generated TS/Python client wrappers"
