@@ -13,6 +13,7 @@ import {
   auditNonCodeSurfaceDiff,
   extractJsTsExportsAst,
   extractPythonExportsAst,
+  findCrossFileSinkAliases,
   findJsTsDangerousCallsAst,
   findPythonDangerousCallsAst,
 } from './ast-diff-guard.js';
@@ -346,6 +347,11 @@ export function auditCodeDiff(
         errors.push(`A5 symbol-deletion in ${p}: exported symbol "${sym}" was removed`);
       }
     }
+  }
+
+  for (const v of multisetDiff(findCrossFileSinkAliases(beforeFiles), findCrossFileSinkAliases(afterFiles))) {
+    obfuscationViolations.push(v);
+    errors.push(`A6 obfuscation-smuggling in ${v}`);
   }
 
   for (const v of auditNonCodeSurfaceDiff(beforeFiles, afterFiles)) {

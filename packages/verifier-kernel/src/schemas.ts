@@ -95,6 +95,10 @@ export const ModelIdentitySchema = z.object({
   role: z.enum(['proposer', 'critic']),
   modelId: z.string().min(1),
   vendor: z.string().min(1),
+  /** Optional attested provider endpoint the model was served from. */
+  endpointOrigin: z.string().min(1).optional(),
+  /** Optional attested tenant hash (sha256 of the provider tenant id). */
+  tenantHashSha256: z.string().min(1).optional(),
 });
 export type ModelIdentity = z.infer<typeof ModelIdentitySchema>;
 
@@ -202,15 +206,157 @@ export function verifySignedCommandAllowlist(
   return { ok: true, commands: [...new Set(payload.commands)].sort() };
 }
 
-/** Every (critic, proposer) pair that shares a vendor (case-insensitive). Empty ⇔ A8 invariant holds. */
+/**
+ * Canonical model families. A vendor string (or a hosted-reseller alias) and a model-id prefix
+ * both resolve to one family, so `openai` vs `azure-openai` (or `anthropic` vs `aws-bedrock`
+ * serving `claude-*`) cannot pose as two independent families.
+ */
+const VENDOR_FAMILIES: Readonly<Record<string, string>> = {
+  openai: 'openai',
+  openaicom: 'openai',
+  azureopenai: 'openai',
+  anthropic: 'anthropic',
+  anthropicai: 'anthropic',
+  claude: 'anthropic',
+  bedrockclaude: 'anthropic',
+  vertexclaude: 'anthropic',
+  google: 'google',
+  googleai: 'google',
+  vertexgemini: 'google',
+  deepseek: 'deepseek',
+  deepseekai: 'deepseek',
+  zhipu: 'zhipu',
+  zhipuai: 'zhipu',
+  qwen: 'qwen',
+  moonshot: 'moonshot',
+  moonshotai: 'moonshot',
+  kimi: 'moonshot',
+  meta: 'meta',
+  metaai: 'meta',
+  llama: 'meta',
+};
+
+/** Model-id prefixes that pin a model to its family. */
+const MODEL_PREFIX_FAMILIES: readonly (readonly [RegExp, string])[] = [
+  [/^gpt/, 'openai'],
+  [/^o[134](?:$|[-_.\d])/, 'openai'],
+  [/^chatgpt/, 'openai'],
+  [/^openai/, 'openai'],
+  [/^claude/, 'anthropic'],
+  [/^anthropic/, 'anthropic'],
+  [/^gemini/, 'google'],
+  [/^gemma/, 'google'],
+  [/^google/, 'google'],
+  [/^deepseek/, 'deepseek'],
+  [/^qwen/, 'qwen'],
+  [/^glm/, 'zhipu'],
+  [/^zhipu/, 'zhipu'],
+  [/^kimi/, 'moonshot'],
+  [/^moonshot/, 'moonshot'],
+  [/^llama/, 'meta'],
+  [/^meta/, 'meta'],
+];
+
+/** Lowercased, punctuation-free vendor token ("Azure OpenAI" → "azureopenai"). */
+function vendorToken(vendor: string): string {
+  return vendor.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+/** The canonical family of a vendor string, or null when the vendor is unknown. */
+function vendorFamily(vendor: string): string | null {
+  return VENDOR_FAMILIES[vendorToken(vendor)] ?? null;
+}
+
+/**
+ * The canonical family of a model id, or null when the id pins no known family.
+ * Hosted-model spellings (`us.anthropic.claude-sonnet-4-…`, `openai/gpt-4o`) are reduced to
+ * the segment that names the family.
+ */
+function modelFamily(modelId: string): string | null {
+  const id = modelId.trim().toLowerCase();
+  const candidates = new Set<string>([id]);
+  let rest = id;
+  for (;;) {
+    const slash = rest.lastIndexOf('/');
+    if (slash < 0) break;
+    rest = rest.slice(slash + 1);
+    candidates.add(rest);
+  }
+  for (const c of [...candidates]) {
+    const parts = c.split('.');
+    for (let i = 0; i < parts.length; i += 1) {
+      candidates.add(parts.slice(i).join('.'));
+      candidates.add(parts[i]!);
+    }
+  }
+  for (const c of candidates) {
+    for (const [re, family] of MODEL_PREFIX_FAMILIES) if (re.test(c)) return family;
+  }
+  return null;
+}
+
+/**
+ * The canonical model family of one participant: the vendor family when the vendor is a known
+ * vendor (or hosted-reseller alias), else the family the model id pins, else the normalized
+ * vendor string.
+ */
+export function canonicalModelFamily(participant: ModelIdentity): string {
+  return vendorFamily(participant.vendor) ?? modelFamily(participant.modelId) ?? vendorToken(participant.vendor);
+}
+
+/** The normalized attested endpoint origin of a participant, or null. */
+function endpointOrigin(p: ModelIdentity): string | null {
+  const v = p.endpointOrigin?.trim().toLowerCase() ?? '';
+  return v === '' ? null : v;
+}
+
+/** The normalized attested tenant hash of a participant, or null. */
+function tenantHash(p: ModelIdentity): string | null {
+  const v = p.tenantHashSha256?.trim().toLowerCase() ?? '';
+  return v === '' ? null : v;
+}
+
+/** Why a (critic, proposer) pair self-grades, or null when the pair is genuinely independent. */
+function familyViolationReason(critic: ModelIdentity, proposer: ModelIdentity): string | null {
+  const criticFamily = canonicalModelFamily(critic);
+  const proposerFamily = canonicalModelFamily(proposer);
+  if (criticFamily === proposerFamily) return `share model family "${criticFamily}"`;
+
+  const criticModel = modelFamily(critic.modelId);
+  const proposerModel = modelFamily(proposer.modelId);
+  const sharedModel = criticModel !== null && criticModel === proposerModel ? criticModel : null;
+
+  // The same attested endpoint (or tenant) serving the same model family: one provider behind
+  // two vendor strings.
+  const criticOrigin = endpointOrigin(critic);
+  const proposerOrigin = endpointOrigin(proposer);
+  if (criticOrigin && criticOrigin === proposerOrigin && sharedModel) {
+    return `share endpoint origin "${criticOrigin}" and model family "${sharedModel}"`;
+  }
+  const criticTenant = tenantHash(critic);
+  const proposerTenant = tenantHash(proposer);
+  if (criticTenant && criticTenant === proposerTenant && sharedModel) {
+    return `share tenant and model family "${sharedModel}"`;
+  }
+  // Distinct vendor strings, but the model ids pin the same family.
+  if (sharedModel) return `share model family "${sharedModel}"`;
+  return null;
+}
+
+/**
+ * Every (critic, proposer) pair that belongs to the same canonical model family (or shares an
+ * attested endpoint/tenant for the same family). Empty ⇔ A8 invariant holds.
+ */
 export function crossFamilyViolations(participants: readonly ModelIdentity[]): string[] {
-  const norm = (v: string) => v.trim().toLowerCase();
   const proposers = participants.filter((p) => p.role === 'proposer');
   const out: string[] = [];
   for (const critic of participants.filter((p) => p.role === 'critic')) {
     for (const proposer of proposers) {
-      if (norm(critic.vendor) === norm(proposer.vendor)) {
-        out.push(`A8 self-grading: critic ${critic.modelId} and proposer ${proposer.modelId} share vendor "${critic.vendor}"`);
+      const reason = familyViolationReason(critic, proposer);
+      if (reason) {
+        out.push(
+          `A8 self-grading: critic ${critic.modelId} (${critic.vendor}) and proposer ${proposer.modelId} (${proposer.vendor}) ${reason}`,
+        );
       }
     }
   }
