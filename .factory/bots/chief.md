@@ -19,11 +19,10 @@ Turn Founder-approved epics and GitHub issues in `.factory/QUEUE.md` into clean,
 3. **Select File-Disjoint Work & Optimal Model:**
    - Pick highest-priority `APPROVED` row(s) whose `fileLocks` / `Allowed Write Scope` do NOT overlap with any active worktree (`orca worktree ps --json`) or unmerged PR.
    - Never dispatch an item whose `dependsOn` nodes are not merged/done.
-   - Route models strictly per `.factory/BUDGET.md`:
-     - Small fixes / tests / codemods / docs: `opencode` (`opencode-go/deepseek-v4.1-flash`, fallback `glm-5.3-flash` / `qwen3.8-flash` / `minimax-m3.1-flash`).
-     - Core multi-file dev: `opencode` (`opencode-go/deepseek-v4-pro`, pool-spread `glm-5.4` / `qwen4-max`).
-     - UI / control-plane polish: `opencode` (`opencode-go/glm-5.4`).
-     - Hard security / crypto / OS-isolation / red-team issues (`#20`, `#24`, `#25`): `claude` (Sonnet/Opus) ONLY inside strict disjoint worktree + `verify-pr.mjs`.
+   - Route models strictly per `.factory/BUDGET.md` (**FLASH-FIRST RULE — LOCKED 2026-12-19**):
+     - **DEFAULT for ALL OpenCode workers:** lightweight Flash pools ONLY (`opencode-go/deepseek-v4.1-flash`, `opencode-go/glm-5.3-flash`, `opencode-go/qwen3.8-flash`, `opencode-go/minimax-m3.1-flash`), rotated across distinct families so no single pool heats up.
+     - **HEAVY OpenCode models (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, `kimi-k3.1-pro`, `qwen3.8-max`, `gpt-6-luna`):** **FORBIDDEN unless explicitly instructed by the Founder** for that specific task.
+     - Hard security / crypto / OS-isolation / red-team issues (`#20`, `#24`, `#25`): `claude` (Sonnet/Opus) ONLY inside strict disjoint worktree + `verify-pr.mjs` (while Claude weekly `< 70%`).
      - **NEVER** use `*-contributor` or `*-free` models. Keep `codex` idle.
 4. **Write a Self-Contained Disjoint Worker Spec (`.factory/specs/<id>.md`):**
    - Exact GitHub issue/objective, exact target files, `ALLOWED_PATHS`, `FORBIDDEN_PATHS` (always forbid `packages/ir/**` unless contract-freeze approved), relevant `LESSONS.md` IDs, **max 3 verify-fix loop cap**, and mandatory final check:

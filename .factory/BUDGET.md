@@ -2,23 +2,24 @@
 
 > **Hard Goal:** Near-$0 marginal spend beyond existing subscriptions (**Gemini / Antigravity + OpenCode Go Plus $40/mo + Claude Pro**). Extra pay-as-you-go usage stays **OFF**.
 
-## 1. OpenCode Go Plus Pool Mechanics
+## 1. OpenCode Go Plus Pool Mechanics & Flash-First Rule
+- **FOUNDER RULE (2026-12-19 — STRICT):** **NEVER dispatch heavy usage-consumption OpenCode models (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, `kimi-k3.1-pro`, `qwen3.8-max`, `gpt-6-luna`, `grok-4.7`) on any subagent or worker UNLESS explicitly instructed by the Founder.** Default ALL OpenCode subagents and workers to lightweight **Flash** pools (`deepseek-v4.1-flash`, `glm-5.3-flash`, `qwen3.8-flash`, `minimax-m3.1-flash`).
 - **Monthly per-model dollar pools** (Go Plus = ~2×–4× base Go pools).
 - **Rolling caps:** 20% of a model's monthly pool per 5-hour window; 50% per week (resets Mon 00:00 UTC).
-- **Rule:** Spread parallel workers across distinct model families so no single 5-hour pool throttles the factory.
+- **Rule:** Spread parallel workers across distinct Flash model families so no single 5-hour pool throttles the factory.
 - **Privacy Ban:** NEVER select `*-contributor` or `*-free` models (`beam-contributor`, `muse-spark-*-contributor`, `iceman-contributor-free`).
 
-## 2. Verified Role-to-Model Routing Table
+## 2. Verified Role-to-Model Routing Table (Flash-First Default)
 
-| Responsibility | Primary Model | Pool-Spread Fallbacks | Notes |
+| Responsibility | Default Model | Pool-Spread Fallbacks | Heavy Escalation (Founder-Instructed ONLY) |
 | :--- | :--- | :--- | :--- |
-| **Orchestration, PM & Strategy** (`compass`, `chief`) | `antigravity` (Gemini 4 Neon) | `opencode-go/kimi-k3.1-pro` | Generous Gemini limits; reserve for steering & specs |
-| **Core Feature Dev** (multi-file, security logic) | `opencode-go/deepseek-v4-pro` | `opencode-go/glm-5.4`, `opencode-go/qwen4-max` | Rotate across pools on parallel waves |
-| **Subagents / Small Tasks** (tests, codemods, small fixes, docs) | `opencode-go/deepseek-v4.1-flash` | `opencode-go/glm-5.3-flash`, `opencode-go/qwen3.8-flash`, `opencode-go/minimax-m3.1-flash` | Handles ~80% of coding volume cheaply |
-| **UI / Control-Plane / Benchmark Site** | `opencode-go/glm-5.4` | `opencode-go/glm-5.3` | Strongest Go Plus frontend/UI craft |
-| **Testing, Gatekeeping & Self-Healing** (`uno`) | `$0` `verify-pr.mjs` FIRST → `opencode-go/qwen3.8-max` | `opencode-go/gpt-6-luna` *(OpenAI via OpenCode)* | Independent model family from dev workers |
-| **Research & Product Fit** (`compass`, `herald`) | `antigravity` (synthesis) + `opencode-go/deepseek-v4.1-flash` (bulk) | `opencode-go/gpt-5.6-luna`, `opencode-go/gemini-4-argon` | Keep weekly synthesis concise |
-| **Hard Dev, Red-Teaming & Product Polish** (`sentinel`, crypto/OS/proxy) | `claude` (Sonnet / Opus) *(strictly harnessed)* | `opencode-go/kimi-k3.1-pro`, `opencode-go/grok-4.7` | Watch Claude Pro weekly %; never use for bulk loops |
+| **Orchestration, PM & Strategy** (`compass`, `chief`, `architect`) | `antigravity` (Gemini 4 Neon) | `opencode-go/deepseek-v4.1-flash` | `opencode-go/kimi-k3.1-pro` *(only if Founder instructs)* |
+| **Core Feature Dev & Multi-File Implementation** | `opencode-go/deepseek-v4.1-flash` | `opencode-go/glm-5.3-flash`, `opencode-go/qwen3.8-flash`, `opencode-go/minimax-m3.1-flash` | `opencode-go/deepseek-v4-pro` / `qwen4-max` / `glm-5.4` *(only if Founder instructs)* |
+| **Subagents / Tests / Codemods / Docs / Benchmarks** | `opencode-go/deepseek-v4.1-flash` | `opencode-go/glm-5.3-flash`, `opencode-go/qwen3.8-flash`, `opencode-go/minimax-m3.1-flash` | Never needed |
+| **UI / Control-Plane / Benchmark Site** | `opencode-go/glm-5.3-flash` | `opencode-go/deepseek-v4.1-flash` | `opencode-go/glm-5.4` *(only if Founder instructs)* |
+| **Testing, Gatekeeping & Self-Healing** (`uno`) | `$0` `verify-pr.mjs` FIRST → `opencode-go/qwen3.8-flash` | `opencode-go/glm-5.3-flash`, `opencode-go/minimax-m3.1-flash` | `opencode-go/qwen3.8-max` / `gpt-6-luna` *(only if Founder instructs)* |
+| **Research & Product Fit** (`compass`, `herald`) | `antigravity` (synthesis) + `opencode-go/deepseek-v4.1-flash` (bulk) | `opencode-go/qwen3.8-flash` | `opencode-go/kimi-k3.1-pro` *(only if Founder instructs)* |
+| **Hard Security / Crypto / OS / Red-Teaming** (`sentinel`, `#20/#24/#25`) | `claude` (Sonnet / Opus, strictly harnessed, weekly `< 70%`) | `opencode-go/qwen3.8-flash` | `opencode-go/kimi-k3.1-pro` *(only if Founder instructs)* |
 | **Emergency Only** | `codex` | — | No paid subscription; keep idle |
 
 ## 3. Automated Circuit Breakers (Enforced by `.factory/scripts/budget-guard.mjs`)

@@ -50,3 +50,9 @@
 - **Root Cause:** Single-purpose worker spec with explicit `ALLOWED_PATHS`, fast `--quick` local gauntlet in the worker loop, and full deterministic gauntlet in `uno`.
 - **Permanent Rule:** Keep worker specs tight and disjoint; run `verify-pr.mjs --quick` inside worker loops and full `verify-pr.mjs` inside `uno` before Founder Gate.
 - **Automated Guard:** Yes (`.factory/scripts/verify-pr.mjs`).
+
+### L-007 · 2026-12-19 · Flash-First OpenCode Subagent Discipline
+- **Trigger:** Running 3 heavy planning subagents + 3 heavy parallel coding workers (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`) exhausted OpenCode Go Plus's 5-hour session window (100%) mid-bounce on PR #43, while `deepseek-v4.1-flash` completed PR #41 cleanly at low burn.
+- **Root Cause:** Defaulting OpenCode subagents to heavy/pro models instead of Flash pools.
+- **Permanent Rule:** NEVER use heavy usage-consumption OpenCode models (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, `kimi-k3.1-pro`, `qwen3.8-max`, `gpt-6-luna`) on subagents/workers unless explicitly instructed by the Founder; default all OpenCode workers to lightweight Flash models (`deepseek-v4.1-flash`, `glm-5.3-flash`, `qwen3.8-flash`, `minimax-m3.1-flash`).
+- **Automated Guard:** Partial (documented in `DECISIONS.md`, `BUDGET.md`, `chief.md`, `architect.md`; enforce in `dag-engine.mjs` in Wave 2).

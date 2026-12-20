@@ -75,7 +75,7 @@
       "status": "APPROVED",
       "wave": 2,
       "dependsOn": ["H1-ORACLE", "E6-19"],
-      "model": "opencode-go/qwen4-max",
+      "model": "opencode-go/deepseek-v4.1-flash",
       "allowedPaths": ["packages/remediation-harness/**", "packages/verifier-kernel/**"],
       "fileLocks": ["packages/remediation-harness/src/proposer.ts", "packages/verifier-kernel/src/schemas.ts"],
       "summary": "Remove model-controlled declaredNewCommands from CandidateProposalSchema; require signed operator CommandAllowlist (Harness Audit Finding #3)"
@@ -87,7 +87,7 @@
       "status": "APPROVED",
       "wave": 2,
       "dependsOn": ["H1-GUARDS-F2"],
-      "model": "opencode-go/glm-5.4",
+      "model": "opencode-go/glm-5.3-flash",
       "allowedPaths": [".factory/**"],
       "fileLocks": [".factory/scripts/verify-pr.mjs", ".factory/scripts/precheck.mjs"],
       "summary": "Harden verify-pr.mjs (stop skipping .factory/, self-hash pin, verified freeze-tag gate on --allow-ir, signed verdict) & remove unauthenticated --force bypass in precheck.mjs (Harness Audit Finding #1/#8)"
