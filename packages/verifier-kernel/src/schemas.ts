@@ -269,25 +269,19 @@ function vendorFamily(vendor: string): string | null {
 
 /**
  * The canonical family of a model id, or null when the id pins no known family.
- * Hosted-model spellings (`us.anthropic.claude-sonnet-4-…`, `openai/gpt-4o`) are reduced to
- * the segment that names the family.
+ * Hosted-model spellings (`us.anthropic.claude-sonnet-4-…`, `openai/gpt-4o`) and OpenAI
+ * fine-tune ids (`ft:gpt-4o-mini:org::abc`) are reduced to the segment that names the family.
  */
 function modelFamily(modelId: string): string | null {
   const id = modelId.trim().toLowerCase();
   const candidates = new Set<string>([id]);
-  let rest = id;
-  for (;;) {
-    const slash = rest.lastIndexOf('/');
-    if (slash < 0) break;
-    rest = rest.slice(slash + 1);
-    candidates.add(rest);
-  }
-  for (const c of [...candidates]) {
-    const parts = c.split('.');
-    for (let i = 0; i < parts.length; i += 1) {
-      candidates.add(parts.slice(i).join('.'));
-      candidates.add(parts[i]!);
-    }
+  for (const seg of id.split(/[./:]/)) if (seg) candidates.add(seg);
+  for (let i = 0; i < id.length; i += 1) {
+    if (id[i] !== '/' && id[i] !== '.' && id[i] !== ':') continue;
+    const tail = id.slice(i + 1);
+    if (tail) candidates.add(tail);
+    const head = tail.split(/[./:]/)[0];
+    if (head) candidates.add(head);
   }
   for (const c of candidates) {
     for (const [re, family] of MODEL_PREFIX_FAMILIES) if (re.test(c)) return family;
@@ -322,24 +316,19 @@ function familyViolationReason(critic: ModelIdentity, proposer: ModelIdentity): 
   const proposerFamily = canonicalModelFamily(proposer);
   if (criticFamily === proposerFamily) return `share model family "${criticFamily}"`;
 
-  const criticModel = modelFamily(critic.modelId);
-  const proposerModel = modelFamily(proposer.modelId);
-  const sharedModel = criticModel !== null && criticModel === proposerModel ? criticModel : null;
-
-  // The same attested endpoint (or tenant) serving the same model family: one provider behind
-  // two vendor strings.
+  // The same attested endpoint or tenant is a violation on its own: one provider behind two
+  // names cannot grade itself, whatever the model ids say.
   const criticOrigin = endpointOrigin(critic);
   const proposerOrigin = endpointOrigin(proposer);
-  if (criticOrigin && criticOrigin === proposerOrigin && sharedModel) {
-    return `share endpoint origin "${criticOrigin}" and model family "${sharedModel}"`;
-  }
+  if (criticOrigin && criticOrigin === proposerOrigin) return `share endpoint origin "${criticOrigin}"`;
   const criticTenant = tenantHash(critic);
   const proposerTenant = tenantHash(proposer);
-  if (criticTenant && criticTenant === proposerTenant && sharedModel) {
-    return `share tenant and model family "${sharedModel}"`;
-  }
+  if (criticTenant && criticTenant === proposerTenant) return `share tenant "${criticTenant}"`;
+
   // Distinct vendor strings, but the model ids pin the same family.
-  if (sharedModel) return `share model family "${sharedModel}"`;
+  const criticModel = modelFamily(critic.modelId);
+  const proposerModel = modelFamily(proposer.modelId);
+  if (criticModel !== null && criticModel === proposerModel) return `share model family "${criticModel}"`;
   return null;
 }
 

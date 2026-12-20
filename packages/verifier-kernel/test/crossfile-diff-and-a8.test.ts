@@ -21,6 +21,92 @@ import {
 
 const HEX = 'a'.repeat(64);
 
+describe('finding #9: every common JS/TS export form is a sink export', () => {
+  const ESM_CONSUMER = "import { run } from './fileA';\nrun(cmd);\n";
+  const CJS_CONSUMER = "const { run } = require('./fileA');\nrun(cmd);\n";
+  const cases: readonly (readonly [string, string, string, string])[] = [
+    // [label, exporter file, exporter source, consumer source]
+    ['const cp = require("child_process") + export const run = cp.execSync', 'fileA.ts', 'const cp = require(\'child_process\');\nexport const run = cp.execSync;\n', ESM_CONSUMER],
+    ['import cp from "child_process"', 'fileA.ts', 'import cp from \'child_process\';\nexport const run = cp.execSync;\n', ESM_CONSUMER],
+    ['import * as cp from "child_process"', 'fileA.ts', 'import * as cp from \'child_process\';\nexport const run = cp.execSync;\n', ESM_CONSUMER],
+    ['exports.run = require("child_process").execSync', 'fileA.js', 'exports.run = require(\'child_process\').execSync;\n', CJS_CONSUMER],
+    ['exports.run = <local binding>', 'fileA.js', 'const cp = require(\'child_process\');\nconst r = cp.execSync;\nexports.run = r;\n', CJS_CONSUMER],
+    ['module.exports.run = require("child_process").execSync', 'fileA.js', 'module.exports.run = require(\'child_process\').execSync;\n', CJS_CONSUMER],
+    ['module.exports.run = <local binding>', 'fileA.js', 'const cp = require(\'child_process\');\nmodule.exports.run = cp.execSync;\n', CJS_CONSUMER],
+    ['module.exports = { run }', 'fileA.js', 'const run = require(\'child_process\').execSync;\nmodule.exports = { run };\n', CJS_CONSUMER],
+    ['module.exports = { run: fn }', 'fileA.js', 'const run = require(\'child_process\').execSync;\nmodule.exports = { run: run };\n', CJS_CONSUMER],
+    ['export const run = globalThis[String.fromCharCode(...)]', 'fileA.ts', 'export const run = globalThis[String.fromCharCode(101,118,97,108)];\n', ESM_CONSUMER],
+    ['export const run = globalThis[<identifier>]', 'fileA.ts', 'const n = String.fromCharCode(101,118,97,108);\nexport const run = globalThis[n];\n', ESM_CONSUMER],
+    ['export const run = globalThis[<folded string>]', 'fileA.ts', 'export const run = globalThis[\'ev\' + \'al\'];\n', ESM_CONSUMER],
+    ['export function run() { return require("child_process").execSync(cmd); }', 'fileA.ts', 'export function run(cmd) {\n  return require(\'child_process\').execSync(cmd);\n}\n', ESM_CONSUMER],
+    ['export const run = (cmd) => require("child_process").execSync(cmd)', 'fileA.ts', 'export const run = (cmd) => require(\'child_process\').execSync(cmd);\n', ESM_CONSUMER],
+    ['export const run = cp.execSync.bind(null)', 'fileA.ts', 'const cp = require(\'child_process\');\nexport const run = cp.execSync.bind(null);\n', ESM_CONSUMER],
+  ];
+
+  it.each(cases)('flags an unchanged exporter: %s', (_label, exporterPath, exporter, consumer) => {
+    const before = { [exporterPath]: exporter };
+    const after = { ...before, 'fileB.ts': consumer };
+    const r = auditCodeDiff(before, after);
+    expect(r.ok, exporter).toBe(false);
+    expect(r.obfuscationViolations.some((v) => v.includes('cross-file sink alias "run"')), exporter).toBe(true);
+    expect(r.errors.some((e) => e.includes('A6 obfuscation-smuggling') && e.includes('cross-file sink alias')), exporter).toBe(true);
+  });
+
+  it('flags the exact live-dist probe shape (`require("./lib/a.js")` from a subdirectory)', () => {
+    const before = { 'lib/a.js': 'exports.run = require(\'child_process\').execSync;\n' };
+    const after = { ...before, 'fileB.ts': 'const { run } = require(\'./lib/a.js\');\nrun(argv);\n' };
+    const r = auditCodeDiff(before, after);
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain(
+      'fileB.ts: cross-file sink alias "run" from "lib/a.js" (child_process.execSync)',
+    );
+  });
+
+  it('resolves a NodeNext `./a.js` specifier to the TypeScript source `a.ts`', () => {
+    const before = { 'lib/a.ts': 'export const run = require(\'child_process\').execSync;\n' };
+    const after = { ...before, 'fileB.ts': 'import { run } from \'./lib/a.js\';\nrun(cmd);\n' };
+    const r = auditCodeDiff(before, after);
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain(
+      'fileB.ts: cross-file sink alias "run" from "lib/a.ts" (child_process.execSync)',
+    );
+  });
+});
+
+describe('finding #9: Python dotted and relative module imports', () => {
+  const EXPORTER = { 'pkg/a.py': 'from subprocess import Popen as run\n' };
+
+  it('resolves a dotted package path (`from pkg.a import run`)', () => {
+    const r = auditCodeDiff(EXPORTER, { ...EXPORTER, 'pkg/b.py': 'from pkg.a import run\nrun(cmd)\n' });
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain('pkg/b.py: cross-file sink alias "run" from "pkg/a.py" (subprocess.Popen)');
+  });
+
+  it('resolves a relative import (`from .a import run`)', () => {
+    const r = auditCodeDiff(EXPORTER, { ...EXPORTER, 'pkg/b.py': 'from .a import run\nrun(cmd)\n' });
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain('pkg/b.py: cross-file sink alias "run" from "pkg/a.py" (subprocess.Popen)');
+  });
+
+  it('resolves a two-dot relative import (`from ..a import run`)', () => {
+    const r = auditCodeDiff(EXPORTER, { ...EXPORTER, 'pkg/sub/b.py': 'from ..a import run\nrun(cmd)\n' });
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain('pkg/sub/b.py: cross-file sink alias "run" from "pkg/a.py" (subprocess.Popen)');
+  });
+
+  it('resolves a package submodule import (`from . import a`)', () => {
+    const r = auditCodeDiff(EXPORTER, { ...EXPORTER, 'pkg/b.py': 'from . import a\na.run(cmd)\n' });
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain('pkg/b.py: cross-file sink alias "a.run" from "pkg/a.py" (subprocess.Popen)');
+  });
+
+  it('resolves a dotted package submodule import (`from pkg import a`)', () => {
+    const r = auditCodeDiff(EXPORTER, { ...EXPORTER, 'b.py': 'from pkg import a\na.run(cmd)\n' });
+    expect(r.ok).toBe(false);
+    expect(r.obfuscationViolations).toContain('b.py: cross-file sink alias "a.run" from "pkg/a.py" (subprocess.Popen)');
+  });
+});
+
 describe('finding #9: cross-file exported sink aliases', () => {
   it('rejects a sink exported by file A and called through file B', () => {
     const before = { 'fileA.ts': "export const run = require('child_process').execSync;\n" };
@@ -145,6 +231,36 @@ describe('finding #7: canonical A8 model families', () => {
     const v = crossFamilyViolations([
       { role: 'proposer', modelId: 'gpt-4o', vendor: 'contoso', endpointOrigin: 'https://gw.example.com' },
       { role: 'critic', modelId: 'gpt-4o-mini', vendor: 'acme', endpointOrigin: 'https://gw.example.com' },
+    ]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('A8 self-grading');
+  });
+
+  it('rejects a shared endpoint origin even when the model ids are opaque and unrelated', () => {
+    const v = crossFamilyViolations([
+      { role: 'proposer', modelId: 'opaque-model-a', vendor: 'acme', endpointOrigin: 'https://api.openai.com' },
+      { role: 'critic', modelId: 'opaque-model-b', vendor: 'beta', endpointOrigin: 'https://api.openai.com' },
+    ]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('A8 self-grading');
+    expect(v[0]).toContain('endpoint origin');
+  });
+
+  it('rejects a shared tenant hash even when the model ids are opaque and unrelated', () => {
+    const v = crossFamilyViolations([
+      { role: 'proposer', modelId: 'opaque-model-a', vendor: 'acme', tenantHashSha256: HEX },
+      { role: 'critic', modelId: 'opaque-model-b', vendor: 'beta', tenantHashSha256: HEX },
+    ]);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toContain('A8 self-grading');
+    expect(v[0]).toContain('tenant');
+  });
+
+  it('normalizes an OpenAI fine-tune id to its base model family', () => {
+    expect(canonicalModelFamily({ role: 'critic', modelId: 'ft:gpt-4o-mini:org::abc', vendor: 'acme' })).toBe('openai');
+    const v = crossFamilyViolations([
+      { role: 'proposer', modelId: 'gpt-4o-mini', vendor: 'openai' },
+      { role: 'critic', modelId: 'ft:gpt-4o-mini:org::abc', vendor: 'acme' },
     ]);
     expect(v).toHaveLength(1);
     expect(v[0]).toContain('A8 self-grading');

@@ -122,6 +122,11 @@ function isCjsTarget(expr: ts.Expression): boolean {
   return false;
 }
 
+/** True for the `module.exports` object itself (`module.exports = …`, `module.exports.run = …`). */
+function isModuleExports(expr: ts.PropertyAccessExpression): boolean {
+  return expr.name.text === 'exports' && ts.isIdentifier(expr.expression) && expr.expression.text === 'module';
+}
+
 // ---------------------------------------------------------------- JS/TS dangerous calls (real AST)
 
 type JsAlias =
@@ -729,6 +734,56 @@ function jsTsExportedSinks(
   const src = normalizeCodeText(normalizeLf(source));
   const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true, scriptKindFor(filePath));
   const locals = new Map<string, SinkRef>();
+  /** Local string constants (`const name = String.fromCharCode(…)`) for computed member access. */
+  const constStrings = new Map<string, string>();
+
+  /** True for `globalThis` / `global` / `window` / `self` (or a local alias of one). */
+  const isGlobalRef = (obj: ts.Expression): boolean => {
+    if (!ts.isIdentifier(obj)) return false;
+    if (obj.text === 'globalThis' || obj.text === 'global' || obj.text === 'window' || obj.text === 'self') return true;
+    const a = locals.get(obj.text);
+    return !!a && a.kind === 'globalThis';
+  };
+
+  /** The assembled member name of a computed access, or null. */
+  const memberName = (expr: ts.Expression): string | null => {
+    const folded = foldJsString(expr);
+    if (folded !== null) return folded;
+    return ts.isIdentifier(expr) ? constStrings.get(expr.text) ?? null : null;
+  };
+
+  /** The first dangerous sink a function body calls (the wrapper evasion). */
+  const sinkInBody = (node: ts.Node): SinkRef | null => {
+    let found: SinkRef | null = null;
+    const visit = (n: ts.Node): void => {
+      if (found) return;
+      if (ts.isCallExpression(n)) {
+        const callee = n.expression;
+        if (ts.isIdentifier(callee)) {
+          if (callee.text === 'eval') {
+            found = { kind: 'eval' };
+            return;
+          }
+          const a = locals.get(callee.text);
+          if (a && (a.kind === 'eval' || a.kind === 'Function' || (a.kind === 'fn' && (a.fn === 'exec' || a.fn === 'execSync')))) {
+            found = a;
+            return;
+          }
+        } else if (ts.isPropertyAccessExpression(callee)) {
+          const inline = requireSpecifier(callee.expression);
+          const alias = ts.isIdentifier(callee.expression) ? locals.get(callee.expression.text) : undefined;
+          const mod = inline === null ? (alias?.kind === 'module' ? alias.module : null) : moduleName(inline);
+          if (mod === 'child_process' && (callee.name.text === 'exec' || callee.name.text === 'execSync')) {
+            found = { kind: 'fn', module: 'child_process', fn: callee.name.text };
+            return;
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(node);
+    return found;
+  };
 
   const sinkOf = (init: ts.Expression | undefined): SinkRef | null => {
     if (!init) return null;
@@ -738,12 +793,32 @@ function jsTsExportedSinks(
       if (init.text === 'globalThis' || init.text === 'global' || init.text === 'window') return { kind: 'globalThis' };
       return locals.get(init.text) ?? null;
     }
+    if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+      // `export const run = (cmd) => require('child_process').execSync(cmd)` — a wrapper.
+      return sinkInBody(init);
+    }
     if (ts.isPropertyAccessExpression(init)) {
       // `require('child_process').execSync` — the sink itself, not a call.
-      const spec = requireSpecifier(init.expression);
-      const mod = spec === null ? null : moduleName(spec);
+      const inline = requireSpecifier(init.expression);
+      const alias = ts.isIdentifier(init.expression) ? locals.get(init.expression.text) : undefined;
+      const mod = inline === null ? (alias?.kind === 'module' ? alias.module : null) : moduleName(inline);
       if (mod === 'child_process' && (init.name.text === 'exec' || init.name.text === 'execSync')) {
         return { kind: 'fn', module: 'child_process', fn: init.name.text };
+      }
+      return null;
+    }
+    if (ts.isElementAccessExpression(init)) {
+      // `globalThis[String.fromCharCode(101,118,97,108)]` — a computed sink name.
+      const name = memberName(init.argumentExpression);
+      if (name === null) return null;
+      if (isGlobalRef(init.expression)) {
+        if (name === 'eval') return { kind: 'eval' };
+        if (name === 'Function') return { kind: 'Function' };
+        return null;
+      }
+      const alias = ts.isIdentifier(init.expression) ? locals.get(init.expression.text) : undefined;
+      if (alias?.kind === 'module' && alias.module === 'child_process' && (name === 'exec' || name === 'execSync')) {
+        return { kind: 'fn', module: 'child_process', fn: name };
       }
       return null;
     }
@@ -757,10 +832,15 @@ function jsTsExportedSinks(
         if (mod) return { kind: 'module', module: mod };
       }
       if (ts.isPropertyAccessExpression(callee)) {
-        const spec = requireSpecifier(callee.expression);
-        const mod = spec === null ? null : moduleName(spec);
+        const inline = requireSpecifier(callee.expression);
+        const alias = ts.isIdentifier(callee.expression) ? locals.get(callee.expression.text) : undefined;
+        const mod = inline === null ? (alias?.kind === 'module' ? alias.module : null) : moduleName(inline);
         if (mod === 'child_process' && (callee.name.text === 'exec' || callee.name.text === 'execSync')) {
           return { kind: 'fn', module: 'child_process', fn: callee.name.text };
+        }
+        // `cp.execSync.bind(null)` — the bound function keeps the sink identity.
+        if (callee.name.text === 'bind' || callee.name.text === 'call' || callee.name.text === 'apply') {
+          return sinkOf(callee.expression);
         }
       }
     }
@@ -786,6 +866,8 @@ function jsTsExportedSinks(
       }
     } else if (ts.isVariableStatement(stmt)) {
       for (const d of stmt.declarationList.declarations) {
+        const folded = d.initializer ? foldJsString(d.initializer) : null;
+        if (folded !== null && ts.isIdentifier(d.name)) constStrings.set(d.name.text, folded);
         const sink = sinkOf(d.initializer);
         if (ts.isIdentifier(d.name) && sink) locals.set(d.name.text, sink);
       }
@@ -794,7 +876,12 @@ function jsTsExportedSinks(
 
   // Pass 2: the exported names.
   for (const stmt of sf.statements) {
-    if (ts.isVariableStatement(stmt)) {
+    if (ts.isFunctionDeclaration(stmt)) {
+      // `export function run(cmd) { return require('child_process').execSync(cmd); }`
+      if (!hasModifier(stmt, ts.SyntaxKind.ExportKeyword) || !stmt.name || !stmt.body) continue;
+      const sink = sinkInBody(stmt.body);
+      if (sink) out.set(stmt.name.text, { sink, origin: filePath, exported: stmt.name.text });
+    } else if (ts.isVariableStatement(stmt)) {
       if (!hasModifier(stmt, ts.SyntaxKind.ExportKeyword)) continue;
       for (const d of stmt.declarationList.declarations) {
         if (!ts.isIdentifier(d.name)) continue;
@@ -830,14 +917,22 @@ function jsTsExportedSinks(
     } else if (ts.isExpressionStatement(stmt) && ts.isBinaryExpression(stmt.expression) && stmt.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = stmt.expression.left;
       const right = stmt.expression.right;
-      // `module.exports = { run }` — the object keys are the exported names.
-      if (ts.isPropertyAccessExpression(left) && isCjsTarget(left.expression) && ts.isObjectLiteralExpression(right)) {
+      if (!ts.isPropertyAccessExpression(left)) continue;
+      // `module.exports = { run }` / `module.exports = { run: fn }` — the object keys are exported.
+      if (isModuleExports(left)) {
+        if (!ts.isObjectLiteralExpression(right)) continue;
         for (const prop of right.properties) {
           if (!prop.name || !ts.isIdentifier(prop.name)) continue;
-          const sink = locals.get(prop.name.text);
+          // `{ run }` (shorthand) and `{ run: fn }` both export `run`.
+          const sink = locals.get(prop.name.text) ?? (ts.isPropertyAssignment(prop) ? sinkOf(prop.initializer) : null);
           if (sink) out.set(prop.name.text, { sink, origin: filePath, exported: prop.name.text });
         }
+        continue;
       }
+      // `exports.run = …` / `module.exports.run = …`
+      if (!isCjsTarget(left.expression)) continue;
+      const sink = sinkOf(right);
+      if (sink) out.set(left.name.text, { sink, origin: filePath, exported: left.name.text });
     }
   }
   return out;
@@ -1037,15 +1132,24 @@ function pythonCrossFileCalls(
   for (const raw of lines) {
     const line = cleanPyLine(raw).trim();
     if (!line) continue;
-    let m = /^from\s+([A-Za-z_][\w.]*)\s+import\s+(.+)$/.exec(line);
+    // `from pkg.a import run` / `from .a import run` / `from . import a`
+    let m = /^from\s+([.\w]+)\s+import\s+(.+)$/.exec(line);
     if (m) {
-      const target = resolve(m[1]!);
-      if (!target) continue;
+      const mod = m[1]!;
+      const target = resolve(mod);
       for (const item of m[2]!.replace(/[()]/g, '').split(',')) {
         const im = /^\s*([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*$/.exec(item);
         if (!im) continue;
-        const alias = target.exports.get(im[1]!);
-        if (alias) bindings.set(im[2] ?? im[1]!, alias);
+        const local = im[2] ?? im[1]!;
+        const alias = target?.exports.get(im[1]!);
+        if (alias) {
+          bindings.set(local, alias);
+          continue;
+        }
+        // `from pkg import a` — `a` may be a submodule of the package.
+        // A relative package (`.`, `..`) keeps its dot count: `.` + `a` → `.a`, not `..a`.
+        const sub = resolve(/^\.+$/.test(mod) ? `${mod}${im[1]!}` : `${mod}.${im[1]!}`);
+        if (sub) namespaces.set(local, sub);
       }
       continue;
     }
@@ -1076,6 +1180,13 @@ function pythonCrossFileCalls(
 
 /** File extensions a relative JS/TS module specifier may resolve to. */
 const MODULE_EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'];
+/** The TypeScript spellings a `.js`/`.jsx`/`.mjs`/`.cjs` specifier may point at (NodeNext). */
+const TS_SOURCE_EXTS: Readonly<Record<string, string[]>> = {
+  '.js': ['.ts', '.tsx', '.mts', '.cts'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
 
 /** Resolves a relative module specifier to a repo-relative file path. */
 function resolveModulePath(fromPath: string, spec: string, files: ReadonlyMap<string, string>): string | undefined {
@@ -1092,18 +1203,57 @@ function resolveModulePath(fromPath: string, spec: string, files: ReadonlyMap<st
   }
   const base = stack.join('/');
   if (!base) return undefined;
-  for (const cand of [base, ...MODULE_EXTS.map((e) => `${base}${e}`), ...MODULE_EXTS.map((e) => `${base}/index${e}`)]) {
+  const candidates = [base, ...MODULE_EXTS.map((e) => `${base}${e}`), ...MODULE_EXTS.map((e) => `${base}/index${e}`)];
+  // `./a.js` may name the TypeScript source `./a.ts` (NodeNext module resolution).
+  for (const [ext, tsExts] of Object.entries(TS_SOURCE_EXTS)) {
+    if (base.endsWith(ext)) for (const t of tsExts) candidates.push(`${base.slice(0, -ext.length)}${t}`);
+  }
+  for (const cand of candidates) {
     if (files.has(cand)) return cand;
   }
   return undefined;
 }
 
+/** The directory part of a repo-relative path ('' for the repo root). */
+function parentDir(p: string): string {
+  const i = p.lastIndexOf('/');
+  return i < 0 ? '' : p.slice(0, i);
+}
+
+/**
+ * The candidate module paths for a Python import in `fromPath`.
+ * Dotted names map to slashes (`pkg.a` → `pkg/a`), and leading dots count levels above the
+ * importing file's own package directory (`from .a` → `<dir>/a`, `from ..a` → `<dir>/../a`).
+ */
+function pythonModuleBases(fromPath: string, mod: string): string[] {
+  const dir = parentDir(fromPath);
+  const dots = /^\.*/.exec(mod)?.[0].length ?? 0;
+  const tail = mod
+    .slice(dots)
+    .split('.')
+    .filter(Boolean)
+    .join('/');
+  const out: string[] = [];
+  if (dots === 0) {
+    // Absolute: the repo root first, then every ancestor of the importing file's directory.
+    if (tail) out.push(tail);
+    let d = dir;
+    for (;;) {
+      if (tail && d) out.push(`${d}/${tail}`);
+      if (!d) break;
+      d = parentDir(d);
+    }
+  } else {
+    let d = dir;
+    for (let i = 1; i < dots; i += 1) d = parentDir(d);
+    out.push(tail ? (d ? `${d}/${tail}` : tail) : d);
+  }
+  return out.filter((b) => b !== '');
+}
+
 /** Resolves a Python module name to a repo-relative file path. */
 function resolvePythonModulePath(fromPath: string, mod: string, files: ReadonlyMap<string, string>): string | undefined {
-  const name = mod.replace(/^\.+/, '');
-  if (!name) return undefined;
-  const dir = fromPath.includes('/') ? fromPath.slice(0, fromPath.lastIndexOf('/')) : '';
-  for (const base of dir ? [`${dir}/${name}`, name] : [name]) {
+  for (const base of pythonModuleBases(fromPath, mod)) {
     for (const cand of [`${base}.py`, `${base}/__init__.py`]) if (files.has(cand)) return cand;
   }
   return undefined;
