@@ -55,4 +55,10 @@
 - **Trigger:** Running 3 heavy planning subagents + 3 heavy parallel coding workers (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`) exhausted OpenCode Go Plus's 5-hour session window (100%) mid-bounce on PR #43, while `deepseek-v4.1-flash` completed PR #41 cleanly at low burn.
 - **Root Cause:** Defaulting OpenCode subagents to heavy/pro models instead of Flash pools.
 - **Permanent Rule:** NEVER use heavy usage-consumption OpenCode models (`deepseek-v4-pro`, `qwen4-max`, `glm-5.4`, `kimi-k3.1-pro`, `qwen3.8-max`, `gpt-6-luna`) on subagents/workers unless explicitly instructed by the Founder; default all OpenCode workers to lightweight Flash models (`deepseek-v4.1-flash`, `glm-5.3-flash`, `qwen3.8-flash`, `minimax-m3.1-flash`).
-- **Automated Guard:** Partial (documented in `DECISIONS.md`, `BUDGET.md`, `chief.md`, `architect.md`; enforce in `dag-engine.mjs` in Wave 2).
+- **Automated Guard:** Yes (`.factory/scripts/dag-engine.mjs`).
+
+### L-008 · 2026-12-20 · Never Use `@botname` Mentions on GitHub
+- **Trigger:** Writing `@Herald` (or `@uno` / `@chief` / `@compass` / `@architect` / `@sentinel`) in GitHub PR/issue text pings unrelated real GitHub accounts (e.g., `github.com/Herald`).
+- **Root Cause:** Using `@` prefixes for internal Orca bot names in GitHub Markdown.
+- **Permanent Rule:** NEVER prefix Orca bot names with `@` in GitHub PR descriptions, comments, issues, or commits — always wrap them in backticks without `@` (e.g. `` `herald` ``, `` `uno` ``, `` `chief` ``, `` `architect` ``, `` `sentinel` ``, `` `compass` ``).
+- **Automated Guard:** No (enforced in bot charters and worker specs).

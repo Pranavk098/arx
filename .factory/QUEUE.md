@@ -5,17 +5,17 @@
 
 ---
 
-## Next Sprint Batch: Sprint 2 (`v2.1.x`) — Harness Confinement, Egress & Watchman v5 Safekeeping (`PROPOSED` — Awaiting Founder Approval)
-**Manifest:** `.factory/sprints/sprint-02.json` · **Plan Ref:** `docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4
+## Active Sprint: Sprint 2 (`v2.1.0`) — Harness Confinement, Egress & Watchman v5 Safekeeping
+**Approved:** 2026-12-20 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-02.json`; `v2.1.0` release held until Sprint 2 completes)
 
 | ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `H2-HOME` | — | 2A | **PROPOSED** | W1 | `opencode-go/deepseek-v4.1-flash` | `packages/remediation-harness/**` | Audit Finding #4: isolate `HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` with decoy tree in `host-isolated` remediation mode + refuse unsafe fixtures |
-| `H2-IPV6-EGRESS` | — | 2A | **PROPOSED** | W1 | `opencode-go/glm-5.3-flash` | `packages/sandbox/src/egress-proxy.ts`, `packages/cedar-proxy/src/network-guard.ts` | Audit Finding #6: full IPv6-transition encodings (6to4/Teredo/NAT64/`::ffff:0:`) + post-DNS re-check + 1,000-URL egress probe corpus |
-| `H2-RING3-FW` | — | 2A | **PROPOSED** | W1 | `opencode-go/qwen3.8-flash` | `packages/cedar-proxy/src/response-firewall.ts`, `packages/cedar-proxy/src/stdio-proxy.ts` | Audit Finding #10: cross-line sliding injection window + `resources/read` & notifications firewall + explicit opt-in for `sampling/createMessage` |
-| `H2-CROSSFILE-DIFF` | — | 2A | **PROPOSED** | W1 | `opencode-go/minimax-m3.1-flash` | `packages/verifier-kernel/**` | Audit Findings #7 & #9: cross-file alias/export symbol table & `fromCharCode`/`chr()` detection in diff-guard + canonical attested A8 vendor-family normalization |
-| `H2-WATCHMAN-V5` | — | 2B | **PROPOSED** | W2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/watchman/**`, `packages/verifier-kernel/test/**` | Watchman v5 adversarial safekeeping gate: ≥500 sink-mutation corpus (`0` false-ACCEPT), ≥200 forged `FindingProof` tests (`0` false-ACCEPT) & ratcheted `releaseGate` |
-| `E6-MCP26` | — | 2C | **PROPOSED** | W2 | `architect` bake-off → `opencode-go/glm-5.3-flash` | `packages/cedar-proxy/**`, `packages/mcp-ingest/**` | MCP `2026-07-28` stateless core support (`server/discover`, `Mcp-Method`/`Mcp-Name` gating, RFC 9207 `iss` & RFC 8707 `aud`) |
+| `H2-HOME` | — | 2A | **IN_PROGRESS** | W1 | `opencode-go/deepseek-v4.1-flash` | `packages/remediation-harness/**` | Audit Finding #4: isolate `HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` with decoy tree in `host-isolated` remediation mode + refuse unsafe fixtures |
+| `H2-IPV6-EGRESS` | — | 2A | **IN_PROGRESS** | W1 | `opencode-go/glm-5.3-flash` | `packages/sandbox/src/egress-proxy.ts`, `packages/cedar-proxy/src/network-guard.ts` | Audit Finding #6: full IPv6-transition encodings (6to4/Teredo/NAT64/`::ffff:0:`) + post-DNS re-check + 1,000-URL egress probe corpus |
+| `H2-RING3-FW` | — | 2A | **IN_PROGRESS** | W1 | `opencode-go/qwen3.8-flash` | `packages/cedar-proxy/src/response-firewall.ts`, `packages/cedar-proxy/src/stdio-proxy.ts` | Audit Finding #10: cross-line sliding injection window + `resources/read` & notifications firewall + explicit opt-in for `sampling/createMessage` |
+| `H2-CROSSFILE-DIFF` | — | 2A | **IN_PROGRESS** | W1 | `opencode-go/minimax-m3.1-flash` | `packages/verifier-kernel/**` | Audit Findings #7 & #9: cross-file alias/export symbol table & `fromCharCode`/`chr()` detection in diff-guard + canonical attested A8 vendor-family normalization |
+| `H2-WATCHMAN-V5` | — | 2B | **APPROVED** | W2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/watchman/**`, `packages/verifier-kernel/test/**` | Watchman v5 adversarial safekeeping gate: ≥500 sink-mutation corpus (`0` false-ACCEPT), ≥200 forged `FindingProof` tests (`0` false-ACCEPT) & ratcheted `releaseGate` |
+| `E6-MCP26` | — | 2C | **APPROVED** | W2 (bake-off running) | `architect` Flash bake-off → `opencode-go/glm-5.3-flash` | `packages/cedar-proxy/**`, `packages/mcp-ingest/**` | MCP `2026-07-28` stateless core support (`server/discover`, `Mcp-Method`/`Mcp-Name` gating, RFC 9207 `iss` & RFC 8707 `aud`) |
 
 ---
 
