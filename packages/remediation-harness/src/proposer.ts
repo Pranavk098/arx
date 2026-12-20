@@ -1038,6 +1038,19 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
         : input.isolatedRepoCheck
           ? { regressionCheck: () => input.isolatedRepoCheck!({ repoRoot: skillDir, beforeFiles: over.beforeFiles, afterFiles: over.afterFiles }) }
           : {}),
+      ...(input.afterFindingsCheck
+        ? (() => {
+            let cachedBefore: Promise<boolean> | null = null;
+            return {
+              beforeCheck: () => {
+                if (!cachedBefore) {
+                  cachedBefore = input.afterFindingsCheck!(over.beforeFiles).then((r) => r.afterVerdict === 'FAIL' || !r.ok);
+                }
+                return cachedBefore;
+              },
+            };
+          })()
+        : {}),
       ...(input.counterfactualCheck
         ? { counterfactualCheck: input.counterfactualCheck }
         : input.afterFindingsCheck

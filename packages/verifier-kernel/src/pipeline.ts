@@ -66,6 +66,8 @@ export interface FourGateInput {
   declaredNewCommands?: string[];
   policyPack?: string;
   regressionCheck?: () => Promise<RegressionCheckResult>;
+  /** Mechanical BEFORE=FAIL verification for non-L1 findings not covered by the dual oracle. */
+  beforeCheck?: (finding: FindingProof) => Promise<boolean> | boolean;
   counterfactualCheck?: () => Promise<CounterfactualCheckResult>;
   signer?: BundleSigner;
   /** Scorecard bound into the bundle; a function receives the re-ingested after-IR. */
@@ -217,32 +219,43 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
   const oracleByPath = new Map<string, DualOracleResult>();
   for (const o of dualOracle.oracles) oracleByPath.set(`${o.ruleId}|${o.path}`, o);
 
-  const groundedFindings: Gate1['groundedFindings'] = batch.grounded.map(({ finding, verifiedSha256 }) => {
-    const { ruleId, artifact } = finding;
-    const p = normalizeRelPath(artifact.path);
-    const oracleRule = dualOracleRule(ruleId);
-    const firedBefore = ruleId.startsWith('L1-')
-      ? beforeL1.findings.some(
+  const groundedFindings: Gate1['groundedFindings'] = await Promise.all(
+    batch.grounded.map(async ({ finding, verifiedSha256 }) => {
+      const { ruleId, artifact } = finding;
+      const p = normalizeRelPath(artifact.path);
+      const oracleRule = dualOracleRule(ruleId);
+      let firedBefore = false;
+      if (ruleId.startsWith('L1-')) {
+        firedBefore = beforeL1.findings.some(
           (f) => f.ruleId === ruleId && normalizeRelPath(f.location.path) === p && (f.location.line === undefined || (f.location.line >= artifact.startLine && f.location.line <= artifact.endLine)),
-        )
-      : oracleRule !== null
-        ? oracleByPath.get(`${oracleRule}|${p}`)?.beforeVulnerable === true
-        : input.counterfactualCheck !== undefined;
-    if (!firedBefore) {
-      g1Errors.push(
-        ruleId.startsWith('L1-')
-          ? `${finding.findingId}: ${ruleId} did not fire on the pre-patch artifact at ${p}:${artifact.startLine}-${artifact.endLine} (BEFORE != FAIL)`
-          : oracleRule !== null
-            ? `${finding.findingId}: dual-oracle did not reproduce ${ruleId} on the pre-patch artifact at ${p} (BEFORE != FAIL)`
-            : `${finding.findingId}: non-L1 finding ${ruleId} has no mechanical counterfactual check to confirm it`,
-      );
-    }
-    const baseText = beforeTexts.get(p);
-    if (baseText === undefined || sha256Hex(Buffer.from(baseText, 'utf8')) !== verifiedSha256) {
-      g1Errors.push(`${finding.findingId}: beforeFiles["${p}"] is not the grounded on-disk artifact`);
-    }
-    return { findingId: finding.findingId, ruleId, path: p, verifiedSha256, firedBefore };
-  });
+        );
+      } else if (oracleRule !== null) {
+        firedBefore = oracleByPath.get(`${oracleRule}|${p}`)?.beforeVulnerable === true;
+      } else if (input.beforeCheck !== undefined) {
+        try {
+          firedBefore = (await input.beforeCheck(finding)) === true;
+        } catch {
+          firedBefore = false;
+        }
+      }
+      if (!firedBefore) {
+        g1Errors.push(
+          ruleId.startsWith('L1-')
+            ? `${finding.findingId}: ${ruleId} did not fire on the pre-patch artifact at ${p}:${artifact.startLine}-${artifact.endLine} (BEFORE != FAIL)`
+            : oracleRule !== null
+              ? `${finding.findingId}: dual-oracle did not reproduce ${ruleId} on the pre-patch artifact at ${p} (BEFORE != FAIL)`
+              : input.beforeCheck !== undefined
+                ? `${finding.findingId}: beforeCheck did not reproduce ${ruleId} on the pre-patch artifact at ${p} (BEFORE != FAIL)`
+                : `${finding.findingId}: non-L1 finding ${ruleId} has no mechanical beforeCheck confirming BEFORE=FAIL`,
+        );
+      }
+      const baseText = beforeTexts.get(p);
+      if (baseText === undefined || sha256Hex(Buffer.from(baseText, 'utf8')) !== verifiedSha256) {
+        g1Errors.push(`${finding.findingId}: beforeFiles["${p}"] is not the grounded on-disk artifact`);
+      }
+      return { findingId: finding.findingId, ruleId, path: p, verifiedSha256, firedBefore };
+    }),
+  );
   const droppedFindings = batch.dropped.map(({ finding, errors }) => ({
     findingId: String((finding as { findingId?: unknown } | null)?.findingId ?? '<unparseable>'),
     errors,

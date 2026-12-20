@@ -169,4 +169,98 @@ describe('Gate 2.5 dual-oracle wiring in runFourGateVerification', () => {
     // The new structured Gate 2.5 field round-trips through the frozen proof schema.
     expect(RemediationProofSchema.parse(proof)).toEqual(proof);
   });
+
+  it('Test D (Blocker 2): non-oracle WF-* findings (WF-CROSS-FILE-TAINT-RCE, WF-MISSING-HITL) fail closed at Gate 1 without beforeCheck', async () => {
+    const benign = lines('export function deploy(target: string) {', '  return { ok: true, target };', '}');
+    const { dir, ir, beforeFiles } = await makeFixture(benign);
+    const makeNonOracleFinding = (ruleId: string): FindingProof => ({
+      findingId: `${ruleId}/src/tool.ts:1`,
+      ruleId,
+      witnessType: 'byte-span',
+      artifact: {
+        path: 'src/tool.ts',
+        sha256: sha256Hex(Buffer.from(benign, 'utf8')),
+        startLine: 1,
+        endLine: 1,
+        byteOffset: 0,
+        verbatimExcerpt: benign.split('\n')[0]!,
+      },
+      reproducer: { kind: 'deterministic-check', commandOrCheck: `arx scan --rule ${ruleId} src/tool.ts`, observedOutput: `${ruleId} src/tool.ts:1` },
+      productionRisk: 'rce',
+      controlCitations: [CONTROLS['OWASP-ASI-03']!, CONTROLS['SOC2-CC6.1']!],
+    });
+    const { proof } = await runFourGateVerification({
+      repoRoot: dir,
+      beforeIr: ir,
+      beforeFiles,
+      afterFiles: { 'SKILL.md': SKILL_MD, 'src/tool.ts': benign.replace('ok: true', 'ok: true, audited: true') },
+      findings: [makeNonOracleFinding('WF-CROSS-FILE-TAINT-RCE'), makeNonOracleFinding('WF-MISSING-HITL')],
+      declaredScope: scope(['src/tool.ts']),
+      controlLookup,
+      counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+      signer: { privateKeyPem: keys.privateKeyPem },
+      scorecard: (afterIr) => makeScorecard(afterIr.id),
+      now: NOW,
+    });
+    expect(proof.verdict).toBe('REJECTED');
+    expect(proof.gate1_grounding.passed).toBe(false);
+    expect(proof.gate1_grounding.groundedFindings.every((f) => f.firedBefore === false)).toBe(true);
+    expect(proof.rejectionReasons.some((r) => r.includes('no mechanical beforeCheck confirming BEFORE=FAIL'))).toBe(true);
+  });
+
+  it('Test E (Blocker 2): non-oracle WF-MISSING-HITL rejects when beforeCheck returns false and passes when beforeCheck confirms BEFORE=FAIL', async () => {
+    const before = lines('export function deploy(target: string) {', '  return { ok: true, target };', '}');
+    const after = lines('export function deploy(target: string, confirmed: boolean) {', '  if (!confirmed) throw new Error("approval required");', '  return { ok: true, target };', '}');
+    const { dir, ir, beforeFiles } = await makeFixture(before);
+    const finding: FindingProof = {
+      findingId: 'WF-MISSING-HITL/src/tool.ts:1',
+      ruleId: 'WF-MISSING-HITL',
+      witnessType: 'byte-span',
+      artifact: {
+        path: 'src/tool.ts',
+        sha256: sha256Hex(Buffer.from(before, 'utf8')),
+        startLine: 1,
+        endLine: 1,
+        byteOffset: 0,
+        verbatimExcerpt: before.split('\n')[0]!,
+      },
+      reproducer: { kind: 'deterministic-check', commandOrCheck: 'arx scan --rule WF-MISSING-HITL src/tool.ts', observedOutput: 'WF-MISSING-HITL src/tool.ts:1' },
+      productionRisk: 'rce',
+      controlCitations: [CONTROLS['OWASP-ASI-03']!, CONTROLS['SOC2-CC6.1']!],
+    };
+
+    const failRun = await runFourGateVerification({
+      repoRoot: dir,
+      beforeIr: ir,
+      beforeFiles,
+      afterFiles: { 'SKILL.md': SKILL_MD, 'src/tool.ts': after },
+      findings: [finding],
+      declaredScope: scope(['src/tool.ts']),
+      controlLookup,
+      beforeCheck: async () => false,
+      counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+      signer: { privateKeyPem: keys.privateKeyPem },
+      scorecard: (afterIr) => makeScorecard(afterIr.id),
+      now: NOW,
+    });
+    expect(failRun.proof.verdict).toBe('REJECTED');
+    expect(failRun.proof.gate1_grounding.groundedFindings[0]!.firedBefore).toBe(false);
+
+    const passRun = await runFourGateVerification({
+      repoRoot: dir,
+      beforeIr: ir,
+      beforeFiles,
+      afterFiles: { 'SKILL.md': SKILL_MD, 'src/tool.ts': after },
+      findings: [finding],
+      declaredScope: scope(['src/tool.ts']),
+      controlLookup,
+      beforeCheck: async () => true,
+      counterfactualCheck: async () => ({ ok: true, afterVerdict: 'PASS', nonZeroExitTrials: 0 }),
+      signer: { privateKeyPem: keys.privateKeyPem },
+      scorecard: (afterIr) => makeScorecard(afterIr.id),
+      now: NOW,
+    });
+    expect(passRun.proof.verdict).toBe('VERIFIED');
+    expect(passRun.proof.gate1_grounding.groundedFindings[0]!.firedBefore).toBe(true);
+  });
 });
