@@ -5,7 +5,9 @@
  * TimeStampReq construction, HTTPS TimeStampResp submission over FetchLike,
  * DSSE envelope timestamping, and 100% offline cryptographic verification of
  * CMS SignedData / TSTInfo / SignerInfo tokens with fail-closed trust-anchor,
- * validity-window, and id-kp-timeStamping EKU enforcement.
+ * validity-window, critical id-kp-timeStamping EKU (RFC 3161 §2.3), RFC 5816
+ * ESSCertID/ESSCertIDv2 signing-certificate binding, and CA BasicConstraints
+ * pathLenConstraint enforcement.
  */
 import { createHash, randomBytes, timingSafeEqual, verify, X509Certificate } from 'node:crypto';
 import type { DsseEnvelope } from '@arx-sec/attest';
@@ -85,7 +87,10 @@ export interface VerifyRfc3161Options {
   expectedNonce?: bigint | string;
   /** Optional TSA policy OID expected in TSTInfo.policy. */
   expectedPolicyOid?: string;
-  /** Require id-kp-timeStamping (1.3.6.1.5.5.7.3.8) Extended Key Usage on the TSA cert. Defaults to true. */
+  /**
+   * Require a critical id-kp-timeStamping (1.3.6.1.5.5.7.3.8) Extended Key Usage extension on the
+   * TSA cert (RFC 3161 §2.3). Defaults to true.
+   */
   requireTimeStampingEku?: boolean;
 }
 
@@ -128,8 +133,13 @@ const OID_ECDSA_WITH_SHA512 = '1.2.840.10045.4.3.4';
 const OID_ED25519 = '1.3.101.112';
 
 const OID_EXT_SUBJECT_KEY_ID = '2.5.29.14';
+const OID_EXT_BASIC_CONSTRAINTS = '2.5.29.19';
 const OID_EXT_KEY_USAGE = '2.5.29.37';
 const OID_KP_TIME_STAMPING = '1.3.6.1.5.5.7.3.8';
+
+// RFC 2634 / RFC 5035 signing-certificate attributes (RFC 5816 for TSAs).
+const OID_AA_SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12';
+const OID_AA_SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47';
 
 const HASH_INFO: Record<Rfc3161HashAlgorithm, { oid: string; digestLen: number }> = {
   sha256: { oid: OID_SHA256, digestLen: 32 },
@@ -861,8 +871,13 @@ function parseTimeStampToken(tokenDer: Uint8Array): ParsedSignedData {
 interface ParsedCertMetadata {
   readonly serialNumber: bigint;
   readonly issuerRaw: Buffer;
+  readonly subjectRaw: Buffer;
   readonly subjectKeyIdentifier?: Buffer;
   readonly ekuOids: readonly string[];
+  /** extKeyUsage extension `critical` flag; undefined when the extension is absent. */
+  readonly ekuCritical?: boolean;
+  /** BasicConstraints extension; undefined when the extension is absent. */
+  readonly basicConstraints?: { readonly cA: boolean; readonly pathLenConstraint?: bigint };
 }
 
 function parseCertificateMetadata(cert: X509Certificate): ParsedCertMetadata {
@@ -892,11 +907,14 @@ function parseCertificateMetadata(cert: X509Certificate): ParsedCertMetadata {
   const issuerRaw = Buffer.from(issuerNode.raw);
   idx += 1; // issuer
   idx += 1; // validity
+  const subjectRaw = Buffer.from(expectTag(tbsChildren[idx], 0x30, 'TBSCertificate.subject').raw);
   idx += 1; // subject
   idx += 1; // subjectPublicKeyInfo
 
   let subjectKeyIdentifier: Buffer | undefined;
   const ekuOids: string[] = [];
+  let ekuCritical: boolean | undefined;
+  let basicConstraints: ParsedCertMetadata['basicConstraints'];
 
   // Optional fields: issuerUniqueID [1], subjectUniqueID [2], extensions [3] EXPLICIT SEQUENCE OF Extension
   for (; idx < tbsChildren.length; idx++) {
@@ -911,7 +929,14 @@ function parseCertificateMetadata(cert: X509Certificate): ParsedCertMetadata {
         const oid = decodeOidBytes(expectTag(extChildren[0], 0x06, 'Extension.extnID').content);
         const valueNode = extChildren.length === 3 ? extChildren[2] : extChildren[1];
         const extnValue = expectTag(valueNode, 0x04, 'Extension.extnValue').content;
+        // critical BOOLEAN DEFAULT FALSE
+        const critical =
+          extChildren.length === 3 && expectTag(extChildren[1], 0x01, 'Extension.critical').content[0] === 0xff;
         if (oid === OID_EXT_KEY_USAGE) {
+          if (ekuCritical !== undefined) {
+            throw new Error('TBSCertificate.extensions: duplicate extKeyUsage extension');
+          }
+          ekuCritical = critical;
           const ekuSeq = expectTag(parseDer(extnValue), 0x30, 'ExtKeyUsageSyntax');
           for (const kpNode of expectChildren(ekuSeq, 'ExtKeyUsageSyntax')) {
             ekuOids.push(decodeOidBytes(expectTag(kpNode, 0x06, 'KeyPurposeId').content));
@@ -919,12 +944,36 @@ function parseCertificateMetadata(cert: X509Certificate): ParsedCertMetadata {
         } else if (oid === OID_EXT_SUBJECT_KEY_ID) {
           const skiNode = expectTag(parseDer(extnValue), 0x04, 'SubjectKeyIdentifier');
           subjectKeyIdentifier = Buffer.from(skiNode.content);
+        } else if (oid === OID_EXT_BASIC_CONSTRAINTS) {
+          if (basicConstraints !== undefined) {
+            throw new Error('TBSCertificate.extensions: duplicate basicConstraints extension');
+          }
+          // BasicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER (0..MAX) OPTIONAL }
+          const bcChildren = expectChildren(expectTag(parseDer(extnValue), 0x30, 'BasicConstraints'), 'BasicConstraints');
+          let bcIdx = 0;
+          let cA = false;
+          if (bcIdx < bcChildren.length && bcChildren[bcIdx]!.tag === 0x01) {
+            cA = bcChildren[bcIdx]!.content[0] === 0xff;
+            bcIdx += 1;
+          }
+          let pathLenConstraint: bigint | undefined;
+          if (bcIdx < bcChildren.length) {
+            pathLenConstraint = decodeNonNegativeBigInt(
+              expectTag(bcChildren[bcIdx], 0x02, 'BasicConstraints.pathLenConstraint'),
+              'BasicConstraints.pathLenConstraint',
+            );
+            bcIdx += 1;
+          }
+          if (bcIdx !== bcChildren.length) {
+            throw new Error('BasicConstraints: unexpected trailing element');
+          }
+          basicConstraints = { cA, pathLenConstraint };
         }
       }
     }
   }
 
-  return { serialNumber, issuerRaw, subjectKeyIdentifier, ekuOids };
+  return { serialNumber, issuerRaw, subjectRaw, subjectKeyIdentifier, ekuOids, ekuCritical, basicConstraints };
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,21 +1117,46 @@ function matchesSignerIdentifier(meta: ParsedCertMetadata, sid: ParsedSignerInfo
   return meta.subjectKeyIdentifier !== undefined && Buffer.compare(meta.subjectKeyIdentifier, sid.ski) === 0;
 }
 
+/**
+ * RFC 5280 §4.2.1.9 / §6.1.4 (k)-(m): the issuing CA must assert BasicConstraints
+ * `cA: TRUE`, and its `pathLenConstraint` (when present) bounds the number of
+ * non-self-issued intermediate CA certificates that may follow it in the path.
+ */
+function caPermitsPath(meta: ParsedCertMetadata, nonSelfIssuedBelow: number): 'ok' | 'notCa' | 'pathLen' {
+  const bc = meta.basicConstraints;
+  if (!bc || !bc.cA) return 'notCa';
+  if (bc.pathLenConstraint !== undefined && BigInt(nonSelfIssuedBelow) > bc.pathLenConstraint) return 'pathLen';
+  return 'ok';
+}
+
 function verifyCertificateChain(
   leaf: X509Certificate,
   intermediates: readonly X509Certificate[],
   trustAnchors: readonly X509Certificate[],
   at: Date,
-): boolean {
+): { ok: boolean; pathLenViolated: boolean } {
   const MAX_CHAIN_DEPTH = 8;
   const visited = new Set<string>([leaf.fingerprint256]);
+  const metaCache = new Map<string, ParsedCertMetadata>();
+  const metaOf = (cert: X509Certificate): ParsedCertMetadata => {
+    let meta = metaCache.get(cert.fingerprint256);
+    if (!meta) {
+      meta = parseCertificateMetadata(cert);
+      metaCache.set(cert.fingerprint256, meta);
+    }
+    return meta;
+  };
+  let pathLenViolated = false;
 
-  function walk(current: X509Certificate, depth: number): boolean {
+  /** `nonSelfIssuedBelow`: count of non-self-issued intermediate CAs already in the path below `current`'s issuer. */
+  function walk(current: X509Certificate, depth: number, nonSelfIssuedBelow: number): boolean {
     if (depth > MAX_CHAIN_DEPTH) return false;
 
     for (const ca of trustAnchors) {
       if (ca.ca && isCertValidAt(ca, at) && current.checkIssued(ca) && current.verify(ca.publicKey)) {
-        return true;
+        const permit = caPermitsPath(metaOf(ca), nonSelfIssuedBelow);
+        if (permit === 'pathLen') pathLenViolated = true;
+        if (permit === 'ok') return true;
       }
     }
 
@@ -1090,21 +1164,129 @@ function verifyCertificateChain(
       if (visited.has(inter.fingerprint256)) continue;
       if (!inter.ca || !isCertValidAt(inter, at)) continue;
       if (current.checkIssued(inter) && current.verify(inter.publicKey)) {
+        const interMeta = metaOf(inter);
+        const permit = caPermitsPath(interMeta, nonSelfIssuedBelow);
+        if (permit === 'pathLen') pathLenViolated = true;
+        if (permit !== 'ok') continue;
+        const selfIssued = Buffer.compare(interMeta.subjectRaw, interMeta.issuerRaw) === 0;
         visited.add(inter.fingerprint256);
-        if (walk(inter, depth + 1)) return true;
+        if (walk(inter, depth + 1, nonSelfIssuedBelow + (selfIssued ? 0 : 1))) return true;
         visited.delete(inter.fingerprint256);
       }
     }
     return false;
   }
 
-  return walk(leaf, 0);
+  return { ok: walk(leaf, 0, 0), pathLenViolated };
+}
+
+// ---------------------------------------------------------------------------
+// RFC 5035 / RFC 5816 Signing-Certificate (ESSCertID / ESSCertIDv2) Binding
+// ---------------------------------------------------------------------------
+
+interface EssCertRef {
+  readonly attr: 'signingCertificate' | 'signingCertificateV2';
+  readonly hashAlgorithm: 'sha1' | Rfc3161HashAlgorithm;
+  readonly certHash: Buffer;
+  readonly issuerSerial?: { readonly directoryNames: readonly Buffer[]; readonly serialNumber: bigint };
+}
+
+function parseIssuerSerial(node: DerNode | undefined, context: string): NonNullable<EssCertRef['issuerSerial']> {
+  // IssuerSerial ::= SEQUENCE { issuer GeneralNames, serialNumber CertificateSerialNumber }
+  const children = expectChildren(expectTag(node, 0x30, context), context);
+  if (children.length !== 2) {
+    throw new Error(`${context}: expected 2 elements`);
+  }
+  const generalNames = expectChildren(expectTag(children[0], 0x30, `${context}.issuer`), `${context}.issuer`);
+  if (generalNames.length === 0) {
+    throw new Error(`${context}.issuer: GeneralNames must not be empty`);
+  }
+  const directoryNames: Buffer[] = [];
+  for (const gn of generalNames) {
+    // directoryName [4] EXPLICIT Name
+    if (gn.tag === 0xa4) {
+      const inner = expectChildren(gn, `${context}.issuer.directoryName`);
+      if (inner.length !== 1) throw new Error(`${context}.issuer.directoryName: expected single Name`);
+      directoryNames.push(Buffer.from(expectTag(inner[0], 0x30, `${context}.issuer.directoryName`).raw));
+    }
+  }
+  const serialNumber = decodeNonNegativeBigInt(
+    expectTag(children[1], 0x02, `${context}.serialNumber`),
+    `${context}.serialNumber`,
+  );
+  return { directoryNames, serialNumber };
+}
+
+/**
+ * Parses a SigningCertificate (ESSCertID, SHA-1) or SigningCertificateV2
+ * (ESSCertIDv2, default SHA-256) attribute value and returns the first
+ * ESSCertID, which per RFC 5035 §5.4 identifies the signing certificate.
+ */
+function parseSigningCertificateAttr(attrValues: readonly DerNode[], v2: boolean): EssCertRef {
+  const attr = v2 ? 'signingCertificateV2' : 'signingCertificate';
+  if (attrValues.length !== 1) {
+    throw new Error(`SignerInfo ${attr} attribute must have exactly 1 value`);
+  }
+  const scChildren = expectChildren(expectTag(attrValues[0], 0x30, attr), attr);
+  if (scChildren.length < 1 || scChildren.length > 2) {
+    throw new Error(`${attr}: expected certs and optional policies`);
+  }
+  const certs = expectChildren(expectTag(scChildren[0], 0x30, `${attr}.certs`), `${attr}.certs`);
+  if (certs.length === 0) {
+    throw new Error(`${attr}.certs: must contain at least one ESSCertID`);
+  }
+  const idCtx = v2 ? `${attr}.certs[0](ESSCertIDv2)` : `${attr}.certs[0](ESSCertID)`;
+  const idChildren = expectChildren(expectTag(certs[0], 0x30, idCtx), idCtx);
+
+  let idx = 0;
+  let hashAlgorithm: EssCertRef['hashAlgorithm'] = v2 ? 'sha256' : 'sha1';
+  // ESSCertIDv2.hashAlgorithm AlgorithmIdentifier DEFAULT {algorithm id-sha256}
+  if (v2 && idChildren[idx]?.tag === 0x30) {
+    const oid = parseAlgorithmIdentifier(idChildren[idx]!, `${idCtx}.hashAlgorithm`);
+    const hash = OID_TO_HASH[oid];
+    if (!hash) {
+      throw new Error(`${idCtx}: unsupported hash algorithm OID ${oid}`);
+    }
+    hashAlgorithm = hash;
+    idx += 1;
+  }
+  const certHash = Buffer.from(expectTag(idChildren[idx], 0x04, `${idCtx}.certHash`).content);
+  idx += 1;
+  let issuerSerial: EssCertRef['issuerSerial'];
+  if (idx < idChildren.length) {
+    issuerSerial = parseIssuerSerial(idChildren[idx], `${idCtx}.issuerSerial`);
+    idx += 1;
+  }
+  if (idx !== idChildren.length) {
+    throw new Error(`${idCtx}: unexpected trailing element`);
+  }
+  return { attr, hashAlgorithm, certHash, issuerSerial };
+}
+
+function checkEssCertRef(ref: EssCertRef, cert: X509Certificate, meta: ParsedCertMetadata): string | undefined {
+  const digest = createHash(ref.hashAlgorithm).update(cert.raw).digest();
+  if (ref.certHash.length !== digest.length || !timingSafeEqual(ref.certHash, digest)) {
+    return `SignerInfo ${ref.attr} certHash (${ref.hashAlgorithm}) does not match the TSA signing certificate`;
+  }
+  if (ref.issuerSerial) {
+    if (ref.issuerSerial.serialNumber !== meta.serialNumber) {
+      return `SignerInfo ${ref.attr} issuerSerial.serialNumber does not match the TSA signing certificate`;
+    }
+    if (
+      ref.issuerSerial.directoryNames.length > 0 &&
+      !ref.issuerSerial.directoryNames.some((dn) => Buffer.compare(dn, meta.issuerRaw) === 0)
+    ) {
+      return `SignerInfo ${ref.attr} issuerSerial.issuer does not match the TSA signing certificate issuer`;
+    }
+  }
+  return undefined;
 }
 
 function verifySignedAttrsAndSignature(
   signerInfo: ParsedSignerInfo,
   tstInfoDer: Buffer,
   tsaCert: X509Certificate,
+  tsaMeta: ParsedCertMetadata,
 ): { ok: true } | { ok: false; error: string } {
   const sigSpec = SIG_ALG_SPECS[signerInfo.signatureAlgorithmOid];
   if (!sigSpec) {
@@ -1130,6 +1312,8 @@ function verifySignedAttrsAndSignature(
   const attrs = expectChildren(signerInfo.signedAttrsNode, 'SignerInfo.signedAttrs');
   let seenContentType = false;
   let seenMessageDigest = false;
+  let essV1: EssCertRef | undefined;
+  let essV2: EssCertRef | undefined;
 
   for (const attr of attrs) {
     const attrChildren = expectChildren(expectTag(attr, 0x30, 'Attribute'), 'Attribute');
@@ -1156,6 +1340,12 @@ function verifySignedAttrsAndSignature(
         return { ok: false, error: 'SignerInfo messageDigest does not match TSTInfo DER digest' };
       }
       seenMessageDigest = true;
+    } else if (attrType === OID_AA_SIGNING_CERTIFICATE) {
+      if (essV1) return { ok: false, error: 'SignerInfo.signedAttrs contains duplicate signingCertificate attribute' };
+      essV1 = parseSigningCertificateAttr(attrValues, false);
+    } else if (attrType === OID_AA_SIGNING_CERTIFICATE_V2) {
+      if (essV2) return { ok: false, error: 'SignerInfo.signedAttrs contains duplicate signingCertificateV2 attribute' };
+      essV2 = parseSigningCertificateAttr(attrValues, true);
     }
   }
 
@@ -1179,6 +1369,22 @@ function verifySignedAttrsAndSignature(
   }
   if (!validSig) {
     return { ok: false, error: 'CMS SignerInfo cryptographic signature verification failed' };
+  }
+
+  // RFC 5816 §2.2.1 / RFC 5035: the signed signingCertificate(V2) attribute binds the
+  // signature to the TSA certificate, defeating certificate substitution. Checked after
+  // the signature so that only TSA-asserted (signed) bindings are evaluated.
+  if (!essV1 && !essV2) {
+    return {
+      ok: false,
+      error:
+        'SignerInfo.signedAttrs missing required signingCertificate (ESSCertID) or signingCertificateV2 (ESSCertIDv2) attribute (RFC 5816)',
+    };
+  }
+  for (const ref of [essV2, essV1]) {
+    if (!ref) continue;
+    const mismatch = checkEssCertRef(ref, tsaCert, tsaMeta);
+    if (mismatch) return { ok: false, error: mismatch };
   }
   return { ok: true };
 }
@@ -1205,7 +1411,9 @@ function decodeTokenInput(token: Uint8Array | string): Buffer {
  * ASN.1 DER parsing, verifies `TSTInfo.messageImprint` (constant-time),
  * optional nonce/policy, CMS `SignerInfo` signature (including RFC 5652 §5.4
  * `signedAttrs`), trust-anchor chain or pinned TSA cert, validity window at
- * `genTime`, and `id-kp-timeStamping` EKU (`1.3.6.1.5.5.7.3.8`).
+ * `genTime`, critical `id-kp-timeStamping` EKU (`1.3.6.1.5.5.7.3.8`, RFC 3161
+ * §2.3), RFC 5816 `ESSCertID`/`ESSCertIDv2` signing-certificate binding, and
+ * CA `BasicConstraints` `cA`/`pathLenConstraint` along the TSA chain.
  */
 export function verifyRfc3161Token(
   token: Uint8Array | string,
@@ -1285,8 +1493,14 @@ export function verifyRfc3161Token(
       }
     }
     if (trustedCaCerts.length > 0) {
-      if (!verifyCertificateChain(matchedCert, embeddedCerts, trustedCaCerts, tstInfo.genTime)) {
-        return { ok: false, error: 'TSA certificate chain failed verification against trustedCaPems' };
+      const chain = verifyCertificateChain(matchedCert, embeddedCerts, trustedCaCerts, tstInfo.genTime);
+      if (!chain.ok) {
+        return {
+          ok: false,
+          error: chain.pathLenViolated
+            ? 'TSA certificate chain failed verification against trustedCaPems (BasicConstraints pathLenConstraint exceeded)'
+            : 'TSA certificate chain failed verification against trustedCaPems',
+        };
       }
     }
 
@@ -1306,10 +1520,16 @@ export function verifyRfc3161Token(
           error: `TSA certificate is missing required Extended Key Usage id-kp-timeStamping (${OID_KP_TIME_STAMPING})`,
         };
       }
+      if (matchedMeta.ekuCritical !== true) {
+        return {
+          ok: false,
+          error: 'TSA certificate Extended Key Usage extension must be marked critical (RFC 3161 §2.3)',
+        };
+      }
     }
 
     // 7. CMS SignerInfo signature + signedAttrs verification.
-    const sigCheck = verifySignedAttrsAndSignature(signerInfo, tstInfoDer, matchedCert);
+    const sigCheck = verifySignedAttrsAndSignature(signerInfo, tstInfoDer, matchedCert, matchedMeta);
     if (!sigCheck.ok) {
       return { ok: false, error: sigCheck.error };
     }
