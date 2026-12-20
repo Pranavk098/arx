@@ -161,6 +161,45 @@ export function buildCleanRoomV2RunArgs(plan: CleanRoomV2RunPlan): string[] {
   return args;
 }
 
+/**
+ * Dedicated capture listeners per standard destination port (redirect mode, default capture). nftables sends original
+ * dport 443 to 15443 and 80 to 15080, and every other TCP port to the catch-all capture port, so the gateway can log the
+ * real original destination port without any capability (`nft_port_map`) and flag the rest as non-standard.
+ */
+export const CAPTURE_PORT_MAP: readonly { readonly port: number; readonly originalPort: number }[] = [
+  { port: 15443, originalPort: 443 },
+  { port: 15080, originalPort: 80 },
+];
+
+/**
+ * Adds the {@link CAPTURE_PORT_MAP} redirects to a redirect-mode spec: per-port `redirect` rules ahead of the
+ * catch-all TCP redirect, and loopback accepts for the dedicated listener ports. Throws if the anchors are missing.
+ * Residual: the guest may also connect to a capture port on loopback directly (as it already can to the catch-all);
+ * such a flow is still SNI/Host-vetted, but its `nft_port_map` label reflects the listener it chose.
+ */
+export function withNftPortMap(egress: TransparentEgressSpec, guestUid: number = GUEST_UID): TransparentEgressSpec {
+  if (egress.mode !== 'redirect') return egress;
+  const catchAll = `    meta skuid ${guestUid} meta l4proto tcp redirect to :${egress.capturePort}\n`;
+  const loAccept = `    meta skuid ${guestUid} oifname "lo" tcp dport ${egress.capturePort} accept\n`;
+  for (const m of CAPTURE_PORT_MAP) {
+    if ([egress.capturePort, egress.dnsPort].includes(m.port)) throw new SandboxError('UNSAFE_ARGUMENT', `capture port map collides with port ${m.port}`);
+  }
+  if (!egress.nftablesRules.includes(catchAll) || !egress.nftablesRules.includes(loAccept)) {
+    throw new SandboxError('UNSAFE_ARGUMENT', 'redirect ruleset has no catch-all capture redirect to extend with the port map');
+  }
+  const redirects = CAPTURE_PORT_MAP.map((m) => `    meta skuid ${guestUid} tcp dport ${m.originalPort} redirect to :${m.port}\n`).join('');
+  const accepts = CAPTURE_PORT_MAP.map((m) => `    meta skuid ${guestUid} oifname "lo" tcp dport ${m.port} accept\n`).join('');
+  return { ...egress, nftablesRules: egress.nftablesRules.replace(catchAll, redirects + catchAll).replace(loAccept, loAccept + accepts) };
+}
+
+/** `EGRESS_PORT_MAP` (`listen:original,...`) derived from the per-port redirect rules actually in the ruleset. */
+function portMapEnv(egress: TransparentEgressSpec): string[] {
+  const pairs = [...egress.nftablesRules.matchAll(/^\s*meta skuid \d+ tcp dport (\d+) redirect to :(\d+)$/gm)]
+    .filter((m) => Number(m[2]) !== egress.dnsPort) // TCP DNS goes to the DNS listener, not a TCP capture listener
+    .map((m) => `${m[2]}:${m[1]}`);
+  return pairs.length > 0 ? ['-e', `EGRESS_PORT_MAP=${pairs.join(',')}`] : [];
+}
+
 /** `NETD_TPROXY_*` env for `entrypoint.sh capture`, from the spec's `ip rule add fwmark <mark> lookup <table>`. */
 function tproxyEnv(routingCommands: readonly string[]): string[] {
   if (routingCommands.length === 0) return [];
@@ -185,7 +224,7 @@ export function buildCaptureContainerArgs(opts: {
 }): string[] {
   const custom = opts.captureCommand;
   const launch = custom === undefined
-    ? [...tproxyEnv(opts.egress.routingCommands), '-e', `NETD_RULES_FILE=${CAPTURE_RULES_GUEST}`]
+    ? [...tproxyEnv(opts.egress.routingCommands), ...portMapEnv(opts.egress), '-e', `NETD_RULES_FILE=${CAPTURE_RULES_GUEST}`]
     : [];
   const tail = custom === undefined
     ? [opts.image, 'capture']
@@ -286,6 +325,8 @@ export class DockerCleanRoomV2Provider implements SandboxProvider {
       if (this.opts.transparentEgress) {
         captureName = `${project}-gw`;
         egress = buildTransparentEgressSpec({ mode: 'redirect', captureContainer: captureName, guestUid: GUEST_UID, captureUid: CAPTURE_UID });
+        // The image gateway serves the per-port listeners; a custom capture command keeps the plain catch-all ruleset.
+        if (this.opts.captureCommand === undefined) egress = withNftPortMap(egress, GUEST_UID);
         const rulesFile = path.join(root, 'egress.nft');
         writeFileSync(rulesFile, egress.nftablesRules);
         const netCreate = this.run(['network', 'create', `${project}_egress`], { timeoutMs: 60_000 });
