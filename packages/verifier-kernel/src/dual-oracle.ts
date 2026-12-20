@@ -661,12 +661,16 @@ function argvExecSite(ctx: JsCtx, fn: string, args: readonly ts.Expression[], no
 const PY_SHELL_ARGV_RE = /\[\s*(['"])(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh|dash|cmd|powershell|pwsh)(?:\.exe)?\1\s*,\s*(['"])(?:-c|\/c|-Command)\2/i;
 const PY_RCE_DESC_RE = /^(?:os\.(?:system|popen|exec\w*|spawn\w*)\(|eval\(|exec\(|compile\(|builtins\.(?:eval|exec|compile)\(|__import__\()/;
 const PY_IMPORT_RE = /^\s*(?:import|from)\s+[A-Za-z_]/;
+/** Scanner's CrewAI sandbox-isolation marker (mirrors `workflow-scanner/src/rules.ts` SANDBOX_MARKER). */
+const SANDBOX_MARKER_RE = /\b(?:sandbox\w*|docker|e2b)\b/i;
 
 function pyRce(text: string): Analysis {
   const vulnerable: Site[] = [];
   const lines = text.split('\n').map(stripPyComment);
   // Import lines carry no calls; prepending them keeps alias resolution (`import os as o`) per line.
   const imports = lines.filter((l) => PY_IMPORT_RE.test(l)).join('\n');
+  // CrewAI code execution mirrors the scanner's WF-RCE-SHELL grounding (rules.ts) so Gate 1 reproduces it.
+  const crewSandboxed = lines.some((l) => l.trim() !== '' && SANDBOX_MARKER_RE.test(l));
   lines.forEach((code, i) => {
     if (!code.trim() || PY_IMPORT_RE.test(code)) return;
     const descs = findPythonDangerousCallsAst(`${imports}\n${code}`);
@@ -675,6 +679,8 @@ function pyRce(text: string): Analysis {
     const sub = descs.find((d) => d.startsWith('subprocess.'));
     if (sub && (/\bshell\s*=\s*(?!False\b)\w/.test(code) || /^subprocess\.(?:getoutput|getstatusoutput)\(/.test(sub))) vulnerable.push({ line: i + 1, desc: `${sub}…, shell=True)` });
     if (PY_SHELL_ARGV_RE.test(code)) vulnerable.push({ line: i + 1, desc: "['sh', '-c', …] shell argv" });
+    if (!crewSandboxed && /\ballow_code_execution\s*=\s*True\b/.test(code)) vulnerable.push({ line: i + 1, desc: 'CrewAI allow_code_execution=True (no sandbox)' });
+    if (!crewSandboxed && /\bCodeInterpreterTool\s*\(/.test(code)) vulnerable.push({ line: i + 1, desc: 'CrewAI CodeInterpreterTool( (no sandbox)' });
   });
   return { vulnerable };
 }
