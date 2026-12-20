@@ -55,7 +55,10 @@ export interface GraphDiffFinding {
 }
 
 export interface GraphDiffOptions {
-  /** Additional declared egress hosts permitted alongside hosts found in static graph sinks. */
+  /**
+   * Additional declared egress hosts permitted alongside hosts found in static graph sinks.
+   * Hosts match exactly by default; `*.domain` entries opt in to subdomain-only wildcard matching.
+   */
   declaredHosts?: Iterable<string>;
   /** Treat `unobserved-dead-tool` findings as exit code 2 (default false). */
   failOnDeadTools?: boolean;
@@ -80,7 +83,8 @@ export interface GraphDiffReport {
   };
 }
 
-const STATIC_TOOL_NODE_KINDS = new Set(['tool-handler', 'mcp-server', 'agent']);
+/** Node kinds that count as registered tool handlers for shadow-tool detection. */
+export const STATIC_TOOL_NODE_KINDS: ReadonlySet<string> = new Set(['tool-handler', 'mcp-server']);
 const DEAD_TOOL_NODE_KINDS = new Set(['tool-handler', 'mcp-server']);
 const EVIDENCE_URL_RE = /https?:\/\/[^\s"'<>`)\]]+/gi;
 
@@ -139,12 +143,12 @@ export function diffObservedVsStaticGraph(
   const declaredHosts = new Set<string>();
 
   for (const h of staticGraph.declaredHosts ?? []) {
-    const clean = normalizeHost(h);
+    const clean = normalizeDeclaredHost(h);
     if (clean !== '') declaredHosts.add(clean);
   }
   if (opts.declaredHosts !== undefined) {
     for (const h of opts.declaredHosts) {
-      const clean = normalizeHost(h);
+      const clean = normalizeDeclaredHost(h);
       if (clean !== '') declaredHosts.add(clean);
     }
   }
@@ -262,9 +266,10 @@ function nodeAliases(node: StaticWorkflowNodeLike): string[] {
   return [...out];
 }
 
+/** Normalizes an observed runtime host or evidence URL host; always a literal hostname (wildcards rejected). */
 function normalizeHost(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
-  if (trimmed === '') return '';
+  if (trimmed === '' || trimmed.includes('*')) return '';
   if (trimmed.includes('://')) {
     try {
       return new URL(trimmed).hostname.toLowerCase().replace(/\.$/, '');
@@ -275,12 +280,27 @@ function normalizeHost(raw: string): string {
   return trimmed.replace(/\.$/, '');
 }
 
+/**
+ * Normalizes a declared host entry, preserving valid `*.<domain>` wildcard opt-ins.
+ * Degenerate wildcards (`*`, `*.`, `*.com`, `*.*.acme.example`) are rejected (fail closed).
+ */
+function normalizeDeclaredHost(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.startsWith('*.')) {
+    const suffix = normalizeHost(trimmed.slice(2));
+    // Require at least two non-empty labels after `*.` (e.g. `acme.example`), no nested wildcards.
+    if (suffix === '' || !suffix.includes('.') || suffix.split('.').some((label) => label === '')) return '';
+    return `*.${suffix}`;
+  }
+  return normalizeHost(raw);
+}
+
 function extractHostsFromEvidence(evidence: string): string[] {
   const hosts = new Set<string>();
   for (const m of evidence.matchAll(EVIDENCE_URL_RE)) {
     try {
       const h = new URL(m[0]).hostname.toLowerCase().replace(/\.$/, '');
-      if (h !== '') hosts.add(h);
+      if (h !== '' && !h.includes('*')) hosts.add(h);
     } catch {
       // ignore non-URL snippets
     }
@@ -304,7 +324,8 @@ function mapToSafeRecord(map: ReadonlyMap<string, number>): Record<string, numbe
 function isHostDeclared(host: string, declared: ReadonlySet<string>): boolean {
   if (declared.has(host)) return true;
   for (const d of declared) {
-    if (host.endsWith(`.${d}`)) return true;
+    // Explicit `*.domain` opt-in: subdomain-only, dot-boundary (never the bare domain or suffix smuggling).
+    if (d.startsWith('*.') && host.endsWith(d.slice(1))) return true;
   }
   return false;
 }

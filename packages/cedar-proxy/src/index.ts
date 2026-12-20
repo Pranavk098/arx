@@ -155,6 +155,7 @@ export {
 export {
   summarizeObservedTraffic,
   diffObservedVsStaticGraph,
+  STATIC_TOOL_NODE_KINDS,
   type StaticWorkflowSinkLike,
   type StaticWorkflowNodeLike,
   type StaticWorkflowGraphLike,

@@ -21,6 +21,7 @@ import {
   loadSchemasFromMcpLock,
   parseTraceparent,
   startHttpMcpProxy,
+  STATIC_TOOL_NODE_KINDS,
   summarizeObservedTraffic,
   validateArgsAgainstSchema,
   type JsonSchemaObject,
@@ -993,6 +994,138 @@ describe('graph-diff (static WorkflowGraphIR vs runtime ObservedTraffic)', () =>
     const strictDead = diffObservedVsStaticGraph(cleanObserved, staticGraph, { failOnDeadTools: true });
     expect(strictDead.ok).toBe(false);
     expect(strictDead.exitCode).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3b. Issue #22 — graph-diff hardening: exact-host default, wildcard opt-in,
+//     degenerate wildcard defense, stricter STATIC_TOOL_NODE_KINDS
+// ---------------------------------------------------------------------------
+
+describe('graph-diff hardening (Issue #22)', () => {
+  const inv = (toolName: string, hosts: string[]) => ({
+    ts: 1,
+    serverId: 'acme',
+    method: 'tools/call',
+    toolName,
+    argKeys: [],
+    hosts,
+  });
+  const toolGraph = (declaredHosts: string[]): StaticWorkflowGraphLike => ({
+    graphVersion: '1',
+    nodes: [{ id: 'a.ts::ping', symbolName: 'ping', kind: 'tool-handler', sinks: [] }],
+    declaredHosts,
+  });
+
+  it('matches declared hosts exactly by default and flags subdomains as undeclared-egress-host', () => {
+    const graph = toolGraph(['acme.example', 'api.acme.example']);
+
+    const exact = diffObservedVsStaticGraph([inv('ping', ['acme.example', 'api.acme.example'])], graph);
+    expect(exact.ok).toBe(true);
+    expect(exact.exitCode).toBe(0);
+    expect(exact.undeclaredHosts).toEqual([]);
+
+    const subdomains = diffObservedVsStaticGraph(
+      [inv('ping', ['sub.acme.example', 'evil.api.acme.example'])],
+      graph,
+    );
+    expect(subdomains.ok).toBe(false);
+    expect(subdomains.exitCode).toBe(2);
+    expect(subdomains.undeclaredHosts).toEqual(['evil.api.acme.example', 'sub.acme.example']);
+    expect(subdomains.findings.every((f) => f.kind === 'undeclared-egress-host' && f.severity === 'high')).toBe(true);
+  });
+
+  it('allows subdomains only for explicit *.domain opt-in via staticGraph.declaredHosts or opts.declaredHosts', () => {
+    const allowed = ['api.acme.example', 'a.b.acme.example'];
+    const denied = ['acme.example', 'notacme.example', 'evilacme.example'];
+
+    const viaGraph = diffObservedVsStaticGraph([inv('ping', allowed)], toolGraph(['*.acme.example']));
+    expect(viaGraph.ok).toBe(true);
+    expect(viaGraph.exitCode).toBe(0);
+
+    const viaOpts = diffObservedVsStaticGraph([inv('ping', allowed)], toolGraph([]), {
+      declaredHosts: ['*.acme.example'],
+    });
+    expect(viaOpts.ok).toBe(true);
+    expect(viaOpts.exitCode).toBe(0);
+
+    // Wildcard normalization: uppercase and trailing dot are preserved as a valid pattern.
+    const normalized = diffObservedVsStaticGraph([inv('ping', allowed)], toolGraph(['*.ACME.EXAMPLE.']));
+    expect(normalized.ok).toBe(true);
+
+    const rejected = diffObservedVsStaticGraph([inv('ping', denied)], toolGraph(['*.acme.example']));
+    expect(rejected.ok).toBe(false);
+    expect(rejected.exitCode).toBe(2);
+    expect(rejected.undeclaredHosts).toEqual(['acme.example', 'evilacme.example', 'notacme.example']);
+  });
+
+  it('fails closed on degenerate wildcards and treats observed runtime hosts as literal hostnames', () => {
+    for (const pattern of ['*', '*.', '*.com', '*.*.acme.example']) {
+      const report = diffObservedVsStaticGraph(
+        [inv('ping', ['api.acme.example', 'evil.example.org'])],
+        toolGraph([pattern]),
+      );
+      expect(report.ok).toBe(false);
+      expect(report.exitCode).toBe(2);
+      expect(report.undeclaredHosts).toEqual(['api.acme.example', 'evil.example.org']);
+    }
+
+    // Observed wildcard hosts are ignored, never wildcard-matched against declarations.
+    const summary = summarizeObservedTraffic([inv('ping', ['*.acme.example'])]);
+    expect(summary.observedHosts).toEqual([]);
+    const report = diffObservedVsStaticGraph(
+      [inv('ping', ['*.acme.example', 'api.acme.example'])],
+      toolGraph(['*.acme.example']),
+    );
+    expect(report.ok).toBe(true);
+    expect(report.summary.observedHostCount).toBe(1);
+
+    // Sink evidence URLs stay literal: a wildcard-looking evidence host grants no wildcard coverage.
+    const evidenceGraph: StaticWorkflowGraphLike = {
+      graphVersion: '1',
+      nodes: [
+        {
+          id: 'a.ts::ping',
+          symbolName: 'ping',
+          kind: 'tool-handler',
+          sinks: [{ kind: 'http-ssrf', line: 1, evidence: 'fetch("https://*.acme.example/x")' }],
+        },
+      ],
+    };
+    const evidenceReport = diffObservedVsStaticGraph([inv('ping', ['api.acme.example'])], evidenceGraph);
+    expect(evidenceReport.exitCode).toBe(2);
+    expect(evidenceReport.undeclaredHosts).toEqual(['api.acme.example']);
+  });
+
+  it('flags runtime tools matching only agent/helper-fn/workflow nodes as shadow-tool, while tool-handler and mcp-server match cleanly', () => {
+    expect([...STATIC_TOOL_NODE_KINDS].sort()).toEqual(['mcp-server', 'tool-handler']);
+
+    const graph: StaticWorkflowGraphLike = {
+      graphVersion: '1',
+      nodes: [
+        { id: 'a.ts::real_tool', symbolName: 'real_tool', kind: 'tool-handler', sinks: [] },
+        { id: 'a.ts::mcp_tool', symbolName: 'mcp_tool', kind: 'mcp-server', sinks: [] },
+        { id: 'a.ts::agent_fn', symbolName: 'agent_fn', kind: 'agent', sinks: [] },
+        { id: 'a.ts::helper_fn', symbolName: 'helper_fn', kind: 'helper-fn', sinks: [] },
+        { id: 'a.ts::workflow_fn', symbolName: 'workflow_fn', kind: 'workflow', sinks: [] },
+      ],
+    };
+
+    const clean = diffObservedVsStaticGraph([inv('real_tool', []), inv('mcp_tool', [])], graph);
+    expect(clean.shadowTools).toEqual([]);
+    expect(clean.ok).toBe(true);
+    expect(clean.exitCode).toBe(0);
+
+    const shadowed = diffObservedVsStaticGraph(
+      [inv('real_tool', []), inv('mcp_tool', []), inv('agent_fn', []), inv('helper_fn', []), inv('workflow_fn', [])],
+      graph,
+    );
+    expect(shadowed.shadowTools).toEqual(['agent_fn', 'helper_fn', 'workflow_fn']);
+    expect(shadowed.ok).toBe(false);
+    expect(shadowed.exitCode).toBe(2);
+    const shadowFindings = shadowed.findings.filter((f) => f.kind === 'shadow-tool');
+    expect(shadowFindings).toHaveLength(3);
+    expect(shadowFindings.every((f) => f.severity === 'critical')).toBe(true);
   });
 });
 
