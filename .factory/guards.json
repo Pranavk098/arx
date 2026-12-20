@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "arx-guards/1",
+  "guards": [
+    {
+      "lessonId": "L-001",
+      "guardType": "cross-platform-crlf-parity",
+      "file": ".gitattributes",
+      "testOrFixtureId": "deploy:verify",
+      "addedByPR": "#28",
+      "addedAt": "2026-12-15"
+    },
+    {
+      "lessonId": "L-002",
+      "guardType": "held-out-fixture-overlap-check",
+      "file": ".factory/scripts/guard-compiler.mjs",
+      "testOrFixtureId": "--check:held-out-overlap",
+      "addedByPR": "H1-GUARDS-F2",
+      "addedAt": "2026-12-19"
+    },
+    {
+      "lessonId": "L-003",
+      "guardType": "ci-invariant-guard",
+      "file": "scripts/ci-guards.mjs",
+      "testOrFixtureId": "legal-wording",
+      "addedByPR": "#28",
+      "addedAt": "2026-12-08"
+    },
+    {
+      "lessonId": "L-004",
+      "guardType": "diff-integrity-guard",
+      "file": ".factory/scripts/verify-pr.mjs",
+      "testOrFixtureId": "scope-and-ir-lock",
+      "addedByPR": "#28",
+      "addedAt": "2026-12-16"
+    },
+    {
+      "lessonId": "L-005",
+      "guardType": "budget-circuit-breaker",
+      "file": ".factory/scripts/budget-guard.mjs",
+      "testOrFixtureId": "fail-closed-budget-evaluation",
+      "addedByPR": "#28",
+      "addedAt": "2026-12-16"
+    },
+    {
+      "lessonId": "L-006",
+      "guardType": "two-speed-verification-gauntlet",
+      "file": ".factory/scripts/verify-pr.mjs",
+      "testOrFixtureId": "--quick",
+      "addedByPR": "#29",
+      "addedAt": "2026-12-16"
+    }
+  ]
+}

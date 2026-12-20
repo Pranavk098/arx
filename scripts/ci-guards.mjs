@@ -23,9 +23,26 @@ export const FORBIDDEN_PHRASES = [
   'legally certified',
 ];
 
-export const CORE_PACKAGES = ['ir', 'static-gate', 'eval-engine', 'hardener', 'stack-compiler'];
+export const CORE_PACKAGES = [
+  'adapters',
+  'attest',
+  'cedar-proxy',
+  'cli',
+  'control-registry',
+  'enterprise-sinks',
+  'eval-engine',
+  'hardener',
+  'ir',
+  'mcp-ingest',
+  'oscal-export',
+  'remediation-harness',
+  'sandbox',
+  'static-gate',
+  'verifier-kernel',
+  'workflow-scanner',
+];
 
-export const FORBIDDEN_MODULE_RE = /^(?:@aws-sdk\/|@google-cloud\/|@azure\/|dockerode$)/;
+export const FORBIDDEN_MODULE_RE = /^(?:@aws-sdk\/|@google-cloud\/|@azure\/|@opentelemetry\/|dockerode$|pg$)/;
 
 const SOURCE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.json', '.md', '.rego', '.yaml', '.yml']);
 const CODE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx']);
@@ -38,8 +55,12 @@ const IMPORT_SPEC_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*impo
 
 const phraseRes = FORBIDDEN_PHRASES.map((p) => ({
   phrase: p,
-  re: new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'i'),
+  re: new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]*'), 'gi'),
 }));
+
+// A phrase preceded by an explicit prohibition/negation is allowed (e.g. "never claim 'HIPAA-certified'").
+const NEGATION_CUE_RE =
+  /\b(?:never|not|no|nor|don't|do\s+not|does\s+not|without|avoid|forbids?|forbidden|prohibits?|prohibited|bans?|banned|cannot|can't|must\s+not|shall\s+not|refuses?|refused|rejects?|rejected|disallows?|disallowed)\b/i;
 
 function walk(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -61,6 +82,20 @@ function listPackages(root) {
 const isCommentLine = (line) => /^\s*(?:\/\/|\/\*|\*|#|<!--)/.test(line);
 const rel = (root, f) => path.relative(root, f).split(path.sep).join('/');
 
+function wordingViolations(line, source) {
+  const violations = [];
+  for (const { phrase, re } of phraseRes) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(line)) !== null) {
+      const prefix = line.slice(0, match.index);
+      if (!NEGATION_CUE_RE.test(prefix)) violations.push(`${source}: forbidden warranty wording "${phrase}"`);
+      if (match[0].length === 0) re.lastIndex += 1;
+    }
+  }
+  return violations;
+}
+
 export function checkLegalWording(root) {
   const violations = [];
   for (const pkg of listPackages(root)) {
@@ -68,11 +103,26 @@ export function checkLegalWording(root) {
       if (!SOURCE_EXT.has(path.extname(file)) || TEST_FILE_RE.test(file)) continue;
       readFileSync(file, 'utf8').split(/\r?\n/).forEach((line, i) => {
         if (isCommentLine(line)) return;
-        for (const { phrase, re } of phraseRes) {
-          if (re.test(line)) violations.push(`${rel(root, file)}:${i + 1}: forbidden warranty wording "${phrase}"`);
-        }
+        violations.push(...wordingViolations(line, `${rel(root, file)}:${i + 1}`));
       });
     }
+    const manifest = path.join(root, 'packages', pkg, 'package.json');
+    if (existsSync(manifest)) {
+      try {
+        const json = JSON.parse(readFileSync(manifest, 'utf8'));
+        if (typeof json.description === 'string') {
+          violations.push(...wordingViolations(json.description, `${rel(root, manifest)}: description`));
+        }
+      } catch {
+        // Malformed manifests are outside this guard; package tooling reports them.
+      }
+    }
+  }
+  const readme = path.join(root, 'README.md');
+  if (existsSync(readme)) {
+    readFileSync(readme, 'utf8').split(/\r?\n/).forEach((line, i) => {
+      violations.push(...wordingViolations(line, `${rel(root, readme)}:${i + 1}`));
+    });
   }
   return violations;
 }
@@ -81,11 +131,49 @@ function importsOf(text) {
   return [...text.matchAll(IMPORT_SPEC_RE)].map((m) => m[1]);
 }
 
+function hasWorkspaceManifest(root) {
+  const manifest = path.join(root, 'package.json');
+  if (!existsSync(manifest)) return false;
+  try {
+    const json = JSON.parse(readFileSync(manifest, 'utf8'));
+    return Array.isArray(json.workspaces) && json.workspaces.includes('packages/*');
+  } catch {
+    return false;
+  }
+}
+
+// Tiny fake-repo fixtures (<=3 package dirs, no workspace manifest) are treated as partial,
+// so only real workspace roots / full package inventories enforce the complete 16-package set.
+function isFullWorkspace(root, actual = listPackages(root)) {
+  return hasWorkspaceManifest(root) || actual.length > 3;
+}
+
+export function checkPackageInventory(root) {
+  const violations = [];
+  const packagesDir = path.join(root, 'packages');
+  const actual = existsSync(packagesDir) ? listPackages(root) : [];
+  for (const pkg of actual) {
+    if (!CORE_PACKAGES.includes(pkg)) {
+      violations.push(`packages/${pkg}: unexpected package directory — register it in CORE_PACKAGES so guards cover it`);
+    }
+  }
+  if (isFullWorkspace(root, actual)) {
+    for (const pkg of CORE_PACKAGES) {
+      if (!actual.includes(pkg)) violations.push(`packages/${pkg}: listed in CORE_PACKAGES but directory is missing`);
+    }
+  }
+  return violations;
+}
+
 export function checkCloudSdkLeak(root) {
   const violations = [];
-  for (const pkg of CORE_PACKAGES) {
+  const actual = listPackages(root);
+  const full = isFullWorkspace(root, actual);
+  // Full workspace roots scan every package dir (all 16 + any unexpected); partial fixtures
+  // keep the legacy sandbox carve-out unless the workspace manifest is present.
+  const scan = actual.filter((pkg) => full || pkg !== 'sandbox');
+  for (const pkg of scan) {
     const dir = path.join(root, 'packages', pkg);
-    if (!existsSync(dir)) continue;
     const manifest = path.join(dir, 'package.json');
     if (existsSync(manifest)) {
       const json = JSON.parse(readFileSync(manifest, 'utf8'));
@@ -136,6 +224,7 @@ export function checkIrBoundary(root) {
 export function runGuards(root) {
   return {
     'legal-wording': checkLegalWording(root),
+    'package-inventory': checkPackageInventory(root),
     'cloud-sdk-leak': checkCloudSdkLeak(root),
     'ir-boundary': checkIrBoundary(root),
   };

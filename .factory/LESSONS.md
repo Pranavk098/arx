@@ -25,7 +25,7 @@
 - **Trigger:** Gate-3 `arx compile` `40% -> 100%` result used a hand-authored file containing a same-task worked example.
 - **Root Cause:** Evaluation fixture overlapped with the held-out task prompt.
 - **Permanent Rule:** Never present non-held-out or leaked benchmark results as empirical proof; separate training/example fixtures from unseen held-out tasks (`#3`).
-- **Automated Guard:** No (enforced by `uno` + `herald` review checklist).
+- **Automated Guard:** Yes (`.factory/scripts/guard-compiler.mjs` — `--check` held-out overlap + `.factory/guards.json`).
 
 ### L-003 · 2026-12-08 · Legal & Compliance Wording
 - **Trigger:** Risk of warranty/certification liability if docs or CLI claim "HIPAA-certified" or "SOC 2 certified".
