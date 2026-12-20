@@ -447,6 +447,10 @@ interface CertSpec {
   issuerPrivateKey: KeyObject;
   isCa: boolean;
   ekuOids?: readonly string[];
+  /** extKeyUsage `critical` flag (RFC 3161 §2.3 requires TRUE). Defaults to true. */
+  ekuCritical?: boolean;
+  /** BasicConstraints pathLenConstraint (CA certs only). Omitted when undefined. */
+  pathLen?: bigint;
 }
 
 function buildX509Cert(spec: CertSpec): { der: Buffer; pem: string; cert: X509Certificate; issuerDer: Buffer } {
@@ -462,12 +466,16 @@ function buildX509Cert(spec: CertSpec): { der: Buffer; pem: string; cert: X509Ce
 
   const extensions: Buffer[] = [];
   // BasicConstraints (2.5.29.19)
-  const bcVal = spec.isCa ? derSeq([Buffer.from([0x01, 0x01, 0xff])]) : derSeq([]);
+  const bcVal = spec.isCa
+    ? derSeq([Buffer.from([0x01, 0x01, 0xff]), ...(spec.pathLen !== undefined ? [derInt(spec.pathLen)] : [])])
+    : derSeq([]);
   extensions.push(derSeq([derOid('2.5.29.19'), Buffer.from([0x01, 0x01, 0xff]), derTlv(0x04, bcVal)]));
   // ExtendedKeyUsage (2.5.29.37)
   if (spec.ekuOids && spec.ekuOids.length > 0) {
     const ekuVal = derSeq(spec.ekuOids.map((o) => derOid(o)));
-    extensions.push(derSeq([derOid('2.5.29.37'), Buffer.from([0x01, 0x01, 0xff]), derTlv(0x04, ekuVal)]));
+    // DER omits `critical` when FALSE (DEFAULT FALSE).
+    const ekuCritical = spec.ekuCritical === false ? [] : [Buffer.from([0x01, 0x01, 0xff])];
+    extensions.push(derSeq([derOid('2.5.29.37'), ...ekuCritical, derTlv(0x04, ekuVal)]));
   }
 
   const tbs = derSeq([
@@ -503,6 +511,46 @@ interface BuildTokenOptions {
   tamperTstInfo?: boolean;
   tamperSignedAttrs?: boolean;
   pkiStatus?: number;
+  /**
+   * RFC 5035/5816 signing-certificate attribute: 'v2' (ESSCertIDv2, default SHA-256, the default),
+   * 'v2-sha384' (explicit AlgorithmIdentifier), 'v1' (ESSCertID, SHA-1), or 'none'.
+   */
+  essCert?: 'v2' | 'v2-sha384' | 'v1' | 'none';
+  /** Certificate DER whose hash is placed in the ESSCertID(v2). Defaults to tsaCertDer. */
+  essCertTargetDer?: Buffer;
+  /** Include IssuerSerial in the ESSCertID(v2). Defaults to true. */
+  essIssuerSerial?: boolean;
+  /** Override IssuerSerial.serialNumber. Defaults to tsaSerial. */
+  essIssuerSerialNumber?: bigint;
+}
+
+function buildSigningCertificateAttr(opts: BuildTokenOptions): Buffer | undefined {
+  const mode = opts.essCert ?? 'v2';
+  if (mode === 'none') return undefined;
+  const target = opts.essCertTargetDer ?? opts.tsaCertDer;
+  const issuerSerial =
+    opts.essIssuerSerial === false
+      ? []
+      : [derSeq([derSeq([derTlv(0xa4, opts.tsaIssuerDer)]), derInt(opts.essIssuerSerialNumber ?? opts.tsaSerial)])];
+  let attrOid: string;
+  let essCertId: Buffer;
+  if (mode === 'v1') {
+    attrOid = '1.2.840.113549.1.9.16.2.12'; // id-aa-signingCertificate
+    essCertId = derSeq([derTlv(0x04, createHash('sha1').update(target).digest()), ...issuerSerial]);
+  } else if (mode === 'v2-sha384') {
+    attrOid = '1.2.840.113549.1.9.16.2.47'; // id-aa-signingCertificateV2
+    essCertId = derSeq([
+      derSeq([derOid('2.16.840.1.101.3.4.2.2')]),
+      derTlv(0x04, createHash('sha384').update(target).digest()),
+      ...issuerSerial,
+    ]);
+  } else {
+    attrOid = '1.2.840.113549.1.9.16.2.47';
+    // hashAlgorithm DEFAULT id-sha256 is omitted in DER.
+    essCertId = derSeq([derTlv(0x04, createHash('sha256').update(target).digest()), ...issuerSerial]);
+  }
+  // SigningCertificate(V2) ::= SEQUENCE { certs SEQUENCE OF ESSCertID(v2), policies OPTIONAL }
+  return derSeq([derOid(attrOid), derSet([derSeq([derSeq([essCertId])])])]);
 }
 
 function buildCmsTimeStampToken(opts: BuildTokenOptions): Buffer {
@@ -535,13 +583,14 @@ function buildCmsTimeStampToken(opts: BuildTokenOptions): Buffer {
     const tstDigest = createHash(hashAlgName).update(tstInfoDer).digest();
     const attrContentType = derSeq([derOid('1.2.840.113549.1.9.3'), derSet([derOid('1.2.840.113549.1.9.16.1.4')])]);
     const attrMessageDigest = derSeq([derOid('1.2.840.113549.1.9.4'), derSet([derTlv(0x04, tstDigest)])]);
-    const signedAttrsSet = derSet([attrContentType, attrMessageDigest]);
+    const attrSigningCert = buildSigningCertificateAttr(opts);
+    const signedAttrsSet = derSet([attrContentType, attrMessageDigest, ...(attrSigningCert ? [attrSigningCert] : [])]);
     signature = sign(hashAlgName, signedAttrsSet, opts.tsaKey);
 
     const implicitBuf = Buffer.from(signedAttrsSet);
     implicitBuf[0] = 0xa0;
     if (opts.tamperSignedAttrs) {
-      // Flip last byte of messageDigest inside signedAttrs after signing.
+      // Flip the last byte of signedAttrs (inside the last DER-sorted attribute) after signing.
       implicitBuf[implicitBuf.length - 1] = implicitBuf[implicitBuf.length - 1]! ^ 0x01;
     }
     signedAttrsImplicit = implicitBuf;
@@ -983,6 +1032,168 @@ describe('RFC 3161 Trusted Timestamping', () => {
         requireTimeStampingEku: false,
       });
       expect(allowedWhenDisabled.ok, allowedWhenDisabled.error).toBe(true);
+    });
+  });
+
+  // --- RFC 5816 ESSCertID/v2, critical TSA EKU & CA pathLenConstraint (#20) ---
+
+  describe('RFC 5816 signing-certificate binding, critical EKU & pathLenConstraint', () => {
+    const imprint = createHash('sha256').update(SAMPLE_DATA).digest();
+    const ecTokenOpts = {
+      messageImprint: imprint,
+      genTime: GEN_TIME,
+      tsaKey: tsaEcKeys.privateKey,
+      tsaCertDer: tsaEc.der,
+      tsaIssuerDer: tsaEc.issuerDer,
+      tsaSerial: 100n,
+    };
+
+    it('accepts ESSCertIDv2 (SHA-256 default, SHA-384 explicit) and ESSCertID (SHA-1)', () => {
+      for (const essCert of ['v2', 'v2-sha384', 'v1'] as const) {
+        for (const essIssuerSerial of [true, false]) {
+          const token = buildCmsTimeStampToken({ ...ecTokenOpts, essCert, essIssuerSerial });
+          const res = verifyRfc3161Token(token, SAMPLE_DATA, { trustedCaPems: [ca.pem] });
+          expect(res.ok, `${essCert}/issuerSerial=${essIssuerSerial}: ${res.error}`).toBe(true);
+          const pinned = verifyRfc3161Token(token, SAMPLE_DATA, { trustedTsaCertPem: tsaEc.pem });
+          expect(pinned.ok, `${essCert} pinned: ${pinned.error}`).toBe(true);
+        }
+      }
+    });
+
+    it('rejects tokens missing both signingCertificate and signingCertificateV2 attributes', () => {
+      const token = buildCmsTimeStampToken({ ...ecTokenOpts, essCert: 'none' });
+      for (const opts of [{ trustedCaPems: [ca.pem] }, { trustedTsaCertPem: tsaEc.pem }]) {
+        const res = verifyRfc3161Token(token, SAMPLE_DATA, opts);
+        expect(res.ok).toBe(false);
+        expect(res.error).toMatch(/missing required signingCertificate \(ESSCertID\) or signingCertificateV2/);
+      }
+    });
+
+    it('rejects mismatched ESSCertIDv2/ESSCertID cert hash (certificate substitution attack)', () => {
+      for (const essCert of ['v2', 'v2-sha384', 'v1'] as const) {
+        // TSA signs a binding to a different certificate than the one presented as signer.
+        const token = buildCmsTimeStampToken({ ...ecTokenOpts, essCert, essCertTargetDer: tsaRsa.der });
+        const res = verifyRfc3161Token(token, SAMPLE_DATA, { trustedCaPems: [ca.pem] });
+        expect(res.ok).toBe(false);
+        expect(res.error).toMatch(/certHash .* does not match the TSA signing certificate/);
+      }
+    });
+
+    it('rejects ESSCertIDv2 issuerSerial whose serialNumber does not match the TSA certificate', () => {
+      const token = buildCmsTimeStampToken({ ...ecTokenOpts, essIssuerSerialNumber: 101n });
+      const res = verifyRfc3161Token(token, SAMPLE_DATA, { trustedCaPems: [ca.pem] });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/issuerSerial\.serialNumber does not match/);
+    });
+
+    it('rejects a TSA certificate whose id-kp-timeStamping EKU extension is not critical', () => {
+      const tsaNonCriticalEku = buildX509Cert({
+        subjectCn: 'ARX TSA Non-Critical EKU',
+        issuerCn: 'ARX Offline Test Root CA',
+        serial: 103n,
+        notBefore: new Date('2026-01-01T00:00:00Z'),
+        notAfter: new Date('2027-01-01T00:00:00Z'),
+        subjectPublicKey: tsaEcKeys.publicKey,
+        issuerPrivateKey: caKeys.privateKey,
+        isCa: false,
+        ekuOids: ['1.3.6.1.5.5.7.3.8'],
+        ekuCritical: false,
+      });
+      const token = buildCmsTimeStampToken({
+        ...ecTokenOpts,
+        tsaCertDer: tsaNonCriticalEku.der,
+        tsaIssuerDer: tsaNonCriticalEku.issuerDer,
+        tsaSerial: 103n,
+      });
+      for (const opts of [{ trustedCaPems: [ca.pem] }, { trustedTsaCertPem: tsaNonCriticalEku.pem }]) {
+        const res = verifyRfc3161Token(token, SAMPLE_DATA, opts);
+        expect(res.ok).toBe(false);
+        expect(res.error).toBe('TSA certificate Extended Key Usage extension must be marked critical (RFC 3161 §2.3)');
+      }
+    });
+
+    describe('multi-level CA chains', () => {
+      const rootKeys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const interAKeys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const interBKeys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const leafKeys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const NOT_BEFORE = new Date('2025-01-01T00:00:00Z');
+      const NOT_AFTER = new Date('2030-01-01T00:00:00Z');
+
+      function caCert(subjectCn: string, issuerCn: string, serial: bigint, subjectKey: KeyObject, issuerKey: KeyObject, pathLen?: bigint) {
+        return buildX509Cert({
+          subjectCn,
+          issuerCn,
+          serial,
+          notBefore: NOT_BEFORE,
+          notAfter: NOT_AFTER,
+          subjectPublicKey: subjectKey,
+          issuerPrivateKey: issuerKey,
+          isCa: true,
+          pathLen,
+        });
+      }
+      function tsaLeaf(issuerCn: string, issuerKey: KeyObject, serial: bigint) {
+        return buildX509Cert({
+          subjectCn: `ARX Chain TSA ${serial.toString()}`,
+          issuerCn,
+          serial,
+          notBefore: NOT_BEFORE,
+          notAfter: NOT_AFTER,
+          subjectPublicKey: leafKeys.publicKey,
+          issuerPrivateKey: issuerKey,
+          isCa: false,
+          ekuOids: ['1.3.6.1.5.5.7.3.8'],
+        });
+      }
+      function chainToken(leaf: ReturnType<typeof tsaLeaf>, serial: bigint, intermediates: readonly Buffer[]): Buffer {
+        return buildCmsTimeStampToken({
+          messageImprint: imprint,
+          genTime: GEN_TIME,
+          tsaKey: leafKeys.privateKey,
+          tsaCertDer: leaf.der,
+          tsaIssuerDer: leaf.issuerDer,
+          tsaSerial: serial,
+          embedCerts: [leaf.der, ...intermediates],
+        });
+      }
+
+      it('accepts a valid chain respecting pathLenConstraint 1 -> 0 -> leaf', () => {
+        const root = caCert('Chain Root PL1', 'Chain Root PL1', 1n, rootKeys.publicKey, rootKeys.privateKey, 1n);
+        const inter = caCert('Chain Inter PL0', 'Chain Root PL1', 2n, interAKeys.publicKey, rootKeys.privateKey, 0n);
+        const leaf = tsaLeaf('Chain Inter PL0', interAKeys.privateKey, 300n);
+        const res = verifyRfc3161Token(chainToken(leaf, 300n, [inter.der]), SAMPLE_DATA, { trustedCaPems: [root.pem] });
+        expect(res.ok, res.error).toBe(true);
+        expect(res.tsaSubject).toContain('ARX Chain TSA 300');
+      });
+
+      it('rejects a second-level intermediate CA below an intermediate with pathLenConstraint 0', () => {
+        const root = caCert('Chain Root Open', 'Chain Root Open', 10n, rootKeys.publicKey, rootKeys.privateKey);
+        const interA = caCert('Chain Inter A PL0', 'Chain Root Open', 11n, interAKeys.publicKey, rootKeys.privateKey, 0n);
+        const interB = caCert('Chain Inter B', 'Chain Inter A PL0', 12n, interBKeys.publicKey, interAKeys.privateKey);
+        const leaf = tsaLeaf('Chain Inter B', interBKeys.privateKey, 301n);
+        const res = verifyRfc3161Token(chainToken(leaf, 301n, [interA.der, interB.der]), SAMPLE_DATA, {
+          trustedCaPems: [root.pem],
+        });
+        expect(res.ok).toBe(false);
+        expect(res.error).toBe(
+          'TSA certificate chain failed verification against trustedCaPems (BasicConstraints pathLenConstraint exceeded)',
+        );
+      });
+
+      it('rejects an intermediate CA below a trust anchor with pathLenConstraint 0', () => {
+        const root = caCert('Chain Root PL0', 'Chain Root PL0', 20n, rootKeys.publicKey, rootKeys.privateKey, 0n);
+        const inter = caCert('Chain Inter Under PL0', 'Chain Root PL0', 21n, interAKeys.publicKey, rootKeys.privateKey);
+        const leaf = tsaLeaf('Chain Inter Under PL0', interAKeys.privateKey, 302n);
+        const res = verifyRfc3161Token(chainToken(leaf, 302n, [inter.der]), SAMPLE_DATA, { trustedCaPems: [root.pem] });
+        expect(res.ok).toBe(false);
+        expect(res.error).toMatch(/pathLenConstraint exceeded/);
+
+        // The same anchor still accepts a TSA leaf it issues directly (0 intermediates).
+        const directLeaf = tsaLeaf('Chain Root PL0', rootKeys.privateKey, 303n);
+        const direct = verifyRfc3161Token(chainToken(directLeaf, 303n, []), SAMPLE_DATA, { trustedCaPems: [root.pem] });
+        expect(direct.ok, direct.error).toBe(true);
+      });
     });
   });
 });
