@@ -1,22 +1,37 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
+import tls from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PostgresControlPlaneStore } from '../src/pg-store.js';
 import {
+  DEFAULT_MAX_ROWS,
   PgWireClient,
   PgWireError,
   PgWirePool,
+  certSignatureHash,
   createPgWireExecutor,
   decodePgValue,
   encodePgParam,
   isTransactionControlSql,
   parsePostgresUrl,
+  tlsServerEndPointData,
   type PgWireConfig,
 } from '../src/pg-wire.js';
 import { createControlPlaneStore, resolveStoreConfigFromEnv } from '../src/store-factory.js';
+import {
+  TLS_CERT_ED25519_PEM,
+  TLS_CERT_MD5_PEM,
+  TLS_CERT_PSS_PEM,
+  TLS_CERT_SHA1_PEM,
+  TLS_CERT_SHA256_PEM,
+  TLS_CERT_SHA384_PEM,
+  TLS_CERT_SHA512_PEM,
+  TLS_ED25519_KEY_PEM,
+  TLS_KEY_PEM,
+} from './pg-wire-tls-certs.js';
 
 // ── in-process mock Postgres v3 server ───────────────────────────────────────
 
@@ -28,10 +43,14 @@ interface MockResult {
 
 interface MockOptions {
   ssl?: 'N' | 'S';
+  /** When answering `S`, wrap the socket in TLS with this key/cert (PEM, SHA-256-signed fixture). */
+  tls?: { key: string; cert: string };
   /** Defaults to `scram`, matching the client's secure `requireAuth` default. */
   auth?: 'trust' | 'cleartext' | 'md5' | 'scram' | 'truncated';
   password?: string;
-  scram?: { iterations?: number; badServerSignature?: boolean; badNonce?: boolean };
+  /** SASL mechanisms advertised in AuthenticationSASL. Defaults to `['SCRAM-SHA-256']`. */
+  mechanisms?: string[];
+  scram?: { iterations?: number; badServerSignature?: boolean; badNonce?: boolean; channelBindingCert?: string };
   lengthBomb?: boolean;
   /** Raw backend messages to send for `sql` instead of a normal response (ReadyForQuery is appended for Simple Query). */
   raw?: (sql: string) => Buffer[] | null;
@@ -64,6 +83,7 @@ const i16 = (n: number) => {
   return b;
 };
 const cs = (s: string) => Buffer.concat([Buffer.from(s), Buffer.from([0])]);
+const pemToDer = (pem: string) => Buffer.from(pem.replace(/-----[^-]+-----|\s/g, ''), 'base64');
 const auth = (code: number, extra: Buffer = Buffer.alloc(0)) => msg('R', Buffer.concat([i32(code), extra]));
 const errorMsg = (message: string, code = 'XX000') => msg('E', Buffer.concat([cs('SERROR'), cs(`C${code}`), cs(`M${message}`), Buffer.from([0])]));
 
@@ -72,6 +92,8 @@ class MockPgServer {
   readonly sockets = new Set<net.Socket>();
   /** Every PasswordMessage body received in cleartext/MD5 mode. */
   readonly passwords: string[] = [];
+  /** SASL exchanges: negotiated mechanism plus the raw client-first / client-final messages. */
+  readonly sasl: { mechanism: string; clientFirst: string; clientFinal: string }[] = [];
   sslRequests = 0;
   connections = 0;
   private server: net.Server;
@@ -105,6 +127,7 @@ class MockPgServer {
     this.sockets.add(sock);
     sock.on('close', () => this.sockets.delete(sock));
     sock.on('error', () => undefined);
+    let out: net.Socket | tls.TLSSocket = sock;
     let buf = Buffer.alloc(0);
     let started = false;
     let tx: 'I' | 'T' | 'E' = 'I';
@@ -112,11 +135,11 @@ class MockPgServer {
     const password = this.opts.password ?? 'pw';
     let user = '';
     let md5Salt = Buffer.alloc(0);
-    let scram: { clientFirstBare: string; serverFirst: string; nonce: string; salted: Buffer } | null = null;
+    let scram: { clientFirstBare: string; serverFirst: string; nonce: string; salted: Buffer; mechanism: string; gs2: string } | null = null;
     let pending: { sql: string; params: (string | null)[] } | null = null;
 
     const ready = () => {
-      sock.write(Buffer.concat([msg('S', Buffer.concat([cs('server_version'), cs('16.0')])), msg('K', Buffer.concat([i32(1), i32(2)])), msg('Z', Buffer.from(tx))]));
+      out.write(Buffer.concat([msg('S', Buffer.concat([cs('server_version'), cs('16.0')])), msg('K', Buffer.concat([i32(1), i32(2)])), msg('Z', Buffer.from(tx))]));
       stage = 'ready';
     };
 
@@ -173,7 +196,15 @@ class MockPgServer {
         const code = body.readInt32BE(0);
         if (code === 80877103) {
           this.sslRequests++;
-          sock.write(this.opts.ssl ?? 'N');
+          const answer = this.opts.ssl ?? 'N';
+          sock.write(answer);
+          if (answer === 'S' && this.opts.tls) {
+            sock.removeListener('data', onData);
+            const secure = new tls.TLSSocket(sock, { isServer: true, key: this.opts.tls.key, cert: this.opts.tls.cert });
+            secure.on('error', () => undefined);
+            out = secure;
+            secure.on('data', onData);
+          }
           return;
         }
         started = true;
@@ -181,20 +212,20 @@ class MockPgServer {
         for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i] === 'user') user = parts[i + 1]!;
         const mode = this.opts.auth ?? 'scram';
         if (mode === 'truncated') {
-          sock.write(msg('R', Buffer.from([0, 0])));
+          out.write(msg('R', Buffer.from([0, 0])));
         } else if (mode === 'trust') {
-          sock.write(auth(0));
+          out.write(auth(0));
           ready();
         } else if (mode === 'cleartext') {
           stage = 'password';
-          sock.write(auth(3));
+          out.write(auth(3));
         } else if (mode === 'md5') {
           stage = 'password';
           md5Salt = randomBytes(4);
-          sock.write(auth(5, md5Salt));
+          out.write(auth(5, md5Salt));
         } else {
           stage = 'sasl-initial';
-          sock.write(auth(10, Buffer.concat([cs('SCRAM-SHA-256'), Buffer.from([0])])));
+          out.write(auth(10, Buffer.concat([...(this.opts.mechanisms ?? ['SCRAM-SHA-256']).map(cs), Buffer.from([0])])));
         }
         return;
       }
@@ -208,57 +239,83 @@ class MockPgServer {
                 .update(Buffer.concat([Buffer.from(createHash('md5').update(password + user).digest('hex')), md5Salt]))
                 .digest('hex')}`;
         if (got !== expected) {
-          sock.end(errorMsg('password authentication failed', '28P01'));
+          out.end(errorMsg('password authentication failed', '28P01'));
           return;
         }
-        sock.write(auth(0));
+        out.write(auth(0));
         ready();
         return;
       }
       if (stage === 'sasl-initial' && type === 'p') {
         const mechEnd = body.indexOf(0);
-        expect(body.toString('utf8', 0, mechEnd)).toBe('SCRAM-SHA-256');
+        const mechanism = body.toString('utf8', 0, mechEnd);
+        expect(this.opts.mechanisms ?? ['SCRAM-SHA-256']).toContain(mechanism);
         const len = body.readInt32BE(mechEnd + 1);
         const clientFirst = body.toString('utf8', mechEnd + 5, mechEnd + 5 + len);
-        const clientFirstBare = clientFirst.replace(/^n,,/, '');
+        const plusAdvertised = (this.opts.mechanisms ?? ['SCRAM-SHA-256']).includes('SCRAM-SHA-256-PLUS');
+        let gs2: string;
+        if (mechanism === 'SCRAM-SHA-256-PLUS') gs2 = 'p=tls-server-end-point,,';
+        else if (clientFirst.startsWith('y,,')) {
+          // RFC 5802: 'y' is only legal when the server did not advertise PLUS (real Postgres agrees).
+          if (plusAdvertised) {
+            out.end(errorMsg('client sent an unexpected channel binding flag', '28P01'));
+            return;
+          }
+          gs2 = 'y,,';
+        } else gs2 = 'n,,';
+        if (!clientFirst.startsWith(gs2)) {
+          out.end(errorMsg('invalid SCRAM GS2 header', '28P01'));
+          return;
+        }
+        const clientFirstBare = clientFirst.slice(gs2.length);
         const clientNonce = /r=([^,]+)/.exec(clientFirstBare)![1]!;
         const nonce = this.opts.scram?.badNonce ? `attacker${randomBytes(12).toString('base64')}` : clientNonce + randomBytes(12).toString('base64');
         const salt = randomBytes(16);
         const iterations = this.opts.scram?.iterations ?? 4096;
         const serverFirst = `r=${nonce},s=${salt.toString('base64')},i=${iterations}`;
         const salted = iterations >= 1 && iterations <= 1_000_000 ? pbkdf2Sync(password, salt, iterations, 32, 'sha256') : Buffer.alloc(32);
-        scram = { clientFirstBare, serverFirst, nonce, salted };
+        scram = { clientFirstBare, serverFirst, nonce, salted, mechanism, gs2 };
+        this.sasl.push({ mechanism, clientFirst, clientFinal: '' });
         stage = 'sasl-final';
-        sock.write(auth(11, Buffer.from(serverFirst)));
+        out.write(auth(11, Buffer.from(serverFirst)));
         return;
       }
       if (stage === 'sasl-final' && type === 'p' && scram) {
         const clientFinal = body.toString('utf8');
-        const withoutProof = clientFinal.replace(/,p=[^,]+$/, '');
+        this.sasl[this.sasl.length - 1]!.clientFinal = clientFinal;
+        // Build client-final-no-proof from the server's own channel-binding data (the TLS fixture
+        // cert is SHA-256-signed) or the GS2 flag parsed from client-first, so a stripped or
+        // altered c= attribute fails the proof check.
+        const cbCert = this.opts.scram?.channelBindingCert ?? this.opts.tls?.cert;
+        const expectedC =
+          scram.mechanism === 'SCRAM-SHA-256-PLUS'
+            ? Buffer.concat([Buffer.from('p=tls-server-end-point,,'), createHash('sha256').update(pemToDer(cbCert!)).digest()]).toString('base64')
+            : Buffer.from(scram.gs2, 'utf8').toString('base64');
+        const withoutProof = `c=${expectedC},r=${scram.nonce}`;
         const proof = Buffer.from(/p=([^,]+)$/.exec(clientFinal)![1]!, 'base64');
         const authMessage = `${scram.clientFirstBare},${scram.serverFirst},${withoutProof}`;
         const storedKey = createHash('sha256').update(hmac(scram.salted, 'Client Key')).digest();
         const clientSig = hmac(storedKey, authMessage);
         const clientKey = Buffer.from(proof.map((b, i) => b ^ clientSig[i]!));
         if (!createHash('sha256').update(clientKey).digest().equals(storedKey)) {
-          sock.end(errorMsg('password authentication failed', '28P01'));
+          out.end(errorMsg('password authentication failed', '28P01'));
           return;
         }
         const serverSig = this.opts.scram?.badServerSignature ? randomBytes(32) : hmac(hmac(scram.salted, 'Server Key'), authMessage);
-        sock.write(auth(12, Buffer.from(`v=${serverSig.toString('base64')}`)));
-        sock.write(auth(0));
+        out.write(auth(12, Buffer.from(`v=${serverSig.toString('base64')}`)));
+        out.write(auth(0));
         ready();
         return;
       }
       if (stage !== 'ready') return;
       if (type === 'Q') {
         const sql = body.toString('utf8', 0, body.length - 1);
-        sock.write(Buffer.concat([...runSql(sql, [], false), msg('Z', Buffer.from(tx))]));
+        out.write(Buffer.concat([...runSql(sql, [], false), msg('Z', Buffer.from(tx))]));
       } else if (type === 'P') {
         const nameEnd = body.indexOf(0);
         const sqlEnd = body.indexOf(0, nameEnd + 1);
         pending = { sql: body.toString('utf8', nameEnd + 1, sqlEnd), params: [] };
-        sock.write(msg('1'));
+        out.write(msg('1'));
       } else if (type === 'B' && pending) {
         let pos = body.indexOf(0) + 1;
         pos = body.indexOf(0, pos) + 1;
@@ -275,19 +332,19 @@ class MockPgServer {
             pos += len;
           }
         }
-        sock.write(msg('2'));
+        out.write(msg('2'));
       } else if (type === 'E' && pending) {
-        const out = runSql(pending.sql, pending.params, true);
-        sock.write(Buffer.concat(out));
+        const outMsgs = runSql(pending.sql, pending.params, true);
+        out.write(Buffer.concat(outMsgs));
         pending = null;
       } else if (type === 'S') {
-        sock.write(msg('Z', Buffer.from(tx)));
+        out.write(msg('Z', Buffer.from(tx)));
       } else if (type === 'X') {
-        sock.end();
+        out.end();
       }
     };
 
-    sock.on('data', (chunk: Buffer) => {
+    const onData = (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk]);
       for (;;) {
         if (!started) {
@@ -307,7 +364,8 @@ class MockPgServer {
         buf = buf.subarray(len + 1);
         handle(type, body);
       }
-    });
+    };
+    sock.on('data', onData);
   }
 }
 
@@ -890,5 +948,229 @@ describe('W30-RT A8: no response desync after a protocol parse error', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(server.openSockets).toBe(0);
     await client.close();
+  });
+});
+
+// ── E6-27 (#27): SCRAM-SHA-256-PLUS channel binding & row cap ─────────────────
+
+const PLUS_MECHANISMS = ['SCRAM-SHA-256-PLUS', 'SCRAM-SHA-256'];
+const tlsMock = (over: MockOptions = {}) => mock({ ssl: 'S', tls: { key: TLS_KEY_PEM, cert: TLS_CERT_SHA256_PEM }, mechanisms: PLUS_MECHANISMS, ...over });
+const expectedCb = (certPem: string) =>
+  Buffer.concat([Buffer.from('p=tls-server-end-point,,'), createHash('sha256').update(pemToDer(certPem)).digest()]).toString('base64');
+
+describe('E6-27: SCRAM-SHA-256-PLUS channel binding', () => {
+  it('binds tls-server-end-point when TLS is active and the server advertises PLUS', async () => {
+    const server = await tlsMock({ handler: () => ({ fields: [{ name: 'one', oid: 23 }], rows: [['1']] }) });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1 AS one')).resolves.toEqual({ rows: [{ one: 1 }], rowCount: 1 });
+    const exchange = server.sasl[0]!;
+    expect(exchange.mechanism).toBe('SCRAM-SHA-256-PLUS');
+    expect(exchange.clientFirst.startsWith('p=tls-server-end-point,,n=*,r=')).toBe(true);
+    expect(exchange.clientFinal.startsWith(`c=${expectedCb(TLS_CERT_SHA256_PEM)},r=`)).toBe(true);
+    await client.close();
+  });
+
+  it('binds channel binding under sslmode=verify-full with a pinned CA', async () => {
+    const server = await tlsMock();
+    const client = new PgWireClient(server.config({ sslmode: 'verify-full', caPem: TLS_CERT_SHA256_PEM }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256-PLUS');
+    await client.close();
+  });
+
+  it('signals downgrade awareness with the RFC 5802 y,, GS2 header over TLS when PLUS is not advertised', async () => {
+    const server = await tlsMock({ mechanisms: ['SCRAM-SHA-256'] });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('y,,n=*,r=')).toBe(true);
+    expect(server.sasl[0]!.clientFinal.startsWith('c=eSws,')).toBe(true); // base64('y,,')
+    await client.close();
+  });
+
+  it('never uses PLUS without TLS even when the server advertises it', async () => {
+    const server = await mock({ ssl: 'N', mechanisms: PLUS_MECHANISMS });
+    const client = new PgWireClient(server.config());
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFinal.startsWith('c=biws,')).toBe(true);
+    await client.close();
+  });
+
+  it('channel_binding=require refuses a TLS server that does not offer PLUS', async () => {
+    const server = await tlsMock({ mechanisms: ['SCRAM-SHA-256'] });
+    const client = new PgWireClient(server.config({ sslmode: 'require', channelBinding: 'require' }));
+    await expect(client.connect()).rejects.toThrow(/refusing downgrade/);
+    expect(client.alive).toBe(false);
+    await client.close();
+  });
+
+  it('channel_binding=require refuses a plaintext connection', async () => {
+    const server = await mock({ ssl: 'N', mechanisms: PLUS_MECHANISMS });
+    const client = new PgWireClient(server.config({ channelBinding: 'require' }));
+    await expect(client.connect()).rejects.toThrow(/not using TLS/);
+    await client.close();
+  });
+
+  it('channel_binding=disable keeps plain SCRAM-SHA-256 even when PLUS is offered', async () => {
+    const server = await tlsMock();
+    const client = new PgWireClient(server.config({ sslmode: 'require', channelBinding: 'disable' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
+    await client.close();
+  });
+
+  it('rejects when only PLUS is offered but TLS is inactive', async () => {
+    const server = await mock({ ssl: 'N', mechanisms: ['SCRAM-SHA-256-PLUS'] });
+    const client = new PgWireClient(server.config());
+    await expect(client.connect()).rejects.toThrow(/no supported SASL mechanism/);
+    await client.close();
+  });
+
+  it('falls back to SCRAM-SHA-256 in prefer mode for an Ed25519 certificate (no RFC 5929 hash)', async () => {
+    const server = await tlsMock({ tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
+    expect(server.sasl[0]!.clientFinal.startsWith('c=biws,')).toBe(true);
+    await client.close();
+  });
+
+  it('falls back to SCRAM-SHA-256 in prefer mode for an RSA-PSS certificate', async () => {
+    const server = await tlsMock({ tls: { key: TLS_KEY_PEM, cert: TLS_CERT_PSS_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.query('SELECT 1')).resolves.toBeDefined();
+    expect(server.sasl[0]!.mechanism).toBe('SCRAM-SHA-256');
+    expect(server.sasl[0]!.clientFirst.startsWith('n,,')).toBe(true);
+    await client.close();
+  });
+
+  it('fails closed in require mode when the certificate signature has no RFC 5929 hash', async () => {
+    const server = await tlsMock({ tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require', channelBinding: 'require' }));
+    await expect(client.connect()).rejects.toThrow(/unsupported certificate signature algorithm .* channel_binding=require/);
+    expect(client.alive).toBe(false);
+    await client.close();
+  });
+
+  it('rejects an Ed25519 certificate when only PLUS is offered (fallback mechanism unavailable)', async () => {
+    const server = await tlsMock({ mechanisms: ['SCRAM-SHA-256-PLUS'], tls: { key: TLS_ED25519_KEY_PEM, cert: TLS_CERT_ED25519_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.connect()).rejects.toThrow(/no supported SASL mechanism/);
+    await client.close();
+  });
+
+  it('fails authentication when the channel-binding data does not match the server certificate', async () => {
+    // The server expects channel binding to a different certificate (MITM with its own cert).
+    const server = await tlsMock({ scram: { channelBindingCert: TLS_CERT_SHA384_PEM } });
+    const client = new PgWireClient(server.config({ sslmode: 'require' }));
+    await expect(client.connect()).rejects.toMatchObject({ name: 'PgWireError', code: '28P01' });
+    expect(client.alive).toBe(false);
+    await client.close();
+  });
+
+  it('parses channel_binding from the URL and rejects unknown values', () => {
+    for (const mode of ['disable', 'prefer', 'require'] as const) {
+      expect(parsePostgresUrl(`postgres://u:p@h/d?channel_binding=${mode}`).channelBinding).toBe(mode);
+    }
+    expect(parsePostgresUrl('postgres://u:p@h/d').channelBinding).toBeUndefined();
+    expect(() => parsePostgresUrl('postgres://u:p@h/d?channel_binding=tls-unique')).toThrow(/channel_binding/);
+  });
+});
+
+describe('E6-27: RFC 5929 tls-server-end-point hash selection', () => {
+  it.each([
+    ['sha256', TLS_CERT_SHA256_PEM],
+    ['sha384', TLS_CERT_SHA384_PEM],
+    ['sha512', TLS_CERT_SHA512_PEM],
+  ] as const)('hashes a %s-signed certificate with the matching hash', (alg, pem) => {
+    const der = pemToDer(pem);
+    expect(tlsServerEndPointData(der)).toEqual(createHash(alg).update(der).digest());
+  });
+
+  it('upgrades MD5 and SHA-1 certificate signatures to SHA-256', () => {
+    for (const pem of [TLS_CERT_MD5_PEM, TLS_CERT_SHA1_PEM]) {
+      const der = pemToDer(pem);
+      expect(tlsServerEndPointData(der)).toEqual(createHash('sha256').update(der).digest());
+    }
+  });
+
+  it('rejects an unsupported certificate signature algorithm', () => {
+    const der = pemToDer(TLS_CERT_SHA256_PEM);
+    // sha256WithRSAEncryption OID ends in 0x0b; patch the outer signatureAlgorithm to an unknown arc.
+    const oidBytes = Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]);
+    const at = der.lastIndexOf(oidBytes);
+    expect(at).toBeGreaterThan(0);
+    const patched = Buffer.from(der);
+    patched[at + oidBytes.length - 1] = 0x63;
+    expect(() => tlsServerEndPointData(patched)).toThrow(/unsupported certificate signature algorithm/);
+    for (const pem of [TLS_CERT_ED25519_PEM, TLS_CERT_PSS_PEM]) {
+      expect(certSignatureHash(pemToDer(pem))).toBeNull();
+      expect(() => tlsServerEndPointData(pemToDer(pem))).toThrow(/unsupported certificate signature algorithm/);
+    }
+  });
+
+  it('certSignatureHash maps supported signature algorithms and returns null for Ed25519/RSA-PSS', () => {
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA256_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA384_PEM))).toBe('sha384');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA512_PEM))).toBe('sha512');
+    expect(certSignatureHash(pemToDer(TLS_CERT_SHA1_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_MD5_PEM))).toBe('sha256');
+    expect(certSignatureHash(pemToDer(TLS_CERT_ED25519_PEM))).toBeNull();
+    expect(certSignatureHash(pemToDer(TLS_CERT_PSS_PEM))).toBeNull();
+  });
+
+  it('rejects malformed certificate DER', () => {
+    expect(() => tlsServerEndPointData(Buffer.from([0x30, 0x00]))).toThrow(PgWireError);
+    expect(() => tlsServerEndPointData(Buffer.from([0x30, 0x82, 0xff]))).toThrow(PgWireError);
+    expect(() => tlsServerEndPointData(pemToDer(TLS_CERT_SHA256_PEM).subarray(0, 20))).toThrow(PgWireError);
+  });
+});
+
+describe('E6-27: maxRows cap', () => {
+  const rows = (n: number): MockResult => ({ fields: [{ name: 'i', oid: 23 }], rows: Array.from({ length: n }, (_, i) => [String(i)]), tag: `SELECT ${n}` });
+
+  it('aborts the query and destroys the connection when rows exceed maxRows', async () => {
+    const server = await mock({ handler: () => rows(5) });
+    const client = new PgWireClient(server.config({ maxRows: 4 }));
+    await expect(client.query('SELECT i FROM t')).rejects.toThrow(/maxRows cap of 4/);
+    expect(client.alive).toBe(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.openSockets).toBe(0);
+    await client.close();
+  });
+
+  it('accepts a result exactly at maxRows', async () => {
+    const server = await mock({ handler: () => rows(4) });
+    const client = new PgWireClient(server.config({ maxRows: 4 }));
+    await expect(client.query('SELECT i FROM t')).resolves.toMatchObject({ rowCount: 4 });
+    await client.close();
+  });
+
+  it('enforces the cap on extended queries too', async () => {
+    const server = await mock({ handler: () => rows(3) });
+    const client = new PgWireClient(server.config({ maxRows: 2 }));
+    await expect(client.query('SELECT i FROM t WHERE x = $1', [1])).rejects.toThrow(/maxRows cap of 2/);
+    expect(client.alive).toBe(false);
+    await client.close();
+  });
+
+  it('defaults to DEFAULT_MAX_ROWS = 100_000', async () => {
+    expect(DEFAULT_MAX_ROWS).toBe(100_000);
+    const server = await mock({ handler: () => rows(10) });
+    const client = new PgWireClient(server.config());
+    await expect(client.query('SELECT i FROM t')).resolves.toMatchObject({ rowCount: 10 });
+    await client.close();
+  });
+
+  it('the pool discards the capped connection and serves the next query on a fresh one', async () => {
+    const server = await mock({ handler: (sql) => (sql.includes('big') ? rows(5) : rows(1)) });
+    const pool = new PgWirePool(server.config({ maxRows: 4 }), { maxConnections: 1 });
+    await expect(pool.query('SELECT big')).rejects.toThrow(/maxRows/);
+    await expect(pool.query('SELECT small')).resolves.toMatchObject({ rowCount: 1 });
+    expect(server.connections).toBe(2);
+    await pool.close();
   });
 });
