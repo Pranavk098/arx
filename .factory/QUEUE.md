@@ -10,16 +10,11 @@
 
 | ID | GitHub | Track | Status | Wave | Recommended Model | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `E6-22` | `#22` | 1A | **IN_REVIEW** | W1 | `opencode-go/qwen4-max` | `packages/workflow-scanner/**`, `packages/cedar-proxy/**` | Exact-host matching by default & stricter `STATIC_TOOL_NODE_KINDS` in `graph-diff.ts` (**PR #40 PASS — ready for Founder merge**) |
-| `H1-ORACLE` | — | 1B | **IN_REVIEW** | W1 | `opencode-go/deepseek-v4-pro` + Coordinator | `packages/verifier-kernel/**`, `packages/remediation-harness/**` | Wire `runDualOracleVerification` as mandatory Gate 2.5 + fail-closed `beforeCheck` (**PR #43 4/4 CI green, ready for Founder merge**) |
-| `E6-27` | `#27` | 1A | **IN_REVIEW** | W1 | `opencode-go/qwen4-max` | `apps/control-plane/**`, `.github/workflows/**` | `pg-wire` SCRAM-SHA-256-PLUS channel binding, row cap & SHA-pinned CI (**PR #42 PASS, ready for Founder merge**) |
-| `E6-19` | `#19` | 1A | **IN_REVIEW** | W1 | `opencode-go/glm-5.4` | `packages/remediation-harness/**` | DNS-pinning custom HTTP dispatcher & port allowlist pinning in generated TS/Python wrappers (**PR #44 PASS, ready for Founder merge**) |
-| `H1-GUARDS-F2` | — | 1B+1C | **IN_REVIEW** | W1 | `opencode-go/deepseek-v4.1-flash` | `scripts/ci-guards.mjs`, `.factory/**` | Expand `ci-guards.mjs` to all 16 packages + docs wording guard, fail-closed `budget-guard.mjs`, `dag-engine.mjs` & `guard-compiler.mjs` (**PR #41 PASS, ready for Founder merge**) |
-| `H1-CMD` | — | 1B | **APPROVED** | W2 (after H1-ORACLE, E6-19) | `opencode-go/deepseek-v4.1-flash` | `packages/remediation-harness/**`, `packages/verifier-kernel/**` | Remove model-controlled `declaredNewCommands` from `CandidateProposalSchema`; require signed operator `CommandAllowlist` (Audit Finding #3) |
-| `H1-FACTORY-LOCK` | — | 1B | **APPROVED** | W2 (after H1-GUARDS-F2) | `opencode-go/glm-5.3-flash` | `.factory/**` | Harden `verify-pr.mjs` (stop skipping `.factory/`, self-hash pin, verified freeze-tag gate on `--allow-ir`, signed verdict) & remove unauthenticated `--force` in `precheck.mjs` (Finding #1/#8) |
-| `E6-20` | `#20` | 1A | **APPROVED** | W2 | `claude` (Sonnet) | `packages/attest/**`, `packages/enterprise-sinks/**` | RFC 3161 ESSCertID/ESSCertIDv2, critical EKU & CA `pathLenConstraint` checks (RFC 5816) |
-| `E6-24` | `#24` | 1A | **APPROVED** | W2 (after E6-22) | `claude` (Sonnet) | `packages/sandbox/**`, `deploy/docker/clean-room/**` | Transparent egress proxy ECH rejection, `SO_ORIGINAL_DST` port forensics & DNS rate limiting |
-| `E6-25` | `#25` | 1A | **APPROVED** | W2 (after E6-24) | `claude` (Sonnet) | `packages/sandbox/**` | Windows AppContainer launcher: `HANDLE_LIST` isolation, absolute PowerShell path & BatBadBut guard |
+| `H1-CMD` | — | 1B | **IN_PROGRESS** | W2 | `opencode-go/deepseek-v4.1-flash` | `packages/remediation-harness/**`, `packages/verifier-kernel/**` | Remove model-controlled `declaredNewCommands` from `CandidateProposalSchema`; require signed operator `CommandAllowlist` (Audit Finding #3) + per-finding `beforeCheck` tightening |
+| `H1-FACTORY-LOCK` | — | 1B | **IN_PROGRESS** | W2 | `opencode-go/glm-5.3-flash` | `.factory/**` | Harden `verify-pr.mjs` (stop skipping `.factory/`, self-hash pin, verified freeze-tag gate on `--allow-ir`, signed verdict), remove unauthenticated `--force` in `precheck.mjs`, enforce L-007 Flash-first guard in `dag-engine.mjs` (Findings #1/#8) |
+| `E6-20` | `#20` | 1A | **IN_PROGRESS** | W2 | `claude` (Sonnet) | `packages/attest/**`, `packages/enterprise-sinks/**` | RFC 3161 ESSCertID/ESSCertIDv2, critical EKU & CA `pathLenConstraint` checks (RFC 5816) |
+| `E6-24` | `#24` | 1A | **IN_PROGRESS** | W2 | `claude` (Sonnet) | `packages/sandbox/**`, `deploy/docker/clean-room/**` | Transparent egress proxy ECH rejection, `SO_ORIGINAL_DST` port forensics & DNS rate limiting |
+| `E6-25` | `#25` | 1A | **APPROVED** | W2 (next slot after E6-24) | `claude` (Sonnet) | `packages/sandbox/**` | Windows AppContainer launcher: `HANDLE_LIST` isolation, absolute PowerShell path & BatBadBut guard |
 
 ---
 
@@ -49,3 +44,8 @@
 | `E6-PUB` | — | `#37` | 2026-12-19 | `herald` (`opencode`) | Reproducible 50-repo "State of MCP & Agent Skill Security" static report + 1-command enterprise Docker demo (`benchmarks/`, `docs/`). |
 | `MET-01` | — | `#38` | 2026-12-19 | `herald` (`opencode`) | Weekly `METRICS.md` refresh + draft-only launch/outreach copy (`.factory/`). |
 | `MCP26-PROP` | — | `#32` | 2026-12-19 | `compass` (`antigravity`) | Proposed `E6-MCP26` (MCP `2026-07-28` stateless core & OAuth `iss`/`aud`). |
+| `E6-22` | `#22` | `#40` | 2026-12-19 | `opencode-go/qwen4-max` | Exact-host `graph-diff.ts` matching with `*.domain` opt-in & stricter tool node kinds (`packages/cedar-proxy`). |
+| `H1-GUARDS-F2` | — | `#41` | 2026-12-19 | `opencode-go/deepseek-v4.1-flash` | All-16 `ci-guards.mjs`, fail-closed `budget-guard.mjs`, Factory v2 `dag-engine.mjs` & `guard-compiler.mjs` (`L-002` guard). |
+| `E6-27` | `#27` | `#42` | 2026-12-19 | `opencode-go/qwen4-max` | `pg-wire` `SCRAM-SHA-256-PLUS` RFC 5929 channel binding, `maxRows` cap, SHA-pinned CI actions & live TLS Postgres 16 e2e (`apps/control-plane`). |
+| `E6-19` | `#19` | `#44` | 2026-12-19 | `opencode-go/glm-5.4` | DNS-pinning custom HTTP/HTTPS dispatchers + TLS SNI/Host + default `:443` port pinning in generated TS/Python wrappers (`packages/remediation-harness`). |
+| `H1-ORACLE` | — | `#43` | 2026-12-19 | `deepseek-v4-pro` + Coordinator | Mandatory Gate 2.5 Dual-Oracle in `pipeline.ts` + CrewAI parity + fail-closed `beforeCheck` on non-oracle `WF-*` rules (`packages/verifier-kernel`, `packages/remediation-harness`). |
