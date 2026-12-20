@@ -4,8 +4,9 @@
  * These are the only objects the Kernel is permitted to emit or sign. Every verdict field is
  * computed by deterministic code; no field is ever filled from LLM output.
  */
+import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto';
 import { z } from 'zod';
-import { EVIDENCE_DISCLAIMER, IsoDateTimeSchema, PostHardenAuditSchema, Sha256HexSchema } from '@arx-sec/ir';
+import { canonicalJson, EVIDENCE_DISCLAIMER, IsoDateTimeSchema, PostHardenAuditSchema, Sha256HexSchema } from '@arx-sec/ir';
 
 /** Strictly foreign-keyed to the signed control registry (`@arx-sec/control-registry`). */
 export const ControlCitationSchema = z.object({
@@ -96,6 +97,110 @@ export const ModelIdentitySchema = z.object({
   vendor: z.string().min(1),
 });
 export type ModelIdentity = z.infer<typeof ModelIdentitySchema>;
+
+/**
+ * Operator-signed allowlist of commands that a reviewed template or verified operator may
+ * introduce. The payload is signed as canonical JSON with Ed25519; never populated from model output.
+ */
+export const CommandAllowlistSchema = z
+  .object({
+    version: z.literal('1'),
+    commands: z.array(z.string().min(1).max(512)).max(256),
+    issuedAt: IsoDateTimeSchema,
+    expiresAt: IsoDateTimeSchema.optional(),
+    issuer: z.string().min(1).max(256),
+  })
+  .strict();
+export type CommandAllowlist = z.infer<typeof CommandAllowlistSchema>;
+
+export const SignedCommandAllowlistSchema = CommandAllowlistSchema.extend({
+  signature: z.string().min(1),
+}).strict();
+export type SignedCommandAllowlist = z.infer<typeof SignedCommandAllowlistSchema>;
+
+export interface CommandAllowlistVerificationResult {
+  ok: boolean;
+  commands: string[];
+  reason?: string;
+}
+
+function commandAllowlistSigningBytes(allowlist: CommandAllowlist): Buffer {
+  const payload: CommandAllowlist = {
+    version: allowlist.version,
+    commands: allowlist.commands,
+    issuedAt: allowlist.issuedAt,
+    issuer: allowlist.issuer,
+    ...(allowlist.expiresAt !== undefined ? { expiresAt: allowlist.expiresAt } : {}),
+  };
+  return Buffer.from(canonicalJson(payload), 'utf8');
+}
+
+export function signCommandAllowlist(allowlist: CommandAllowlist, privateKeyPem: string): SignedCommandAllowlist {
+  const parsed = CommandAllowlistSchema.parse(allowlist);
+  const key = createPrivateKey(privateKeyPem);
+  if (key.asymmetricKeyType !== 'ed25519') {
+    throw new Error(`command allowlist signing key must be Ed25519 (got ${key.asymmetricKeyType ?? 'unknown'})`);
+  }
+  const signature = sign(null, commandAllowlistSigningBytes(parsed), key).toString('base64url');
+  return { ...parsed, signature };
+}
+
+export function verifySignedCommandAllowlist(
+  signed: unknown,
+  publicKeyPem: string,
+  opts: { now?: Date } = {},
+): CommandAllowlistVerificationResult {
+  const fail = (reason: string): CommandAllowlistVerificationResult => ({ ok: false, commands: [], reason });
+
+  if (typeof publicKeyPem !== 'string' || publicKeyPem.trim().length === 0) {
+    return fail('public key PEM must be a non-empty string');
+  }
+  const parsed = SignedCommandAllowlistSchema.safeParse(signed);
+  if (!parsed.success) {
+    return fail(`invalid signed command allowlist schema: ${parsed.error.issues.map((i) => `${i.path.join('.') || '<root>'}: ${i.message}`).join('; ')}`);
+  }
+  const { signature, ...payload } = parsed.data;
+
+  let key: KeyObject;
+  try {
+    key = createPublicKey(publicKeyPem);
+  } catch (err) {
+    return fail(`public key could not be loaded: ${(err as Error).message}`);
+  }
+  if (key.asymmetricKeyType !== 'ed25519') {
+    return fail(`public key must be Ed25519 (got ${key.asymmetricKeyType ?? 'unknown'})`);
+  }
+
+  let sigBytes: Buffer;
+  try {
+    sigBytes = Buffer.from(signature, 'base64url');
+  } catch {
+    return fail('signature is not valid base64url');
+  }
+  if (sigBytes.length !== 64) {
+    return fail(`Ed25519 signature must decode to 64 bytes (got ${sigBytes.length})`);
+  }
+  if (sigBytes.toString('base64url') !== signature) {
+    return fail('Ed25519 signature must use canonical base64url encoding');
+  }
+
+  let valid = false;
+  try {
+    valid = verify(null, commandAllowlistSigningBytes(payload), key, sigBytes);
+  } catch {
+    valid = false;
+  }
+  if (!valid) return fail('Ed25519 signature verification failed for this command allowlist and key');
+
+  if (payload.expiresAt !== undefined) {
+    const now = opts.now ?? new Date();
+    if (now.getTime() > Date.parse(payload.expiresAt)) {
+      return fail('command allowlist expired');
+    }
+  }
+
+  return { ok: true, commands: [...new Set(payload.commands)].sort() };
+}
 
 /** Every (critic, proposer) pair that shares a vendor (case-insensitive). Empty ⇔ A8 invariant holds. */
 export function crossFamilyViolations(participants: readonly ModelIdentity[]): string[] {

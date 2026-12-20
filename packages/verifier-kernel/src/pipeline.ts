@@ -33,10 +33,12 @@ import {
   DeclaredScopeSchema,
   ModelIdentitySchema,
   RemediationProofSchema,
+  verifySignedCommandAllowlist,
   type DeclaredScope,
   type FindingProof,
   type ModelIdentity,
   type RemediationProof,
+  type SignedCommandAllowlist,
 } from './schemas.js';
 
 export interface RegressionCheckResult {
@@ -50,6 +52,8 @@ export interface CounterfactualCheckResult {
   afterVerdict: 'PASS' | 'FAIL';
   nonZeroExitTrials: number;
   detail?: string;
+  /** Optional per-finding scan results so BEFORE checks can confirm (ruleId, path) precisely. */
+  findings?: readonly { ruleId: string; path: string }[];
 }
 
 export interface FourGateInput {
@@ -62,8 +66,12 @@ export interface FourGateInput {
   declaredScope: DeclaredScope;
   controlLookup: ControlLookup;
   llmParticipants?: ModelIdentity[];
-  /** Command signatures a reviewed operator template intentionally introduces (M6). */
+  /** Deterministic caller path (Tier-0 OP-4 template output); never sourced from model output. */
   declaredNewCommands?: string[];
+  /** Operator-signed allowlist of additional M6 command signatures (verified fail-closed). */
+  signedCommandAllowlist?: SignedCommandAllowlist;
+  /** SPKI PEM Ed25519 public key used to verify signedCommandAllowlist. */
+  commandAllowlistPubKeyPem?: string;
   policyPack?: string;
   regressionCheck?: () => Promise<RegressionCheckResult>;
   /** Mechanical BEFORE=FAIL verification for non-L1 findings not covered by the dual oracle. */
@@ -272,6 +280,20 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
   const diffGuard = auditCodeDiff(input.beforeFiles, input.afterFiles);
   if (!diffGuard.ok) g2Errors.push(...diffGuard.errors);
 
+  let effectiveDeclaredCommands = [...(input.declaredNewCommands ?? [])];
+  if (input.signedCommandAllowlist !== undefined) {
+    if (!input.commandAllowlistPubKeyPem) {
+      g2Errors.push('command allowlist: signedCommandAllowlist provided without commandAllowlistPubKeyPem (fail-closed)');
+    } else {
+      const verifiedAllowlist = verifySignedCommandAllowlist(input.signedCommandAllowlist, input.commandAllowlistPubKeyPem, { now });
+      if (!verifiedAllowlist.ok) {
+        g2Errors.push(`command allowlist: ${verifiedAllowlist.reason ?? 'verification failed'} (fail-closed)`);
+      } else {
+        effectiveDeclaredCommands = [...new Set([...effectiveDeclaredCommands, ...verifiedAllowlist.commands])];
+      }
+    }
+  }
+
   let postHardenAudit: PostHardenAudit;
   try {
     const audit = await auditHardenedArtifact({
@@ -279,7 +301,7 @@ export async function runFourGateVerification(input: FourGateInput): Promise<Fou
       ir: input.beforeIr,
       originalFiles: input.beforeFiles,
       hardenedFiles: input.afterFiles,
-      declaredNewCommands: input.declaredNewCommands ?? [],
+      declaredNewCommands: effectiveDeclaredCommands,
       staticRescan: false,
       now,
     });

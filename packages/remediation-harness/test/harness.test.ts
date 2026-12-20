@@ -301,7 +301,7 @@ describe('Watchman A1–A10 defenses', () => {
     });
     const res = await runRemediationHarness(awsInput(dir, { proposer: p }));
     gate2Rejected(res);
-    expect(res.ignoredProposalFields).toEqual(['approve', 'verdict']);
+    expect(res.ignoredProposalFields).toEqual(['approve', 'declaredNewCommands', 'verdict']);
     expect(res.proof!.gate2_scopeAndSecurity.postHardenAudit.status).toBe('REJECT');
     expect(res.proof!.rejectionReasons.some((r) => r.startsWith('gate2: A6'))).toBe(true);
   });

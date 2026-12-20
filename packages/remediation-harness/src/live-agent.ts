@@ -666,7 +666,6 @@ function extractProposal(ctx: ProposerContext): CandidateProposal {
   return CandidateProposalSchema.parse({
     afterFiles,
     declaredScope,
-    declaredNewCommands: [],
     rationale: last?.rationale ?? '',
   });
 }

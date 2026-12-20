@@ -458,7 +458,7 @@ describe('createLiveProposerDriver dispatches the surgical tools', () => {
     // declaredScope / rationale default to the operator ceiling and the canned rationale.
     expect(proposal.declaredScope).toEqual(SCOPE);
     expect(proposal.rationale).toBe('remediate grounded findings');
-    expect(proposal.declaredNewCommands).toEqual([]);
+    expect('declaredNewCommands' in proposal).toBe(false);
     expect(snapshotTree(repo)).toEqual(before);
 
     // The search / outline results were fed back to the model on turn 2.
