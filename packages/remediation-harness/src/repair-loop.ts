@@ -10,7 +10,7 @@
 import type { BundleSigner } from '@arx-sec/attest';
 import type { CapabilityIR, DeltaScorecard } from '@arx-sec/ir';
 import type { IsolationRuntimeProfile } from '@arx-sec/sandbox';
-import type { CounterfactualCheckResult, DeclaredScope } from '@arx-sec/verifier-kernel';
+import type { CounterfactualCheckResult, DeclaredScope, FindingProof, SignedCommandAllowlist } from '@arx-sec/verifier-kernel';
 import type { WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 import type { ContainerSpawnFn, IsolationMode } from './container-runner.js';
 import type { RuleControlLookup } from './discover-findings.js';
@@ -52,6 +52,12 @@ export interface BoundedRepairLoopInput {
   envAllowlist?: string[];
   /** Gate 3 counterfactual re-scan of the proposed after-files. */
   afterFindingsCheck?: (afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>;
+  /** Mechanical per-finding BEFORE=FAIL check for non-L1 findings not covered by the dual oracle. */
+  beforeFindingCheck?: (beforeFiles: Readonly<Record<string, string>>, finding: FindingProof) => Promise<boolean>;
+  /** Operator-signed Ed25519 command allowlist (verified fail-closed by the Kernel before M6). */
+  signedCommandAllowlist?: SignedCommandAllowlist;
+  /** SPKI PEM Ed25519 public key used to verify signedCommandAllowlist. */
+  commandAllowlistPubKeyPem?: string;
   /** Max proposer attempts (default 3, capped at 5). */
   maxRepairAttempts?: number;
   /** Gate 2 runner isolation: 'host-isolated' (default), 'container' (fail closed without Docker), or 'auto'. */
@@ -133,6 +139,9 @@ export async function runBoundedRepairLoop(input: BoundedRepairLoopInput): Promi
       ...(input.playbooks ? { playbooks: input.playbooks } : {}),
       ...(isolatedRepoCheck ? { isolatedRepoCheck } : {}),
       ...(input.afterFindingsCheck ? { afterFindingsCheck: input.afterFindingsCheck } : {}),
+      ...(input.beforeFindingCheck ? { beforeFindingCheck: input.beforeFindingCheck } : {}),
+      ...(input.signedCommandAllowlist !== undefined ? { signedCommandAllowlist: input.signedCommandAllowlist } : {}),
+      ...(input.commandAllowlistPubKeyPem !== undefined ? { commandAllowlistPubKeyPem: input.commandAllowlistPubKeyPem } : {}),
       ...(feedback && feedback.length > 0 ? { repairFeedback: feedback } : {}),
     };
 

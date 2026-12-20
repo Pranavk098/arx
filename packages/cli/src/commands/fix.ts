@@ -525,6 +525,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
         ok,
         afterVerdict: ok ? 'PASS' : 'FAIL',
         nonZeroExitTrials: 0,
+        findings: after.findings.map((f) => ({ ruleId: f.ruleId, path: normalizeRelPath(f.path) })),
         detail: ok
           ? `0 WF-* findings remaining across ${after.filesScanned} remediable file(s)`
           : `${stillFiring.length} targeted + ${blocking.length} blocking WF-* finding(s) remain: ${blocking.map((f) => `${f.ruleId}@${f.path}:${f.startLine}`).join(', ')}`,
@@ -718,6 +719,7 @@ export async function fixCommand(args: string[], io: CliIo): Promise<ExitCode> {
               ok,
               afterVerdict: ok ? 'PASS' : 'FAIL',
               nonZeroExitTrials: 0,
+              findings: after.findings.map((f) => ({ ruleId: f.ruleId, path: normalizeRelPath(f.path) })),
               detail: ok
                 ? `0 WF-* findings remaining in batch ${batch.batchId}`
                 : `${stillFiring.length} targeted + ${blocking.length} blocking WF-* finding(s) remain in batch ${batch.batchId}`,

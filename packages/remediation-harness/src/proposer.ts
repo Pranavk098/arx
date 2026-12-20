@@ -4,7 +4,7 @@
  *   Discovery & grounding → Tier 0 (`@arx-sec/hardener`, LLM-free) → Tier 1 (confined Proposer)
  *   → optional Tier 2 (cross-family critic) → mandatory 4-gate Verifier Kernel → OSCAL.
  *
- * Models only ever *propose* `(afterFiles, declaredScope, declaredNewCommands)` through the
+ * Models only ever *propose* `(afterFiles, declaredScope)` through the
  * ConfinedToolSurface, or *object* (critic). Every verdict comes from the LLM-free Kernel.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -43,6 +43,7 @@ import {
   type ModelIdentity,
   type RegressionCheckResult,
   type RemediationProof,
+  type SignedCommandAllowlist,
 } from '@arx-sec/verifier-kernel';
 import type { WorkflowGraphIR } from '@arx-sec/workflow-scanner';
 import { extractGroundedFindings, type RuleControlLookup, type SkippedFinding } from './discover-findings.js';
@@ -65,12 +66,11 @@ export interface ProposerContext {
   playbooks?: PlaybookBundlePayload;
 }
 
-/** What a Proposer may emit. There is deliberately no verdict field; unknown keys are discarded. */
+/** What a Proposer may emit. There is deliberately no verdict or command-declaration field; unknown keys are discarded. */
 export const CandidateProposalSchema = z.object({
   /** Optional full-file proposals; each is routed through `propose_patch_op` confinement. */
   afterFiles: z.record(z.string(), z.string()).optional(),
   declaredScope: DeclaredScopeSchema,
-  declaredNewCommands: z.array(z.string()).default([]),
   rationale: z.string().optional(),
 });
 export type CandidateProposal = z.input<typeof CandidateProposalSchema>;
@@ -166,6 +166,12 @@ export interface RemediationHarnessInput extends TieredDispatcher {
   isolatedRepoCheck?: (opts: IsolatedRepoCheckOptions) => Promise<RegressionCheckResult>;
   /** Gate 3 counterfactual re-scan of the proposed after-files. */
   afterFindingsCheck?: (afterFiles: Readonly<Record<string, string>>) => Promise<CounterfactualCheckResult>;
+  /** Mechanical per-finding BEFORE=FAIL check for non-L1 findings not covered by the dual oracle. */
+  beforeFindingCheck?: (beforeFiles: Readonly<Record<string, string>>, finding: FindingProof) => Promise<boolean>;
+  /** Operator-signed Ed25519 command allowlist (verified fail-closed by the Kernel before M6). */
+  signedCommandAllowlist?: SignedCommandAllowlist;
+  /** SPKI PEM Ed25519 public key used to verify signedCommandAllowlist. */
+  commandAllowlistPubKeyPem?: string;
   /** Deterministic Kernel rejection reasons fed back to a live proposer on a retry attempt. */
   repairFeedback?: string[];
   /** Prebuilt cross-file workflow graph passed into ConfinedToolSurface for get_callers. */
@@ -1014,11 +1020,21 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
   }
 
   const ceiling = input.changeScope ? DeclaredScopeSchema.parse(input.changeScope) : defaultScope(grounded);
+  const beforeFindingConfirms = (r: CounterfactualCheckResult, finding: FindingProof): boolean => {
+    const findingPath = normalizeRelPath(finding.artifact.path);
+    if (r.findings !== undefined) {
+      return r.findings.some((f) => f.ruleId === finding.ruleId && normalizeRelPath(f.path) === findingPath);
+    }
+    const detail = r.detail;
+    if (!detail) return false;
+    const tokens = [...detail.matchAll(/([A-Za-z][A-Za-z0-9_-]*)@([^\s,:;()]+)(?::\d+)?/g)].map((m) => ({ ruleId: m[1]!, path: m[2]! }));
+    return tokens.some((t) => t.ruleId === finding.ruleId && normalizeRelPath(t.path) === findingPath);
+  };
   const kernel = (over: {
     afterFiles: Record<string, string>;
     beforeFiles: Record<string, string>;
     declaredScope: DeclaredScope;
-    declaredNewCommands: string[];
+    declaredNewCommands?: string[];
     llmParticipants: ModelIdentity[];
     sign: boolean;
   }) =>
@@ -1031,22 +1047,25 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
       declaredScope: over.declaredScope,
       controlLookup: groundingLookup,
       llmParticipants: over.llmParticipants,
-      declaredNewCommands: over.declaredNewCommands,
+      declaredNewCommands: over.declaredNewCommands ?? [],
+      ...(input.signedCommandAllowlist !== undefined ? { signedCommandAllowlist: input.signedCommandAllowlist } : {}),
+      ...(input.commandAllowlistPubKeyPem !== undefined ? { commandAllowlistPubKeyPem: input.commandAllowlistPubKeyPem } : {}),
       ...(input.policyPack ? { policyPack: input.policyPack } : {}),
       ...(input.regressionCheck
         ? { regressionCheck: input.regressionCheck }
         : input.isolatedRepoCheck
           ? { regressionCheck: () => input.isolatedRepoCheck!({ repoRoot: skillDir, beforeFiles: over.beforeFiles, afterFiles: over.afterFiles }) }
           : {}),
-      ...(input.afterFindingsCheck
+      ...(input.beforeFindingCheck || input.afterFindingsCheck
         ? (() => {
-            let cachedBefore: Promise<boolean> | null = null;
+            let cachedBefore: Promise<CounterfactualCheckResult> | null = null;
             return {
-              beforeCheck: () => {
-                if (!cachedBefore) {
-                  cachedBefore = input.afterFindingsCheck!(over.beforeFiles).then((r) => r.afterVerdict === 'FAIL' || !r.ok);
-                }
-                return cachedBefore;
+              beforeCheck: async (finding: FindingProof) => {
+                if (input.beforeFindingCheck) return input.beforeFindingCheck(over.beforeFiles, finding);
+                if (!cachedBefore) cachedBefore = input.afterFindingsCheck!(over.beforeFiles);
+                const r = await cachedBefore;
+                if (!(r.afterVerdict === 'FAIL' || !r.ok)) return false;
+                return beforeFindingConfirms(r, finding);
               },
             };
           })()
@@ -1200,11 +1219,12 @@ export async function runRemediationHarness(input: RemediationHarnessInput): Pro
 
   // ------------------------------------------------------------ 5. mandatory 4-gate Kernel
   // A candidate the harness already refused is still verified (for the record) but never signed.
+  // Model proposals can never declare new commands: only Tier-0 OP-4 templates or a signed operator allowlist do.
   const run = await kernel({
     afterFiles,
     beforeFiles: tierBefore,
     declaredScope,
-    declaredNewCommands: proposal.declaredNewCommands,
+    declaredNewCommands: [],
     llmParticipants: participants,
     sign: result.harnessRejectionReasons.length === 0,
   });
