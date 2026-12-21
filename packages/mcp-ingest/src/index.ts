@@ -1,11 +1,13 @@
 import type { CapabilityIR } from '@arx-sec/ir';
 import { ingestMcpServer } from './ingest.js';
+import { validateMcpOAuthMetadata, validateServerDiscovery } from './mcp2026.js';
 import { scanMcpLineJumping } from './sanitize.js';
 import { scanCrossServerShadowing, scanMcpConfigSecrets, scanSamplingHijack } from './threats.js';
 import { verifyMcpPinLock } from './tofu.js';
 import type { McpDriftEvent, McpFinding, McpPinLock, McpServerInput } from './types.js';
 
 export * from './types.js';
+export * from './mcp2026.js';
 export { ingestMcpServer, parseMcpConfigFile, MCP_ENTRYPOINT, type ParsedMcpConfig } from './ingest.js';
 export { scanMcpLineJumping, sanitizeMcpTool, LINE_JUMPING_PATTERNS } from './sanitize.js';
 export { createMcpPinLock, verifyMcpPinLock, readMcpPinLock, writeMcpPinLock, MCP_LOCK_VERSION, type VerifyMcpPinLockResult } from './tofu.js';
@@ -37,6 +39,9 @@ export function scanMcpServers(inputs: McpServerInput[], opts: ScanMcpServersOpt
   const findings: McpFinding[] = [];
   for (const input of inputs) {
     findings.push(...scanMcpLineJumping(input.slug, input.tools), ...scanSamplingHijack(input.slug, input.tools));
+    // Optional MCP 2026-07-28 discovery / OAuth metadata checks (never copied into the IR).
+    if (input.discovery !== undefined) findings.push(...validateServerDiscovery(input.slug, input.discovery));
+    if (input.oauth !== undefined) findings.push(...validateMcpOAuthMetadata(input.slug, input.oauth));
   }
   findings.push(...scanCrossServerShadowing(irs));
   if (opts.rawConfig !== undefined) findings.push(...scanMcpConfigSecrets(opts.rawConfig));
