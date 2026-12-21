@@ -83,25 +83,81 @@ export function normalizeHost(host: string | null | undefined): string {
   return String(host ?? '').trim().toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
 }
 
-/** True for loopback, RFC1918, link-local (incl. cloud metadata 169.254.169.254), CGNAT, multicast/reserved, unspecified, ULA. */
+/** Blocked IPv4 ranges: 0/8, 10/8, 100.64/10 (CGNAT), 127/8, 169.254/16 (IMDS), 172.16/12, 192.0.0/24, 192.168/16, 198.18/15, 224/4, 240/4. */
+function isPrivateIpv4(addr: string): boolean {
+  const [a = 0, b = 0, c = 0] = addr.split('.').map(Number);
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/** Expands an IPv6 literal (`::` compression, optional dotted-quad tail) into 8 16-bit groups, or null. */
+function ipv6Groups(ip: string): readonly number[] | null {
+  let s = ip.toLowerCase();
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (dotted?.[1]) {
+    if (!net.isIPv4(dotted[1])) return null;
+    const [a = 0, b = 0, c = 0, d = 0] = dotted[1].split('.').map(Number);
+    const n = (((a << 8) | b) << 8 | c) << 8 | d;
+    s = `${s.slice(0, -dotted[1].length)}${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`;
+  }
+  const parts = s.split('::');
+  if (parts.length > 2) return null;
+  const h = parts[0] ? parts[0].split(':') : [];
+  const t = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const missing = 8 - h.length - t.length;
+  if (parts.length === 2 ? missing < 1 : missing !== 0) return null;
+  const groups = [...h, ...Array<string>(parts.length === 2 ? missing : 0).fill('0'), ...t];
+  if (!groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.map((g) => parseInt(g, 16));
+}
+
+/** Classifies the fully expanded 8 hextets, extracting the embedded IPv4 of every transition encoding. */
+function isPrivateIpv6Groups(g: readonly number[]): boolean {
+  const zero = (from: number, to: number): boolean => g.slice(from, to).every((x) => x === 0);
+  const ipv4Of = (hi: number, lo: number): boolean =>
+    isPrivateIpv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+  if (zero(0, 6)) {
+    // :: (unspecified), ::1 (loopback), and IPv4-compatible ::a.b.c.d — vet the embedded IPv4.
+    if (g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+    return ipv4Of(g[6]!, g[7]!);
+  }
+  if (zero(0, 5) && g[5] === 0xffff) return ipv4Of(g[6]!, g[7]!); // IPv4-mapped ::ffff:0:0/96 (RFC 4291/6052)
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return ipv4Of(g[6]!, g[7]!); // IPv4-translated ::ffff:0:0:0/96 (RFC 2765)
+  if (g[0] === 0x0064 && g[1] === 0xff9b) {
+    // NAT64 well-known 64:ff9b::/96 (RFC 6052) and local-use 64:ff9b:1::/48 — embedded IPv4 in hextets 6..7.
+    if (zero(2, 6) || (g[2] === 1 && zero(3, 6))) return ipv4Of(g[6]!, g[7]!);
+    return false;
+  }
+  if (g[0] === 0x2002) return ipv4Of(g[1]!, g[2]!); // 6to4 2002::/16 — embedded IPv4 in hextets 1..2 (RFC 3056)
+  if (g[0] === 0x2001 && g[1] === 0) return ipv4Of(g[6]! ^ 0xffff, g[7]! ^ 0xffff); // Teredo 2001:0000::/32 — obfuscated client IPv4 (RFC 4380)
+  if (g[0] === 0x0100 && zero(1, 4)) return true; // discard-only 100::/64 (RFC 6666)
+  if ((g[0]! & 0xfe00) === 0xfc00) return true; // ULA fc00::/7 (incl. AWS IPv6 IMDS fd00:ec2::254)
+  if ((g[0]! & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((g[0]! & 0xffc0) === 0xfec0) return true; // site-local (deprecated) fec0::/10
+  if ((g[0]! & 0xff00) === 0xff00) return true; // multicast ff00::/8
+  return false;
+}
+
+/**
+ * True unless the address is a vetted public unicast destination: loopback, unspecified, RFC1918, CGNAT,
+ * link-local / cloud IMDS, IETF protocol / benchmarking / multicast / reserved, and every IPv6 form that
+ * can embed or tunnel to IPv4 (mapped, translated, compatible, NAT64, 6to4, Teredo), ULA, discard-only.
+ * IPv6 is compared on its fully expanded 8 groups, so compressed and uncompressed renderings classify
+ * identically. Zone-scoped and unparseable input is never treated as a vetted public address.
+ */
 export function isPrivateAddress(ip: string): boolean {
   const addr = normalizeHost(ip);
-  if (net.isIPv4(addr)) {
-    const [a = 0, b = 0] = addr.split('.').map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  if (net.isIPv6(addr)) {
-    const mapped = addr.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped?.[1]) return isPrivateAddress(mapped[1]);
-    return addr === '::' || addr === '::1' || /^f[cd]/.test(addr) || /^fe[89ab]/.test(addr) || /^ff/.test(addr);
-  }
-  return false;
+  if (addr.includes('%')) return true; // zone ID (%eth0): link-local scope
+  if (net.isIPv4(addr)) return isPrivateIpv4(addr);
+  const g = ipv6Groups(addr);
+  return g !== null ? isPrivateIpv6Groups(g) : true;
 }
 
 /** True when `host` is an exact entry or a strict subdomain of a `*.suffix` entry. */
