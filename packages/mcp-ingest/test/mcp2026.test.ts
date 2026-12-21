@@ -229,6 +229,43 @@ describe('RFC 9728 / RFC 8414 metadata parsers', () => {
     expect(parseProtectedResourceMetadata({ resource: 'https://ok.example', scopes_supported: 'x' })).toEqual({ ok: false, reason: expect.any(String) });
   });
 
+  it('strictly requires single-URI fields to be strings and authorization_servers to be an array', () => {
+    // Single-URI fields: arrays/numbers/objects/null rejected (never 0 findings downstream).
+    for (const [field, bad] of [
+      ['resource', ['https://a.b']],
+      ['resource', 5],
+      ['resource', null],
+      ['resource', {}],
+    ] as const) {
+      expect(parseProtectedResourceMetadata({ resource: bad }).ok, `resource ${JSON.stringify(bad)}`).toBe(false);
+    }
+    expect(parseProtectedResourceMetadata({ resource: ['https://a.b'] }).ok).toBe(false);
+    for (const bad of [['https://a.b'], 5, null, {}]) {
+      expect(
+        parseAuthorizationServerMetadata({ ...validAsm, issuer: bad }).ok,
+        `issuer ${JSON.stringify(bad)}`,
+      ).toBe(false);
+      expect(
+        parseAuthorizationServerMetadata({ ...validAsm, token_endpoint: bad }).ok,
+        `token_endpoint ${JSON.stringify(bad)}`,
+      ).toBe(false);
+    }
+    // authorization_servers: must be an array of valid URIs — a plain string or mixed array is rejected.
+    expect(parseProtectedResourceMetadata({ resource: 'https://a.b', authorization_servers: 'https://a.b' }).ok).toBe(false);
+    expect(parseProtectedResourceMetadata({ resource: 'https://a.b', authorization_servers: ['https://a.b', 5] }).ok).toBe(false);
+    expect(parseProtectedResourceMetadata({ resource: 'https://a.b', authorization_servers: [] }).ok).toBe(false);
+    // Downstream: malformed shapes emit MCP-OAUTH-METADATA-INVALID findings, not silence.
+    const findings = validateMcpOAuthMetadata('mailer', { protectedResourceMetadata: { resource: ['https://a.b'] } });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.ruleId).toBe('MCP-OAUTH-METADATA-INVALID');
+    expect(
+      validateMcpOAuthMetadata('mailer', { protectedResourceMetadata: { resource: 'https://a.b', authorization_servers: 'https://a.b' } })[0]!.ruleId,
+    ).toBe('MCP-OAUTH-METADATA-INVALID');
+    expect(
+      validateMcpOAuthMetadata('mailer', { authorizationServerMetadata: { ...validAsm, issuer: ['https://a.b'] } })[0]!.ruleId,
+    ).toBe('MCP-OAUTH-METADATA-INVALID');
+  });
+
   it('rejects userinfo, fragments, bare query, non-hierarchical and other-scheme URIs verbatim', () => {
     for (const issuer of [
       'https://u:p@idp.example',

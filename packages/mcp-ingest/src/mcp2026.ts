@@ -289,10 +289,10 @@ export type MetadataParseResult = { ok: true; metadata: Record<string, unknown> 
  */
 export function parseProtectedResourceMetadata(raw: unknown): MetadataParseResult {
   return parseMetadataDocument(raw, [
-    { key: 'resource', uri: { issuerLike: true } },
-    { key: 'authorization_servers', strings: true, uri: { issuerLike: true } },
-    { key: 'scopes_supported', strings: true },
-    { key: 'bearer_methods_supported', strings: true },
+    { key: 'resource', kind: 'uri', issuerLike: true },
+    { key: 'authorization_servers', kind: 'uriArray', issuerLike: true },
+    { key: 'scopes_supported', kind: 'stringArray' },
+    { key: 'bearer_methods_supported', kind: 'stringArray' },
   ]);
 }
 
@@ -302,22 +302,22 @@ export function parseProtectedResourceMetadata(raw: unknown): MetadataParseResul
  */
 export function parseAuthorizationServerMetadata(raw: unknown): MetadataParseResult {
   return parseMetadataDocument(raw, [
-    { key: 'issuer', uri: { issuerLike: true } },
-    { key: 'authorization_endpoint', uri: { issuerLike: false } },
-    { key: 'token_endpoint', uri: { issuerLike: false } },
-    { key: 'registration_endpoint', uri: { issuerLike: false } },
-    { key: 'scopes_supported', strings: true },
-    { key: 'response_types_supported', strings: true },
-    { key: 'grant_types_supported', strings: true },
+    { key: 'issuer', kind: 'uri', issuerLike: true },
+    { key: 'authorization_endpoint', kind: 'uri', issuerLike: false },
+    { key: 'token_endpoint', kind: 'uri', issuerLike: false },
+    { key: 'registration_endpoint', kind: 'uri', issuerLike: false },
+    { key: 'jwks_uri', kind: 'uri', issuerLike: false },
+    { key: 'scopes_supported', kind: 'stringArray' },
+    { key: 'response_types_supported', kind: 'stringArray' },
+    { key: 'grant_types_supported', kind: 'stringArray' },
   ]);
 }
 
 interface MetadataFieldSpec {
   key: string;
-  /** Field holds URI string(s) validated with this strictness level. */
-  uri?: { issuerLike: boolean };
-  /** Field holds an array of strings. */
-  strings?: boolean;
+  kind: 'uri' | 'uriArray' | 'stringArray';
+  /** For URI fields: additionally require https-or-loopback and no query string. */
+  issuerLike?: boolean;
 }
 
 function parseMetadataDocument(raw: unknown, fields: MetadataFieldSpec[]): MetadataParseResult {
@@ -325,30 +325,35 @@ function parseMetadataDocument(raw: unknown, fields: MetadataFieldSpec[]): Metad
     return { ok: false, reason: 'metadata document must be a plain JSON object' };
   }
   const m = raw as Record<string, unknown>;
-  for (const { key, uri, strings } of fields) {
+  for (const { key, kind, issuerLike } of fields) {
     const v = m[key];
     if (v === undefined) {
       if (key === 'resource' || key === 'issuer') return { ok: false, reason: `metadata document is missing required "${key}"` };
       continue;
     }
-    if (uri === undefined) {
-      if (strings === true) {
-        if (!Array.isArray(v)) return { ok: false, reason: `metadata field "${key}" must be an array` };
-        for (const item of v) {
-          if (typeof item !== 'string' || item === '') return { ok: false, reason: `metadata field "${key}" must contain only non-empty strings` };
-        }
-        continue;
+    if (kind === 'stringArray') {
+      if (!Array.isArray(v)) return { ok: false, reason: `metadata field "${key}" must be an array` };
+      for (const item of v) {
+        if (typeof item !== 'string' || item === '') return { ok: false, reason: `metadata field "${key}" must contain only non-empty strings` };
       }
-      if (typeof v !== 'string' || v === '') return { ok: false, reason: `metadata field "${key}" must be a non-empty string` };
       continue;
     }
-    const isMissing = (item: unknown) => typeof item !== 'string' || item === '' || !isValidHttpUri(item, uri.issuerLike);
-    if (!Array.isArray(v)) {
-      if (isMissing(v)) return { ok: false, reason: `metadata field "${key}" must be an absolute http(s) URI` };
+    if (kind === 'uri') {
+      // Strictly a string: arrays, numbers, objects and null are rejected outright.
+      if (typeof v !== 'string') return { ok: false, reason: `metadata field "${key}" must be a URI string` };
+      if (v === '' || !isValidHttpUri(v, issuerLike === true)) {
+        return { ok: false, reason: `metadata field "${key}" must be an absolute http(s) URI` };
+      }
       continue;
     }
-    if (v.length === 0 || v.some(isMissing)) {
-      return { ok: false, reason: `metadata field "${key}" must contain only absolute http(s) URIs` };
+    // uriArray: strictly an array of non-empty valid URI strings.
+    if (!Array.isArray(v) || v.length === 0) {
+      return { ok: false, reason: `metadata field "${key}" must be an array of absolute http(s) URI strings` };
+    }
+    for (const item of v) {
+      if (typeof item !== 'string' || item === '' || !isValidHttpUri(item, issuerLike === true)) {
+        return { ok: false, reason: `metadata field "${key}" must contain only absolute http(s) URI strings` };
+      }
     }
   }
   return { ok: true, metadata: m };

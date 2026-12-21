@@ -427,21 +427,22 @@ async function relayUpstream(
   if (ctLower.includes('text/event-stream') && r.body !== null) {
     res.writeHead(r.status, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const decoder = new TextDecoder();
-    let buffer = '';
+    const framer = new SseFramer();
+    const discoverState: DiscoverSseState | undefined = discover !== undefined ? { id: discover.id, responded: false } : undefined;
+    const write = (body: string | null): void => {
+      if (body !== null) res.write(`${body}\n\n`);
+    };
     for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n');
-      let idx: number;
-      while ((idx = buffer.indexOf('\n\n')) >= 0) {
-        const raw = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        const out = gateSseEvent(raw, gate, upstream, discover);
-        if (out !== null) res.write(out + '\n\n');
+      for (const lines of framer.push(decoder.decode(chunk, { stream: true }))) {
+        write(handleSseEvent(lines, gate, upstream, discoverState));
       }
     }
-    buffer += decoder.decode();
-    if (buffer.trim() !== '') {
-      const out = gateSseEvent(buffer, gate, upstream, discover);
-      if (out !== null) res.write(out + '\n\n');
+    for (const lines of framer.finish()) {
+      write(handleSseEvent(lines, gate, upstream, discoverState));
+    }
+    // A discover stream that ends without ever yielding a matching response fails closed once.
+    if (discoverState !== undefined && !discoverState.responded) {
+      write(errorEventBody(discoverState.id, 'server/discover SSE stream ended without a matching response'));
     }
     res.end();
     return;
@@ -505,33 +506,147 @@ function gateServerMessage(msg: unknown, gate: McpJsonRpcGate, upstream: Upstrea
   return null;
 }
 
-/** Rewrites one SSE event block; non-JSON `data:` passes through untouched (except for discover replies). */
-function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarget, discover?: { id: string | number | null }): string | null {
-  const other: string[] = [];
+/**
+ * Stateful SSE line/event framer per WHATWG EventSource: line endings are `\n`, `\r\n`,
+ * or a bare `\r`. Tracks a trailing `\r` across chunk boundaries so a leading `\n` in the
+ * next chunk is swallowed as part of that `\r\n` (never producing a spurious blank line).
+ * Emits completed events as their field lines (terminator blank line excluded).
+ */
+export class SseFramer {
+  private buf = '';
+  private pendingCr = false;
+  private line = '';
+  private eventLines: string[] = [];
+
+  /** Feeds one decoded text chunk; returns every event completed by this chunk. */
+  push(text: string): string[][] {
+    this.buf += text;
+    const events: string[][] = [];
+    let i = 0;
+    const n = this.buf.length;
+    while (i < n) {
+      if (this.pendingCr) {
+        this.pendingCr = false;
+        if (this.buf[i] === '\n') {
+          i += 1;
+          continue; // the '\n' belongs to the previous '\r'; the line already ended
+        }
+      }
+      const ch = this.buf[i]!;
+      if (ch === '\r' || ch === '\n') {
+        i += 1;
+        this.completeLine(events);
+        if (ch === '\r') this.pendingCr = true;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n && this.buf[j] !== '\r' && this.buf[j] !== '\n') j += 1;
+      this.line += this.buf.slice(i, j);
+      i = j;
+    }
+    this.buf = '';
+    return events;
+  }
+
+  /** Flushes any trailing unterminated line/event at stream end. */
+  finish(): string[][] {
+    const events: string[][] = [];
+    if (this.line !== '' || this.eventLines.length > 0) {
+      this.completeLine(events);
+      if (this.eventLines.length > 0) {
+        events.push(this.eventLines);
+        this.eventLines = [];
+      }
+    }
+    return events;
+  }
+
+  private completeLine(events: string[][]): void {
+    const isBlank = this.line === '';
+    this.eventLines.push(this.line);
+    this.line = '';
+    if (isBlank) {
+      events.push(this.eventLines.slice(0, -1));
+      this.eventLines = [];
+    }
+  }
+}
+
+/** Per-stream state for a `server/discover` SSE reply: the expected id and whether the (single) response was emitted. */
+interface DiscoverSseState {
+  id: string | number | null;
+  responded: boolean;
+}
+
+function errorEventBody(id: string | number | null, reason: string): string {
+  return `data: ${JSON.stringify(rpcError(id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason }))}`;
+}
+
+function rebuildEvent(meta: string[], dataLines: string[]): string {
+  return [...meta, ...dataLines.map((d) => `data: ${d}`)].join('\n');
+}
+
+/**
+ * Handles one SSE event's field lines. Field parsing always runs (`event`/`id`/`retry`
+ * lines are preserved in the canonical rebuild, comments are dropped) and the output is
+ * always a rebuilt `\n`-joined event body — raw upstream event text is never forwarded.
+ * For a `server/discover` stream (`discover` set): notifications and server→client
+ * requests pass through the normal Ring-3 gate, empty data events and comments are
+ * ignored, the single response matching the discover id is validated (XOR
+ * result/error + discover shape) and emitted once, and everything after the first
+ * response (valid or not) is dropped.
+ */
+function handleSseEvent(
+  lines: string[],
+  gate: McpJsonRpcGate,
+  upstream: UpstreamTarget,
+  discover?: DiscoverSseState,
+): string | null {
   const data: string[] = [];
-  for (const line of raw.split('\n')) {
-    if (line.startsWith('data:')) data.push(line.slice(line.startsWith('data: ') ? 6 : 5));
-    else other.push(line);
+  const meta: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith('data:')) data.push(line.slice(5).startsWith(' ') ? line.slice(6) : line.slice(5));
+    else if (line.startsWith(':')) continue; // comment: ignored
+    else meta.push(line);
   }
-  if (data.length === 0) return raw;
+  const payload = data.join('\n');
+  if (payload.trim() === '') return null; // no data / empty data event → ignored
+
   let msg: unknown;
+  let parseFailed = false;
   try {
-    msg = JSON.parse(data.join('\n'));
+    msg = JSON.parse(payload);
   } catch {
-    if (discover !== undefined) {
-      return `data: ${JSON.stringify(rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: 'SSE data frame is not valid JSON' }))}`;
-    }
-    return raw;
+    parseFailed = true;
   }
+
   if (discover !== undefined) {
-    const bad = validateDiscoverResponse(msg, discover.id);
-    if (bad !== null) {
-      return `data: ${JSON.stringify(rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: bad }))}`;
+    if (discover.responded) return null; // suppress everything after the (single) response
+    if (parseFailed) {
+      discover.responded = true;
+      return errorEventBody(discover.id, 'SSE data frame is not valid JSON');
     }
+    const m = msg as Record<string, unknown>;
+    if (m !== null && typeof m === 'object' && typeof m.method === 'string') {
+      // JSON-RPC notification or server→client request: normal Ring-3 gate, never a -32603.
+      const out = gateServerMessage(msg, gate, upstream);
+      return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
+    }
+    if (m === null || typeof m !== 'object' || !('result' in m || 'error' in m)) {
+      return null; // JSON object with neither method nor result/error: nothing to validate
+    }
+    discover.responded = true;
+    const bad = validateDiscoverResponse(msg, discover.id);
+    if (bad !== null) return errorEventBody(discover.id, bad);
+    const out = gateServerMessage(msg, gate, upstream);
+    return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
+  }
+
+  if (parseFailed) {
+    return rebuildEvent(meta, data); // non-JSON payload: keep the values, canonical framing
   }
   const out = gateServerMessage(msg, gate, upstream);
-  if (out === null) return null;
-  return [...other, `data: ${JSON.stringify(out)}`].join('\n');
+  return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
 }
 
 type MtlsOutcome =
