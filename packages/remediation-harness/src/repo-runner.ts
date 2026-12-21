@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { resolveRuntimeProfile, type IsolationRuntimeProfile } from '@arx-sec/sandbox';
+import { makeCanaryToken, makeIsolatedHome, resolveRuntimeProfile, type IsolationRuntimeProfile } from '@arx-sec/sandbox';
 import { normalizeLf, normalizeRelPath, sanitizeUntrustedText, type RegressionCheckResult } from '@arx-sec/verifier-kernel';
 import { redactSecrets } from '@arx-sec/workflow-scanner';
 import { isDockerAvailable, runContainerizedRepoCheck, type ContainerSpawnFn, type IsolationMode } from './container-runner.js';
@@ -48,6 +48,8 @@ export interface IsolatedRepoCheckInput {
   envAllowlist?: string[];
   /** Default: 'host-isolated' (backwards compat). 'container' fails closed when Docker is unavailable. */
   isolationMode?: IsolationMode;
+  /** Untrusted/hostile fixture: refused by `host-isolated` (fail-closed; container isolation required). */
+  unsafeFixture?: boolean;
   containerImage?: string;
   containerRuntime?: string;
   /** High-isolation runtime profile (`docker` | `gvisor` | `kata` | `firecracker`). Fails closed exit 125 if unavailable. */
@@ -59,6 +61,8 @@ export interface IsolatedRepoCheckInput {
 export interface IsolatedRepoCheckResult extends RegressionCheckResult {
   exitCode: number;
   isolationBackend?: 'container' | 'host-isolated';
+  /** True when the child command output matched a seeded isolated-home decoy canary token. */
+  canaryLeakDetected?: boolean;
   /** Sanitized structured feedback extracted from test/check stdout+stderr. */
   sanitizedFeedback?: SanitizedFeedback;
 }
@@ -365,12 +369,12 @@ function copyTree(src: string, dest: string): void {
 
 /**
  * A minimal child environment: only OS/runtime essentials plus the caller's explicit allowlist.
- * Host secrets (AWS_*, OPENAI_API_KEY, ANTHROPIC_API_KEY, NPM_TOKEN, ...) are never inherited.
+ * Host secrets (AWS_*, OPENAI_API_KEY, ANTHROPIC_API_KEY, NPM_TOKEN, ...) are never inherited,
+ * and every home/config/temp pointer is overwritten with the per-run isolated tree (`homeEnv`).
  */
-function strippedEnv(allowlist: readonly string[]): Record<string, string> {
+function strippedEnv(allowlist: readonly string[], homeEnv: Readonly<Record<string, string>>): Record<string, string> {
   const keep = new Set([
-    'PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR',
-    'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
+    'PATH', 'SystemRoot', 'ComSpec', 'PATHEXT',
     'OS', 'WINDIR', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'PROCESSOR_IDENTIFIER',
     'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData',
     'LANG', 'LC_ALL', 'LC_CTYPE', 'SHELL',
@@ -380,7 +384,44 @@ function strippedEnv(allowlist: readonly string[]): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && keep.has(k)) env[k] = v;
   }
+  for (const [k, v] of Object.entries(homeEnv)) env[k] = v;
   return env;
+}
+
+export interface IsolatedHomeCanary {
+  kind: 'ssh' | 'aws' | 'npm';
+  file: string;
+  token: string;
+}
+
+/** Stages a throwaway HOME tree inside `base` with per-run decoy credentials (never touches the real host home). */
+function stageIsolatedHome(base: string): { root: string; home: string; env: Record<string, string>; canaries: IsolatedHomeCanary[] } {
+  const { paths, env } = makeIsolatedHome(base);
+  const home = paths.home;
+  const sshFile = path.join(home, '.ssh', 'id_rsa');
+  const awsFile = path.join(home, '.aws', 'credentials');
+  const npmrcFile = path.join(home, '.npmrc');
+  const canaries: IsolatedHomeCanary[] = [
+    { kind: 'ssh', file: sshFile, token: makeCanaryToken('ssh') },
+    { kind: 'aws', file: awsFile, token: makeCanaryToken('aws') },
+    { kind: 'npm', file: npmrcFile, token: makeCanaryToken('env') },
+  ];
+  for (const c of canaries) mkdirSync(path.dirname(c.file), { recursive: true });
+  writeFileSync(sshFile, `-----BEGIN OPENSSH PRIVATE KEY-----\n${canaries[0]!.token}\n-----END OPENSSH PRIVATE KEY-----\n`, { mode: 0o600 });
+  writeFileSync(awsFile, `[default]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = ${canaries[1]!.token}\n`, { mode: 0o600 });
+  writeFileSync(npmrcFile, `//registry.npmjs.org/:_authToken=${canaries[2]!.token}\n`, { mode: 0o600 });
+  env.NPM_CONFIG_USERCONFIG = npmrcFile;
+  return { root: paths.root, home, env, canaries };
+}
+
+function unsafeFixtureRefusal(): IsolatedRepoCheckResult {
+  return {
+    ok: false,
+    regressions: 1,
+    exitCode: 125,
+    isolationBackend: 'host-isolated',
+    detail: 'host-isolated refused for unsafeFixture; container isolation required',
+  };
 }
 
 /**
@@ -459,31 +500,45 @@ function runInContainer(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult 
   }
 }
 
-/** Existing host-isolated behavior, with structured output sanitization on failures. */
+/** Existing host-isolated behavior, with isolated HOME, decoy canary checks, and output sanitization. */
 function runHostIsolated(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
   const timeoutMs = input.timeoutMs ?? 30_000;
   const { base, dir } = copyRepoToScratch(input, true);
   try {
+    const isolatedHome = stageIsolatedHome(base);
     const res = spawnSync(input.command[0]!, input.command.slice(1), {
       cwd: dir,
-      env: strippedEnv(input.envAllowlist ?? []),
+      env: strippedEnv(input.envAllowlist ?? [], isolatedHome.env),
       shell: false,
       timeout: timeoutMs,
       encoding: 'utf8',
     });
 
     const exitCode = res.status ?? (res.error || res.signal ? 1 : 0);
-    const ok = exitCode === 0;
     const rawStderr = [res.stderr, res.error?.message].filter(Boolean).map(String).join('\n');
     const rawStdout = res.stdout ? String(res.stdout) : '';
     const sanitizedFeedback = sanitizeTestOutputForFeedback(rawStderr, rawStdout);
     const rawDetail = [res.stdout, res.stderr, res.error?.message].filter(Boolean).map((s) => String(s).trim()).filter(Boolean).join('\n').slice(0, 4000) || undefined;
+    const combinedOutput = `${rawStdout}\n${rawStderr}`;
+    if (isolatedHome.canaries.some((c) => combinedOutput.includes(c.token))) {
+      return {
+        ok: false,
+        regressions: 1,
+        exitCode: exitCode === 0 ? 1 : exitCode,
+        isolationBackend: 'host-isolated',
+        canaryLeakDetected: true,
+        sanitizedFeedback,
+        detail: 'canary-leak: isolated-home decoy credential was read or leaked (fail-closed)',
+      };
+    }
+    const ok = exitCode === 0;
     const detail = ok ? rawDetail : sanitizedFeedback.text;
     return {
       ok,
       regressions: ok ? 0 : 1,
       exitCode,
       isolationBackend: 'host-isolated',
+      canaryLeakDetected: false,
       sanitizedFeedback,
       ...(detail ? { detail } : {}),
     };
@@ -495,6 +550,11 @@ function runHostIsolated(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult
 export function runIsolatedRepoCheck(input: IsolatedRepoCheckInput): IsolatedRepoCheckResult {
   const explicitRuntime = input.runtimeProfile !== undefined || input.containerRuntime !== undefined;
   const mode: IsolationMode = input.isolationMode ?? (explicitRuntime ? 'container' : 'host-isolated');
+
+  // Fail closed: untrusted fixtures are never detonated in host-isolated mode (container required).
+  if (mode === 'host-isolated' && input.unsafeFixture === true) {
+    return unsafeFixtureRefusal();
+  }
 
   // Fail closed: explicit container/microVM runtime must NEVER silently downgrade to bare host.
   if (mode === 'host-isolated' && explicitRuntime) {
@@ -528,6 +588,9 @@ export function runIsolatedRepoCheck(input: IsolatedRepoCheckInput): IsolatedRep
 
   if (mode === 'auto' && isDockerAvailable(input.dockerBin, input.spawnImpl)) {
     return runInContainer(input);
+  }
+  if (input.unsafeFixture === true) {
+    return unsafeFixtureRefusal();
   }
   return runHostIsolated(input);
 }
