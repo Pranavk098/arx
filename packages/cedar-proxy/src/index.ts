@@ -142,6 +142,38 @@ export {
 } from './arg-guard.js';
 
 export {
+  MCP_PROTOCOL_VERSION_2026,
+  LEGACY_MCP_VERSIONS,
+  SUPPORTED_MCP_VERSIONS,
+  MCP2026_CORE_METHODS,
+  getRawHeaderValues,
+  classifyMcpEra,
+  validateModernPostRequest,
+  validateModernBody,
+  guardBodyProtocolVersion,
+  decodeMcpNameHeader,
+  encodeMcpName,
+  validateDiscoverResult,
+  buildDiscoverPolicyRequest,
+  type McpEraClassification,
+  type ModernRequestInfo,
+  type McpNameDecodeResult,
+} from './mcp-2026.js';
+
+export {
+  validateOAuthIssuerConfig,
+  validateOAuthAudienceConfig,
+  validateOAuthChallengeConfig,
+  parseBearerFromRawHeaders,
+  bearerChallenge,
+  issuerMatches,
+  audienceMatches,
+  decodeJwtClaimsUnverified,
+  type BearerChallengeInput,
+  type BearerParseResult,
+} from './oauth-claims.js';
+
+export {
   OtelGenAiTracer,
   parseTraceparent,
   type OtlpAttributeValue,

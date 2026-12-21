@@ -31,7 +31,7 @@ export interface ToolInvocationRequest {
   annotations?: ToolAnnotations;
   principal: InvocationPrincipal;
   hitlToken?: string;
-  method?: 'tools/call' | 'sampling/createMessage';
+  method?: 'tools/call' | 'sampling/createMessage' | 'server/discover';
 }
 
 export interface PolicyDecision {

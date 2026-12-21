@@ -3,10 +3,17 @@
  * Every client→server JSON-RPC message passes `McpJsonRpcGate.handleClientMessage` before it
  * can reach the upstream; every upstream JSON-RPC message (plain JSON or SSE `data:` events)
  * passes `handleServerMessage` (response firewall, sampling block, tools/list TOFU check).
- * Optional OAuth 2.1 bearer validation checks audience and scopes so a token minted for a
- * different resource is never accepted (confused-deputy / token-passthrough defence), and
- * caller credentials are stripped before forwarding by default.
+ * Optional OAuth 2.1 bearer validation checks issuer (RFC 9207), audience (RFC 8707) and
+ * scopes so a token minted for a different resource is never accepted, and caller
+ * credentials are stripped before forwarding by default.
+ *
+ * MCP `2026-07-28` stateless core (`E6-MCP26`): era classification, `Mcp-Method`/`Mcp-Name`
+ * singleton gating, post-body downgrade defense, `server/discover` Cedar gating and
+ * verified upstream header reconstruction all live in `mcp-2026.ts`; OAuth claim
+ * validation helpers live in `oauth-claims.ts`. Legacy `2025-*` requests keep
+ * byte-for-byte existing behavior.
  */
+import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +22,30 @@ import { McpJsonRpcGate, type GateOutcome, type McpJsonRpcGateOptions, type Trac
 import { cedarEngineVersion } from './policy.js';
 import { McpArgGuard } from './arg-guard.js';
 import { parseTraceparent } from './otel.js';
+import {
+  MCP_PROTOCOL_VERSION_2026,
+  buildDiscoverPolicyRequest,
+  classifyMcpEra,
+  guardBodyProtocolVersion,
+  validateDiscoverResponse,
+  validateModernBody,
+  validateModernPostRequest,
+  type ModernRequestInfo,
+} from './mcp-2026.js';
+import {
+  audienceMatches,
+  bearerChallenge,
+  issuerMatches,
+  parseBearerFromRawHeaders,
+  validateOAuthAudienceConfig,
+  validateOAuthChallengeConfig,
+  validateOAuthIssuerConfig,
+  type OAuthTokenCheck,
+  type OAuthValidationResult,
+} from './oauth-claims.js';
 import type { InvocationPrincipal, MtlsPrincipalContext } from './types.js';
+
+export type { OAuthTokenCheck, OAuthValidationResult } from './oauth-claims.js';
 
 export interface HttpMcpProxyTlsOptions {
   /** PEM-encoded server certificate chain. */
@@ -30,21 +60,6 @@ export interface HttpMcpProxyTlsOptions {
   minVersion?: 'TLSv1.2' | 'TLSv1.3';
 }
 
-export type OAuthValidationResult =
-  | { ok: true; principal: string; scopes: string[]; audience: string | string[] }
-  | { ok: false; error: string };
-
-export interface OAuthTokenCheck {
-  /** Verifies a bearer token (signature, expiry, issuer) and returns its claims. */
-  verifyToken(token: string): OAuthValidationResult | Promise<OAuthValidationResult>;
-  /** The token's `aud` must contain this value (this proxy's resource identifier). */
-  requiredAudience?: string;
-  /** Every scope listed here must be granted by the token. */
-  requiredScopes?: readonly string[];
-  /** Advertised in `WWW-Authenticate` as `resource_metadata` (RFC 9728). */
-  resourceMetadataUrl?: string;
-}
-
 export interface HttpMcpProxyOptions {
   /** Upstream Streamable HTTP MCP endpoint, e.g. `http://127.0.0.1:9000/mcp`. */
   upstreamUrl: string;
@@ -57,7 +72,9 @@ export interface HttpMcpProxyOptions {
   /** MCP route (default `/mcp`). */
   pathPrefix?: string;
   oauth?: OAuthTokenCheck;
-  /** Drop the caller's `Authorization` header before forwarding (default true). */
+  /** Extra MCP `2026-07-28` methods allowed besides the closed core set (default none). */
+  allowedExtensionMethods?: readonly string[];
+  /** Drop the caller's `Authorization` header before forwarding (default true; always dropped on `2026-07-28`). */
   stripUpstreamAuth?: boolean;
   /** Extra headers sent upstream, e.g. the proxy's own upstream credential. */
   upstreamHeaders?: Record<string, string>;
@@ -84,6 +101,7 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
   const stripAuth = opts.stripUpstreamAuth ?? true;
   const maxRequestBytes = opts.maxRequestBytes ?? 4 * 1024 * 1024;
   const requireClientCert = opts.tls !== undefined ? (opts.tls.requireClientCert ?? true) : false;
+  const allowedExtensionMethods = opts.allowedExtensionMethods ?? [];
 
   if (opts.tls !== undefined) {
     if (typeof opts.tls.certPem !== 'string' || opts.tls.certPem.trim() === '') {
@@ -94,6 +112,17 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
     }
     if (requireClientCert && (typeof opts.tls.caPem !== 'string' || opts.tls.caPem.trim() === '')) {
       throw new TypeError('mTLS requireClientCert=true requires non-empty caPem');
+    }
+  }
+
+  if (opts.oauth !== undefined) {
+    validateOAuthIssuerConfig(opts.oauth.requiredIssuer);
+    validateOAuthAudienceConfig(opts.oauth.requiredAudience);
+    validateOAuthChallengeConfig(opts.oauth);
+  }
+  for (const method of allowedExtensionMethods) {
+    if (typeof method !== 'string' || !/^[\x21-\x7E]+$/.test(method) || method.startsWith('=?base64?')) {
+      throw new TypeError('allowedExtensionMethods entries must be visible-ASCII method names');
     }
   }
 
@@ -115,6 +144,14 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
       return;
     }
 
+    // Era classification (pre-body): singleton header enforcement + downgrade defense.
+    const era = classifyMcpEra(req.rawHeaders);
+    if (era.kind === 'reject') {
+      sendJson(res, era.status, rpcError(null, era.code, era.message, era.data));
+      return;
+    }
+    const isModern = era.kind === 'modern';
+
     let principal: InvocationPrincipal = baseGateOpts.principal;
     let principalChanged = false;
 
@@ -133,7 +170,7 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
     }
 
     if (opts.oauth !== undefined) {
-      const auth = await authenticate(req, opts.oauth);
+      const auth = await authenticate(req, opts.oauth, isModern);
       if (!auth.ok) {
         res.setHeader('WWW-Authenticate', auth.challenge);
         sendJson(res, auth.status, { error: auth.error });
@@ -147,13 +184,35 @@ export async function startHttpMcpProxy(opts: HttpMcpProxyOptions): Promise<Http
 
     const abort = new AbortController();
     res.on('close', () => abort.abort());
-    const upstream = { url: opts.upstreamUrl, headers: upstreamHeaders(req, stripAuth, opts.upstreamHeaders), signal: abort.signal };
+
+    let headers = upstreamHeaders(req, stripAuth, opts.upstreamHeaders);
+    let modern: ModernRequestInfo | undefined;
+    if (isModern && req.method === 'POST') {
+      const pre = validateModernPostRequest(req.rawHeaders, req.headers['content-type'], allowedExtensionMethods);
+      if (!pre.ok) {
+        sendJson(res, pre.status, rpcError(null, pre.code, pre.message, pre.data));
+        return;
+      }
+      modern = pre.modern;
+      headers = modernUpstreamHeaders(modern, opts.upstreamHeaders);
+    }
+    const upstream = { url: opts.upstreamUrl, headers, signal: abort.signal };
 
     if (req.method === 'POST') {
-      await handlePost(req, res, gate, upstream, maxRequestBytes);
+      await handlePost(req, res, gate, upstream, maxRequestBytes, { modern, gateOpts: baseGateOpts, principal });
     } else if (req.method === 'GET') {
+      if (isModern) {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { error: 'method not allowed' });
+        return;
+      }
       await relayUpstream(res, gate, upstream, await fetch(upstream.url, { method: 'GET', headers: upstream.headers, signal: abort.signal }));
     } else if (req.method === 'DELETE') {
+      if (isModern) {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { error: 'method not allowed' });
+        return;
+      }
       const r = await fetch(upstream.url, { method: 'DELETE', headers: upstream.headers, signal: abort.signal });
       res.writeHead(r.status).end();
     } else {
@@ -218,12 +277,19 @@ interface UpstreamTarget {
   signal: AbortSignal;
 }
 
+interface PostContext {
+  modern?: ModernRequestInfo;
+  gateOpts: McpJsonRpcGateOptions;
+  principal: InvocationPrincipal;
+}
+
 async function handlePost(
   req: IncomingMessage,
   res: ServerResponse,
   gate: McpJsonRpcGate,
   upstream: UpstreamTarget,
   maxRequestBytes: number,
+  ctx: PostContext,
 ): Promise<void> {
   const body = await readBody(req, maxRequestBytes);
   if (body === null) {
@@ -242,6 +308,20 @@ async function handlePost(
     return;
   }
 
+  if (ctx.modern !== undefined) {
+    const v = validateModernBody(msg, ctx.modern);
+    if (!v.ok) {
+      sendJson(res, v.status, rpcError(null, v.code, v.message, v.data));
+      return;
+    }
+  } else {
+    const guard = guardBodyProtocolVersion(msg, req.rawHeaders);
+    if (guard !== null) {
+      sendJson(res, guard.status, rpcError(null, guard.code, guard.message));
+      return;
+    }
+  }
+
   const rawTraceparent = typeof req.headers.traceparent === 'string' ? req.headers.traceparent : undefined;
   const parsedTp = parseTraceparent(rawTraceparent);
   const traceContext: TraceSpanContext | undefined =
@@ -253,48 +333,129 @@ async function handlePost(
     return;
   }
 
+  const record = msg as { method?: unknown; id?: unknown };
+  const method = typeof record.method === 'string' ? record.method : undefined;
+  const rpcId =
+    typeof record.id === 'string' || (typeof record.id === 'number' && Number.isSafeInteger(record.id)) ? record.id : null;
+
+  if (method === 'server/discover') {
+    if (ctx.modern === undefined) {
+      sendJson(res, 400, rpcError(rpcId, -32600, 'server/discover requires MCP-Protocol-Version: 2026-07-28'));
+      return;
+    }
+    const decision = ctx.gateOpts.policy.evaluate(buildDiscoverPolicyRequest(ctx.gateOpts.serverId, ctx.principal));
+    if (ctx.gateOpts.auditLog !== undefined) {
+      ctx.gateOpts.auditLog.append({
+        serverId: ctx.gateOpts.serverId,
+        toolName: 'server/discover',
+        principalId: ctx.principal.id,
+        argsSha256: sha256Hex(canonicalJson({})),
+        effect: decision.effect,
+        reasons: decision.reasons,
+        matchedRuleIds: decision.matchedRuleIds,
+        latencyMs: decision.latencyMs,
+      });
+    }
+    ctx.gateOpts.observeCollector?.record({
+      ts: Date.now(),
+      serverId: ctx.gateOpts.serverId,
+      method: 'server/discover',
+      toolName: 'server/discover',
+      argKeys: [],
+      hosts: [],
+      effect: decision.effect,
+    });
+    if (decision.effect !== 'PERMIT' && ctx.gateOpts.observeOnly !== true) {
+      sendJson(
+        res,
+        200,
+        rpcError(rpcId, -32003, 'CEDAR policy denied server/discover', {
+          effect: decision.effect,
+          reasons: decision.reasons,
+          matchedRuleIds: decision.matchedRuleIds,
+        }),
+      );
+      return;
+    }
+  }
+
   const r = await fetch(upstream.url, {
     method: 'POST',
     headers: upstream.headers,
     body: JSON.stringify(outcome.message),
     signal: upstream.signal,
   });
-  await relayUpstream(res, gate, upstream, r);
+  await relayUpstream(res, gate, upstream, r, {
+    suppressSessionId: ctx.modern !== undefined,
+    ...(method === 'server/discover' ? { discover: { id: rpcId } } : {}),
+  });
+}
+
+interface RelayOptions {
+  /** Modern mode: never surface an upstream `Mcp-Session-Id` to the client. */
+  suppressSessionId?: boolean;
+  /**
+   * When set, the upstream reply is a `server/discover` response for this client request
+   * id. The response envelope is validated on EVERY reply path (JSON, SSE, odd content
+   * types): only a single JSON-RPC 2.0 object with matching `id` and strictly XOR
+   * `result`/`error` is relayed; anything else answers HTTP 502 `-32603`
+   * `ARX_INVALID_DISCOVER_RESULT` (or a replacement SSE error event once SSE headers
+   * are sent).
+   */
+  discover?: { id: string | number | null };
 }
 
 /** Relays an upstream response (JSON or SSE) to the client, gating every JSON-RPC message. */
-async function relayUpstream(res: ServerResponse, gate: McpJsonRpcGate, upstream: UpstreamTarget, r: Response): Promise<void> {
+async function relayUpstream(
+  res: ServerResponse,
+  gate: McpJsonRpcGate,
+  upstream: UpstreamTarget,
+  r: Response,
+  opts: RelayOptions = {},
+): Promise<void> {
+  const suppressSessionId = opts.suppressSessionId === true;
+  const discover = opts.discover;
   for (const h of FORWARDED_RESPONSE_HEADERS) {
+    if (suppressSessionId && h === 'mcp-session-id') continue;
     const v = r.headers.get(h);
     if (v !== null) res.setHeader(h, v);
   }
+  // Media-type checks are case-insensitive so `Application/JSON` cannot skip validation.
   const contentType = r.headers.get('content-type') ?? '';
+  const ctLower = contentType.toLowerCase();
 
-  if (contentType.includes('text/event-stream') && r.body !== null) {
+  if (ctLower.includes('text/event-stream') && r.body !== null) {
     res.writeHead(r.status, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const decoder = new TextDecoder();
-    let buffer = '';
+    const framer = new SseFramer();
+    const discoverState: DiscoverSseState | undefined = discover !== undefined ? { id: discover.id, responded: false } : undefined;
+    const write = (body: string | null): void => {
+      if (body !== null) res.write(`${body}\n\n`);
+    };
     for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n');
-      let idx: number;
-      while ((idx = buffer.indexOf('\n\n')) >= 0) {
-        const raw = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        const out = gateSseEvent(raw, gate, upstream);
-        if (out !== null) res.write(out + '\n\n');
+      for (const lines of framer.push(decoder.decode(chunk, { stream: true }))) {
+        write(handleSseEvent(lines, gate, upstream, discoverState));
       }
     }
-    buffer += decoder.decode();
-    if (buffer.trim() !== '') {
-      const out = gateSseEvent(buffer, gate, upstream);
-      if (out !== null) res.write(out + '\n\n');
+    for (const lines of framer.finish()) {
+      write(handleSseEvent(lines, gate, upstream, discoverState));
+    }
+    // A discover stream that ends without ever yielding a matching response fails closed once.
+    if (discoverState !== undefined && !discoverState.responded) {
+      write(errorEventBody(discoverState.id, 'server/discover SSE stream ended without a matching response'));
     }
     res.end();
     return;
   }
 
   const text = await r.text();
-  if (!contentType.includes('application/json') || text.trim() === '') {
+  if (!ctLower.includes('application/json') || text.trim() === '') {
+    if (discover !== undefined) {
+      sendJson(res, 502, rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', {
+        reason: 'upstream media type for server/discover is neither application/json nor text/event-stream',
+      }));
+      return;
+    }
     if (contentType !== '') res.setHeader('content-type', contentType);
     res.writeHead(r.status).end(text);
     return;
@@ -303,8 +464,15 @@ async function relayUpstream(res: ServerResponse, gate: McpJsonRpcGate, upstream
   try {
     parsed = JSON.parse(text);
   } catch {
-    sendJson(res, 502, rpcError(null, -32603, 'upstream returned invalid JSON'));
+    sendJson(res, 502, rpcError(discover !== undefined ? discover.id : null, -32603, 'upstream returned invalid JSON'));
     return;
+  }
+  if (discover !== undefined) {
+    const bad = validateDiscoverResponse(parsed, discover.id);
+    if (bad !== null) {
+      sendJson(res, 502, rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: bad }));
+      return;
+    }
   }
   const messages = Array.isArray(parsed) ? parsed : [parsed];
   const gated = messages.map((m) => gateServerMessage(m, gate, upstream)).filter((m) => m !== null);
@@ -338,24 +506,177 @@ function gateServerMessage(msg: unknown, gate: McpJsonRpcGate, upstream: Upstrea
   return null;
 }
 
-/** Rewrites one SSE event block; non-JSON `data:` passes through untouched. */
-function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarget): string | null {
-  const other: string[] = [];
-  const data: string[] = [];
-  for (const line of raw.split('\n')) {
-    if (line.startsWith('data:')) data.push(line.slice(line.startsWith('data: ') ? 6 : 5));
-    else other.push(line);
+/**
+ * Stateful SSE line/event framer per WHATWG EventSource: line endings are `\n`, `\r\n`,
+ * or a bare `\r`. Tracks a trailing `\r` across chunk boundaries so a leading `\n` in the
+ * next chunk is swallowed as part of that `\r\n` (never producing a spurious blank line).
+ * Emits completed events as their field lines (terminator blank line excluded).
+ */
+export class SseFramer {
+  private buf = '';
+  private pendingCr = false;
+  private line = '';
+  private eventLines: string[] = [];
+
+  /** Feeds one decoded text chunk; returns every event completed by this chunk. */
+  push(text: string): string[][] {
+    this.buf += text;
+    const events: string[][] = [];
+    let i = 0;
+    const n = this.buf.length;
+    while (i < n) {
+      if (this.pendingCr) {
+        this.pendingCr = false;
+        if (this.buf[i] === '\n') {
+          i += 1;
+          continue; // the '\n' belongs to the previous '\r'; the line already ended
+        }
+      }
+      const ch = this.buf[i]!;
+      if (ch === '\r' || ch === '\n') {
+        i += 1;
+        this.completeLine(events);
+        if (ch === '\r') this.pendingCr = true;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n && this.buf[j] !== '\r' && this.buf[j] !== '\n') j += 1;
+      this.line += this.buf.slice(i, j);
+      i = j;
+    }
+    this.buf = '';
+    return events;
   }
-  if (data.length === 0) return raw;
+
+  /** Flushes any trailing unterminated line/event at stream end. */
+  finish(): string[][] {
+    const events: string[][] = [];
+    if (this.line !== '' || this.eventLines.length > 0) {
+      this.completeLine(events);
+      if (this.eventLines.length > 0) {
+        events.push(this.eventLines);
+        this.eventLines = [];
+      }
+    }
+    return events;
+  }
+
+  private completeLine(events: string[][]): void {
+    const isBlank = this.line === '';
+    this.eventLines.push(this.line);
+    this.line = '';
+    if (isBlank) {
+      events.push(this.eventLines.slice(0, -1));
+      this.eventLines = [];
+    }
+  }
+}
+
+/** Per-stream state for a `server/discover` SSE reply: the expected id and whether the (single) response was emitted. */
+interface DiscoverSseState {
+  id: string | number | null;
+  responded: boolean;
+}
+
+function errorEventBody(id: string | number | null, reason: string): string {
+  return `data: ${JSON.stringify(rpcError(id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason }))}`;
+}
+
+function rebuildEvent(preamble: string[], dataLines: string[]): string {
+  return [...preamble, ...dataLines.map((d) => (d === '' ? 'data:' : `data: ${d}`))].join('\n');
+}
+
+/**
+ * Handles one SSE event's field lines. Only standard WHATWG SSE fields (`data`, `event`,
+ * `id`, `retry`) are accepted; every unknown field line (including BOM-prefixed lines
+ * such as `\uFEFFdata:...`) is dropped so raw upstream text can never smuggle past
+ * framing. Output is always a canonically rebuilt `\n`-joined event body.
+ * - Outside `server/discover` streams (`discover === undefined`): comments (`:...`),
+ *   `id`-only / `retry` / `event` frames, and empty `data:` frames are preserved in
+ *   rebuilt form (preserving legacy `2025-*` keep-alives and `Last-Event-ID` resume points).
+ * - On `server/discover` streams (`discover !== undefined`): comments and empty data
+ *   events are ignored; pure notifications/server requests (string `method` with neither
+ *   `result` nor `error`) pass through the normal Ring-3 gate; any message carrying
+ *   `result` or `error` (including a hybrid message combining `method` with `result`/
+ *   `error`) is validated as the single discover response (failing closed once with
+ *   `-32603` if invalid); everything after the first response is dropped.
+ */
+function handleSseEvent(
+  lines: string[],
+  gate: McpJsonRpcGate,
+  upstream: UpstreamTarget,
+  discover?: DiscoverSseState,
+): string | null {
+  const data: string[] = [];
+  const meta: string[] = [];
+  const legacyPreamble: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith(':')) {
+      legacyPreamble.push(line);
+      continue;
+    }
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    const value = colon === -1 ? '' : (line[colon + 1] === ' ' ? line.slice(colon + 2) : line.slice(colon + 1));
+    if (field === 'data') {
+      data.push(value);
+    } else if (field === 'event' || field === 'id' || field === 'retry') {
+      const rebuilt = value === '' ? `${field}:` : `${field}: ${value}`;
+      meta.push(rebuilt);
+      legacyPreamble.push(rebuilt);
+    }
+    // Unknown fields (including BOM-prefixed lines like "\uFEFFdata") are dropped.
+  }
+
+  const payload = data.join('\n');
+  if (payload.trim() === '') {
+    if (discover !== undefined) return null; // discover streams ignore comments & empty data events
+    if (legacyPreamble.length === 0 && data.length === 0) return null;
+    return rebuildEvent(legacyPreamble, data);
+  }
+
   let msg: unknown;
+  let parseFailed = false;
   try {
-    msg = JSON.parse(data.join('\n'));
+    msg = JSON.parse(payload);
   } catch {
-    return raw;
+    parseFailed = true;
+  }
+
+  if (discover !== undefined) {
+    if (discover.responded) return null; // suppress everything after the (single) response
+    if (parseFailed) {
+      discover.responded = true;
+      return errorEventBody(discover.id, 'SSE data frame is not valid JSON');
+    }
+    if (Array.isArray(msg)) {
+      discover.responded = true;
+      return errorEventBody(discover.id, 'server/discover response must be a single JSON-RPC object');
+    }
+    const m = msg as Record<string, unknown>;
+    const isObj = m !== null && typeof m === 'object';
+    const hasResultOrError = isObj && ('result' in m || 'error' in m);
+    // Reject hybrid messages combining `method` with `result` or `error` as invalid discover responses.
+    if (isObj && typeof m.method === 'string' && !hasResultOrError) {
+      // Pure JSON-RPC notification or server→client request: normal Ring-3 gate, never a -32603.
+      const out = gateServerMessage(msg, gate, upstream);
+      return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
+    }
+    if (!hasResultOrError) {
+      return null; // JSON object with neither method nor result/error: nothing to validate
+    }
+    discover.responded = true;
+    const bad = validateDiscoverResponse(msg, discover.id);
+    if (bad !== null) return errorEventBody(discover.id, bad);
+    const out = gateServerMessage(msg, gate, upstream);
+    return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
+  }
+
+  if (parseFailed) {
+    return rebuildEvent(legacyPreamble, data); // non-JSON payload: keep allowed preamble + values, canonical framing
   }
   const out = gateServerMessage(msg, gate, upstream);
-  if (out === null) return null;
-  return [...other, `data: ${JSON.stringify(out)}`].join('\n');
+  return out === null ? null : rebuildEvent(legacyPreamble, [JSON.stringify(out)]);
 }
 
 type MtlsOutcome =
@@ -440,37 +761,65 @@ function verifyMtlsClient(req: IncomingMessage): MtlsOutcome {
 
 type AuthOutcome = { ok: true; principal: string } | { ok: false; status: 401 | 403; error: string; challenge: string };
 
-async function authenticate(req: IncomingMessage, oauth: OAuthTokenCheck): Promise<AuthOutcome> {
-  const meta = oauth.resourceMetadataUrl !== undefined ? `, resource_metadata="${oauth.resourceMetadataUrl}"` : '';
-  const fail = (status: 401 | 403, code: string, error: string, extra = ''): AuthOutcome => ({
+async function authenticate(req: IncomingMessage, oauth: OAuthTokenCheck, isModern: boolean): Promise<AuthOutcome> {
+  const meta = oauth.resourceMetadataUrl;
+  const fail = (status: 401 | 403, code: 'invalid_token' | 'insufficient_scope', error: string, scope?: string): AuthOutcome => ({
     ok: false,
     status,
     error,
-    challenge: `Bearer realm="arx-mcp", error="${code}"${extra}${meta}`,
+    challenge: bearerChallenge({ error: code, errorDescription: error, scope, resourceMetadataUrl: meta }),
   });
 
-  const header = req.headers.authorization ?? '';
-  const m = /^Bearer\s+(\S+)\s*$/i.exec(header);
-  if (m === null) return { ok: false, status: 401, error: 'missing bearer token', challenge: `Bearer realm="arx-mcp"${meta}` };
-
-  let result: OAuthValidationResult;
-  try {
-    result = await oauth.verifyToken(m[1]!);
-  } catch (err) {
-    return fail(401, 'invalid_token', `token verification failed: ${errorMessage(err)}`);
-  }
-  if (!result.ok) return fail(401, 'invalid_token', result.error);
-
-  if (oauth.requiredAudience !== undefined) {
-    const audiences = Array.isArray(result.audience) ? result.audience : [result.audience];
-    if (!audiences.includes(oauth.requiredAudience)) {
-      return fail(403, 'invalid_token', 'token audience does not match this resource');
+  const bearer = parseBearerFromRawHeaders(req.rawHeaders);
+  if (!bearer.ok) {
+    if (bearer.problem === 'missing') {
+      return { ok: false, status: 401, error: 'missing bearer token', challenge: bearerChallenge({ resourceMetadataUrl: meta }) };
     }
+    return fail(401, 'invalid_token', 'malformed or duplicate Authorization header');
+  }
+
+  // MCP 2026-07-28 fail-closed pin enforcement: BOTH resource pins must be configured.
+  if (isModern && (oauth.requiredIssuer === undefined || oauth.requiredAudience === undefined)) {
+    const error = 'OAuth resource server pins incomplete for MCP 2026-07-28';
+    return {
+      ok: false,
+      status: 401,
+      error,
+      challenge: bearerChallenge({ error: 'invalid_token', errorDescription: error, resourceMetadataUrl: meta }),
+    };
+  }
+
+  // Static, non-echoing failure message: verifier errors must never leak raw tokens,
+  // expected issuers, or untrusted claims into the 401 body or WWW-Authenticate header.
+  const VERIFIER_FAILED = 'token verification failed';
+
+  let verified: unknown;
+  try {
+    verified = await oauth.verifyToken(bearer.token);
+  } catch {
+    return fail(401, 'invalid_token', VERIFIER_FAILED);
+  }
+  if (
+    verified === null ||
+    typeof verified !== 'object' ||
+    (verified as { ok?: unknown }).ok !== true
+  ) {
+    return fail(401, 'invalid_token', VERIFIER_FAILED);
+  }
+  const result = verified as Extract<OAuthValidationResult, { ok: true }>;
+
+  // RFC 9207: exact code-unit issuer equality, no implicit unverified-JWT fallback.
+  if (oauth.requiredIssuer !== undefined && !issuerMatches(result.issuer, oauth.requiredIssuer)) {
+    return fail(401, 'invalid_token', 'token issuer does not match this resource');
+  }
+  // RFC 8707: exact code-unit audience element match (403 contract preserved for 2025-* callers).
+  if (oauth.requiredAudience !== undefined && !audienceMatches(result.audience, oauth.requiredAudience)) {
+    return fail(403, 'invalid_token', 'token audience does not match this resource');
   }
   const required = oauth.requiredScopes ?? [];
   const missing = required.filter((s) => !result.scopes.includes(s));
   if (missing.length > 0) {
-    return fail(403, 'insufficient_scope', `missing scope(s): ${missing.join(' ')}`, `, scope="${required.join(' ')}"`);
+    return fail(403, 'insufficient_scope', `missing scope(s): ${missing.join(' ')}`, required.join(' '));
   }
   return { ok: true, principal: result.principal };
 }
@@ -485,6 +834,21 @@ function upstreamHeaders(req: IncomingMessage, stripAuth: boolean, extra?: Recor
   if (out['content-type'] === undefined && req.method === 'POST') out['content-type'] = 'application/json';
   if (out.accept === undefined) out.accept = 'application/json, text/event-stream';
   return { ...out, ...extra };
+}
+
+/**
+ * Modern `2026-07-28` upstream headers: reconstructed from VALIDATED body values only —
+ * never from raw caller header strings. Session/auth headers are always stripped.
+ */
+function modernUpstreamHeaders(modern: ModernRequestInfo, extra?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': MCP_PROTOCOL_VERSION_2026,
+    'mcp-method': modern.method,
+  };
+  if (modern.nameEncoded !== undefined) out['mcp-name'] = modern.nameEncoded;
+  return extra !== undefined ? { ...out, ...extra } : out;
 }
 
 function readBody(req: IncomingMessage, limit: number): Promise<string | null> {

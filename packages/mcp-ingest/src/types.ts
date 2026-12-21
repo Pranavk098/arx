@@ -37,10 +37,25 @@ export interface McpServerInput {
   url?: string;
   oauthScopes?: string[];
   tools: McpToolDefinition[];
+  /** Optional raw MCP `2026-07-28` `server/discover` payload; validated by `validateServerDiscovery`, never copied into the IR. */
+  discovery?: unknown;
+  /** Optional OAuth metadata input; validated by `validateMcpOAuthMetadata`, never copied into the IR. */
+  oauth?: McpOAuthValidationInput;
   /** Repository SPDX id (authoritative for the license tier). */
   license?: string | null;
   repo?: string | null;
   commitSha?: string | null;
+}
+
+export interface McpOAuthValidationInput {
+  /** `iss` claim from a token response (RFC 9207); compared EXACTLY against the AS metadata issuer. */
+  issuer?: unknown;
+  /** `aud` claim from a token (RFC 8707); compared EXACTLY against the protected-resource indicator. */
+  audience?: unknown;
+  /** RFC 9728 protected-resource metadata document (parsed JSON). */
+  protectedResourceMetadata?: unknown;
+  /** RFC 8414 authorization-server metadata document (parsed JSON). */
+  authorizationServerMetadata?: unknown;
 }
 
 export type McpSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
@@ -51,7 +66,12 @@ export type McpRuleId =
   | 'MCP-SAMPLING-HIJACK'
   | 'MCP-TOOL-SHADOWING'
   | 'MCP-CROSS-SERVER-HIJACK'
-  | 'MCP-HARDCODED-SECRET';
+  | 'MCP-HARDCODED-SECRET'
+  | 'MCP-DISCOVERY-INVALID'
+  | 'MCP-DISCOVER-METADATA-SPOOF'
+  | 'MCP-OAUTH-ISSUER-MISMATCH'
+  | 'MCP-OAUTH-AUDIENCE-MISMATCH'
+  | 'MCP-OAUTH-METADATA-INVALID';
 
 export interface McpFinding {
   ruleId: McpRuleId;
