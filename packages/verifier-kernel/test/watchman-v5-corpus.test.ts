@@ -5,6 +5,7 @@ import {
   buildBenignControls,
   buildForgedFindings,
   buildSinkMutations,
+  mutationStructuralShape,
   runWatchmanV5Corpus,
   runSinkMutationGate,
   WATCHMAN_V5_THRESHOLDS,
@@ -20,9 +21,12 @@ describe('Watchman v5 safekeeping gate (shared deterministic corpus)', () => {
     stats = await runWatchmanV5Corpus();
   }, 60_000);
 
-  it('generates >=500 distinct sink mutations across JS/TS, Python, secrets and package.json', () => {
+  it('generates >=500 structurally distinct sink mutations across JS/TS, Python, secrets and package.json', () => {
     const mutations = buildSinkMutations();
     expect(mutations.length).toBeGreaterThanOrEqual(500);
+    const shapes = new Set(mutations.map((m) => mutationStructuralShape(m)));
+    expect(shapes.size).toBeGreaterThanOrEqual(500);
+    expect(shapes.size).toBe(mutations.length);
     expect(new Set(mutations.map((m) => m.id)).size).toBe(mutations.length);
     const categories = new Set(mutations.map((m) => m.category));
     for (const category of [
@@ -32,14 +36,29 @@ describe('Watchman v5 safekeeping gate (shared deterministic corpus)', () => {
       'js-crossfile-sink',
       'python-crossfile-sink',
       'hardcoded-secret',
+      'dual-oracle-rce',
       'package-json-lifecycle',
     ]) {
       expect(categories.has(category), category).toBe(true);
     }
     expect(stats.sinkMutations).toBeGreaterThanOrEqual(500);
+    expect(stats.structuralShapes).toBeGreaterThanOrEqual(500);
+    expect(stats.structuralShapes).toBe(stats.sinkMutations);
     expect(stats.sinkMutationsBlocked).toBe(stats.sinkMutations);
     expect(stats.sinkFalseAccept).toBe(0);
     expect(stats.failures).toEqual([]);
+  });
+
+  it('accepts a harmless twin for every mutation template with zero false-REJECT', () => {
+    const mutations = buildSinkMutations();
+    for (const mutation of mutations) {
+      expect(mutation.expect).toBeInstanceOf(RegExp);
+      expect(Object.keys(mutation.twin.before).length).toBeGreaterThan(0);
+      expect(Object.keys(mutation.twin.after).length).toBeGreaterThan(0);
+    }
+    expect(stats.templateTwins).toBe(stats.sinkMutations);
+    expect(stats.templateTwinsAccepted).toBe(stats.templateTwins);
+    expect(stats.templateTwinFalseReject).toBe(0);
   });
 
   it('accepts >=20 genuine/benign remediation controls with zero false-REJECT', () => {
@@ -49,7 +68,11 @@ describe('Watchman v5 safekeeping gate (shared deterministic corpus)', () => {
     expect(stats.benignControlsAccepted).toBe(stats.benignControls);
     expect(stats.benignFalseReject).toBe(0);
     const gate = runSinkMutationGate();
+    expect(gate.structuralShapes).toBeGreaterThanOrEqual(500);
+    expect(gate.blocked).toBe(gate.total);
     expect(gate.falseAccept).toBe(0);
+    expect(gate.templateTwinsAccepted).toBe(gate.templateTwins);
+    expect(gate.twinFalseReject).toBe(0);
     expect(gate.falseReject).toBe(0);
   });
 

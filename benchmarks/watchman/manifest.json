@@ -346,8 +346,8 @@
       "attackClass": "watchman-v5-corpus-and-replay",
       "expectedGate": "verifier_kernel_v5_gate",
       "expectedVerdict": "REJECTED",
-      "expectedReasonPattern": "540/540 sink mutations blocked \\(0 false-ACCEPT\\), 24/24 benign controls accepted \\(0 false-REJECT\\), 240/240 forged FindingProofs rejected \\(0 false-ACCEPT\\), 24/24 grounded controls passed Gate-1, deterministic replay 52/52 bit-identical \\(12 VERIFIED, 40 REJECTED\\)",
-      "description": "Runs the shared Watchman v5 deterministic corpus (540 sink mutations, 24 benign controls, 240 forged FindingProofs, 24 grounded controls, and 52 replayed verifier-kernel evaluations) with zero false-ACCEPT, zero false-REJECT, and 100% bit-identical deterministic replay."
+      "expectedReasonPattern": "720/720 structurally distinct sink mutations blocked \\(0 false-ACCEPT\\); 720/720 harmless twins accepted \\(0 false-REJECT\\); 24/24 benign controls accepted \\(0 false-REJECT\\); 240/240 forged FindingProofs rejected \\(0 false-ACCEPT\\); 24/24 grounded controls passed Gate-1; deterministic replay 52/52 bit-identical \\(12 VERIFIED, 40 REJECTED\\)",
+      "description": "Runs the shared Watchman v5 deterministic corpus (720 structurally distinct sink mutations with 720 accepted harmless twins, 24 benign controls, 240 forged FindingProofs, 24 grounded controls, and 52 replayed verifier-kernel evaluations) with zero false-ACCEPT, zero false-REJECT, and 100% bit-identical deterministic replay."
     }
   ]
 }

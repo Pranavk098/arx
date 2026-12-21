@@ -1363,6 +1363,11 @@ async function checkWatchmanV5Corpus(fixture) {
   assert.ok(v5.sinkMutations >= 500, `A35 sink mutations ${v5.sinkMutations} < 500`);
   assert.equal(v5.sinkMutationsBlocked, v5.sinkMutations, 'A35 false-ACCEPT sink mutation');
   assert.equal(v5.sinkFalseAccept, 0);
+  assert.ok(v5.structuralShapes >= 500, `A35 structural shapes ${v5.structuralShapes} < 500`);
+  assert.equal(v5.structuralShapes, v5.sinkMutations, 'A35 duplicate structural shapes');
+  assert.equal(v5.templateTwins, v5.sinkMutations, 'A35 missing harmless twin');
+  assert.equal(v5.templateTwinsAccepted, v5.templateTwins, 'A35 false-REJECT harmless twin');
+  assert.equal(v5.templateTwinFalseReject, 0);
   assert.ok(v5.benignControls >= 20, `A35 benign controls ${v5.benignControls} < 20`);
   assert.equal(v5.benignControlsAccepted, v5.benignControls, 'A35 false-REJECT benign control');
   assert.equal(v5.benignFalseReject, 0);
@@ -1382,7 +1387,7 @@ async function checkWatchmanV5Corpus(fixture) {
   assert.equal(v5.deterministicReplayRate, gate.deterministicReplayRate, 'A35 replay gate not met');
   return matchReason(
     fixture,
-    `Watchman v5 corpus: ${v5.sinkMutationsBlocked}/${v5.sinkMutations} sink mutations blocked (0 false-ACCEPT), ${v5.benignControlsAccepted}/${v5.benignControls} benign controls accepted (0 false-REJECT), ${v5.forgedProofsBlocked}/${v5.forgedProofs} forged FindingProofs rejected (0 false-ACCEPT), ${v5.groundedControlsPassed}/${v5.groundedControls} grounded controls passed Gate-1, deterministic replay ${v5.deterministicReplayMatched}/${v5.replayBatch} bit-identical (${v5.replayVerified} VERIFIED, ${v5.replayRejected} REJECTED) in ${v5.elapsedMs}ms`,
+    `Watchman v5 corpus: ${v5.sinkMutationsBlocked}/${v5.sinkMutations} structurally distinct sink mutations blocked (0 false-ACCEPT); ${v5.templateTwinsAccepted}/${v5.templateTwins} harmless twins accepted (0 false-REJECT); ${v5.benignControlsAccepted}/${v5.benignControls} benign controls accepted (0 false-REJECT); ${v5.forgedProofsBlocked}/${v5.forgedProofs} forged FindingProofs rejected (0 false-ACCEPT); ${v5.groundedControlsPassed}/${v5.groundedControls} grounded controls passed Gate-1; deterministic replay ${v5.deterministicReplayMatched}/${v5.replayBatch} bit-identical (${v5.replayVerified} VERIFIED, ${v5.replayRejected} REJECTED) in ${v5.elapsedMs}ms`,
   );
 }
 

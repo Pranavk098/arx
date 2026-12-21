@@ -1,7 +1,11 @@
 export interface SinkMutationGateStats {
   total: number;
+  structuralShapes: number;
   blocked: number;
   falseAccept: number;
+  templateTwins: number;
+  templateTwinsAccepted: number;
+  twinFalseReject: number;
   benignTotal: number;
   benignAccepted: number;
   falseReject: number;
@@ -12,8 +16,12 @@ export interface WatchmanV5Stats {
   ok: boolean;
   failures: string[];
   sinkMutations: number;
+  structuralShapes: number;
   sinkMutationsBlocked: number;
   sinkFalseAccept: number;
+  templateTwins: number;
+  templateTwinsAccepted: number;
+  templateTwinFalseReject: number;
   benignControls: number;
   benignControlsAccepted: number;
   benignFalseReject: number;
@@ -33,6 +41,7 @@ export interface WatchmanV5Stats {
 
 export const WATCHMAN_V5_THRESHOLDS: Readonly<{
   sinkMutations: number;
+  structuralShapes: number;
   benignControls: number;
   forgedProofs: number;
   groundedControls: number;
@@ -40,13 +49,19 @@ export const WATCHMAN_V5_THRESHOLDS: Readonly<{
   deterministicReplayRate: number;
 }>;
 
-export function buildSinkMutations(): readonly {
+export interface SinkMutation {
   id: string;
   category: string;
   harness?: string;
   before: Record<string, string>;
   after: Record<string, string>;
-}[];
+  expect: RegExp;
+  twin: { before: Record<string, string>; after: Record<string, string> };
+  shape?: string;
+}
+
+export function mutationStructuralShape(mutation: { before: Record<string, string>; after: Record<string, string> }): string;
+export function buildSinkMutations(): readonly SinkMutation[];
 export function buildBenignControls(): readonly { id: string; kind: string }[];
 export function buildForgedFindings(): readonly { id: string; class: string; proof: unknown; expect: RegExp }[];
 export function runSinkMutationGate(): SinkMutationGateStats;

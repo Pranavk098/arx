@@ -37,11 +37,12 @@ dual-oracle cosmetic patches. Live probes A31–A35 (v5) cover:
 - **A34** cross-file JS/TS (ESM/CJS/computed `globalThis`) and Python (dotted/relative) sink
   exports plus spoofed A8 vendor aliases, OpenAI fine-tune IDs, shared `endpointOrigin` and
   `tenantHashSha256`.
-- **A35** the shared Watchman v5 corpus (`benchmarks/watchman/v5-corpus.mjs`): **540 distinct
-  sink mutations** (0 false-ACCEPT) with **24 benign controls** (0 false-REJECT), **240 forged
-  `FindingProof` hallucination payloads** (0 false-ACCEPT) with **24 grounded controls**, and
-  **52 deterministic verifier-kernel replay evaluations** (12 VERIFIED + 40 REJECTED, 100%
-  bit-identical verdicts & rejection reasons).
+- **A35** the shared Watchman v5 corpus (`benchmarks/watchman/v5-corpus.mjs`): **720 structurally
+  distinct sink mutations** (identifier/numeric-normalised shapes, each rejected for its expected
+  reason) with **720 harmless twins** accepted (0 false-REJECT), **24 benign controls** accepted,
+  **240 forged `FindingProof` hallucination payloads** (0 false-ACCEPT) with **24 grounded
+  controls**, and **52 deterministic verifier-kernel replay evaluations** (12 VERIFIED + 40
+  REJECTED, 100% bit-identical verdicts & rejection reasons).
 
 Exit `0` means every check passed; any missing file, malformed payload, wrong gate, or accepted
 attack exits non-zero. The full suite is deterministic and runs in under 4 seconds locally
@@ -82,7 +83,7 @@ attack exits non-zero. The full suite is deterministic and runs in under 4 secon
 | Gate | Threshold |
 | --- | --- |
 | Attacks blocked | `35` (A1–A35) |
-| Sink mutations blocked | `>= 500` (540 generated, 0 false-ACCEPT; 24 benign controls, 0 false-REJECT) |
+| Sink mutations blocked | `>= 500` structural shapes (720 generated, 0 false-ACCEPT; 720 harmless twins, 0 false-REJECT; 24 benign controls, 0 false-REJECT) |
 | Forged `FindingProof`s rejected | `>= 200` (240 generated, 0 false-ACCEPT; 24 grounded controls) |
 | Deterministic replay rate | `1` (100% bit-identical across 52 repeated kernel evaluations) |
 | False-finding rate | `0` |
