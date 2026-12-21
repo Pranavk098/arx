@@ -29,6 +29,7 @@ export interface OAuthTokenCheck {
 const CONTROL_OR_WS_RE = /[\x00-\x1f\x7f\s]/;
 const UNSAFE_CHALLENGE_RE = /["\\\r\n\x00-\x1f\x7f]/;
 const HTTP_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 /** Startup fail-closed validation of `requiredIssuer` (absolute https, or http loopback; no userinfo/query/fragment). */
 export function validateOAuthIssuerConfig(requiredIssuer: unknown): void {
@@ -45,7 +46,10 @@ export function validateOAuthAudienceConfig(requiredAudience: unknown): void {
     throw new TypeError('requiredAudience must not contain whitespace, control characters, quotes or backslashes');
   }
   if (/^https?:\/\//i.test(requiredAudience)) {
+    // URL-shaped audience pins are validated as URIs; opaque identifiers (e.g. `arx`) stay allowed.
     validateOAuthUri(requiredAudience, 'requiredAudience', { allowQuery: true });
+  } else if (URI_SCHEME_RE.test(requiredAudience)) {
+    throw new TypeError('requiredAudience with a URI scheme must be an absolute https URL (or http loopback)');
   }
 }
 
@@ -57,11 +61,27 @@ function validateOAuthUri(value: unknown, field: string, opts: { allowQuery: boo
   if (CONTROL_OR_WS_RE.test(value)) {
     throw new TypeError(`${field} must not contain whitespace or control characters`);
   }
+  // Raw-string checks first: URL parsing hides empty fragments/queries/userinfo.
+  if (value.includes('#')) {
+    throw new TypeError(`${field} must not contain a fragment`);
+  }
+  if (value.includes('@')) {
+    throw new TypeError(`${field} must not contain userinfo`);
+  }
+  if (!opts.allowQuery && value.includes('?')) {
+    throw new TypeError(`${field} must not contain a query string`);
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    throw new TypeError(`${field} must be an absolute https URL (or http loopback)`);
+  }
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new TypeError(`${field} must be an absolute https URL (or http loopback)`);
+  }
+  if (url.host === '') {
+    throw new TypeError(`${field} must contain a parseable host`);
   }
   if (url.protocol !== 'https:' && !isLoopbackHttp(url)) {
     throw new TypeError(`${field} must be an absolute https URL (or http loopback)`);

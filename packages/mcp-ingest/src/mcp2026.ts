@@ -33,8 +33,8 @@ const MAX_SERVER_INFO_FIELD_UNITS = 1024;
 const MAX_INSTRUCTIONS_BYTES = 16 * 1024;
 const PLAIN_MCP_NAME_RE = /^[\x21-\x7E](?:[\x20-\x7E]*[\x21-\x7E])?$/;
 const BASE64_MCP_NAME_RE = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/;
-const ABSOLUTE_HTTP_URI_RE = /^https?:\/\/[^\s]+$/i;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const HTTP_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 /** Encodes a `Mcp-Name` value for the wire: plain visible ASCII verbatim, else `=?base64?<canonical>?=`. */
 export function encodeMcpName(value: string): string {
@@ -52,7 +52,8 @@ export function decodeMcpNameHeader(raw: string): { ok: true; value: string } | 
     if (bytes.toString('base64') !== encoded) return { ok: false, reason: 'non-canonical base64 in Mcp-Name sentinel' };
     let text: string;
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      // ignoreBOM keeps a leading U+FEFF so BOM-prefixed names never alias plain names.
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       return { ok: false, reason: 'Mcp-Name sentinel is not valid UTF-8' };
     }
@@ -119,9 +120,30 @@ export function buildMcp2026Headers(message: unknown, opts: BuildMcp2026HeadersO
     if (typeof value !== 'string' || value === '') {
       throw new TypeError(`name-bearing method ${m.method} requires params.${nameKey}`);
     }
+    if (value.length > MAX_MCP_NAME_UNITS) {
+      throw new TypeError(`params.${nameKey} exceeds the 4096 UTF-16 code-unit cap`);
+    }
+    if (hasUnpairedSurrogate(value)) {
+      throw new TypeError(`params.${nameKey} contains an unpaired UTF-16 surrogate`);
+    }
     headers['Mcp-Name'] = encodeMcpName(value);
   }
   return headers;
+}
+
+/** Detects unpaired UTF-16 surrogate code units (Buffer UTF-8 encoding would mask them as U+FFFD). */
+function hasUnpairedSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export type ServerDiscoverParseResult =
@@ -180,15 +202,14 @@ export function validateServerDiscovery(slug: string, raw: unknown, expectedId?:
   const r = result as Record<string, unknown>;
   const findings: McpFinding[] = [];
 
-  if (r.supportedVersions !== undefined) {
-    const sv = r.supportedVersions;
-    if (!Array.isArray(sv) || sv.length === 0 || !sv.every((v) => typeof v === 'string')) {
-      findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', 'supportedVersions must be a non-empty unique string array'));
-    } else if (new Set(sv).size !== sv.length) {
-      findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', 'supportedVersions must not contain duplicates'));
-    } else if (!sv.includes(MCP_PROTOCOL_VERSION_2026)) {
-      findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', `server does not advertise MCP ${MCP_PROTOCOL_VERSION_2026} support`));
-    }
+  // supportedVersions is REQUIRED: absent/malformed/duplicate or missing 2026-07-28 → invalid.
+  const sv = r.supportedVersions;
+  if (!Array.isArray(sv) || sv.length === 0 || !sv.every((v) => typeof v === 'string')) {
+    findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', 'supportedVersions must be a non-empty unique string array'));
+  } else if (new Set(sv).size !== sv.length) {
+    findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', 'supportedVersions must not contain duplicates'));
+  } else if (!sv.includes(MCP_PROTOCOL_VERSION_2026)) {
+    findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', `server does not advertise MCP ${MCP_PROTOCOL_VERSION_2026} support`));
   }
   if (r.capabilities !== undefined && (r.capabilities === null || typeof r.capabilities !== 'object' || Array.isArray(r.capabilities))) {
     findings.push(finding(slug, 'MCP-DISCOVERY-INVALID', 'capabilities must be a plain object'));
@@ -268,10 +289,10 @@ export type MetadataParseResult = { ok: true; metadata: Record<string, unknown> 
  */
 export function parseProtectedResourceMetadata(raw: unknown): MetadataParseResult {
   return parseMetadataDocument(raw, [
-    { key: 'resource', absolute: true },
-    { key: 'authorization_servers', array: true, absolute: true },
-    { key: 'scopes_supported', array: true },
-    { key: 'bearer_methods_supported', array: true },
+    { key: 'resource', uri: { issuerLike: true } },
+    { key: 'authorization_servers', strings: true, uri: { issuerLike: true } },
+    { key: 'scopes_supported', strings: true },
+    { key: 'bearer_methods_supported', strings: true },
   ]);
 }
 
@@ -281,20 +302,22 @@ export function parseProtectedResourceMetadata(raw: unknown): MetadataParseResul
  */
 export function parseAuthorizationServerMetadata(raw: unknown): MetadataParseResult {
   return parseMetadataDocument(raw, [
-    { key: 'issuer', absolute: true },
-    { key: 'authorization_endpoint', absolute: true },
-    { key: 'token_endpoint', absolute: true },
-    { key: 'registration_endpoint', absolute: true },
-    { key: 'scopes_supported', array: true },
-    { key: 'response_types_supported', array: true },
-    { key: 'grant_types_supported', array: true },
+    { key: 'issuer', uri: { issuerLike: true } },
+    { key: 'authorization_endpoint', uri: { issuerLike: false } },
+    { key: 'token_endpoint', uri: { issuerLike: false } },
+    { key: 'registration_endpoint', uri: { issuerLike: false } },
+    { key: 'scopes_supported', strings: true },
+    { key: 'response_types_supported', strings: true },
+    { key: 'grant_types_supported', strings: true },
   ]);
 }
 
 interface MetadataFieldSpec {
   key: string;
-  absolute?: boolean;
-  array?: boolean;
+  /** Field holds URI string(s) validated with this strictness level. */
+  uri?: { issuerLike: boolean };
+  /** Field holds an array of strings. */
+  strings?: boolean;
 }
 
 function parseMetadataDocument(raw: unknown, fields: MetadataFieldSpec[]): MetadataParseResult {
@@ -302,30 +325,62 @@ function parseMetadataDocument(raw: unknown, fields: MetadataFieldSpec[]): Metad
     return { ok: false, reason: 'metadata document must be a plain JSON object' };
   }
   const m = raw as Record<string, unknown>;
-  for (const { key, absolute, array } of fields) {
+  for (const { key, uri, strings } of fields) {
     const v = m[key];
     if (v === undefined) {
       if (key === 'resource' || key === 'issuer') return { ok: false, reason: `metadata document is missing required "${key}"` };
       continue;
     }
-    if (array !== true) {
+    if (uri === undefined) {
+      if (strings === true) {
+        if (!Array.isArray(v)) return { ok: false, reason: `metadata field "${key}" must be an array` };
+        for (const item of v) {
+          if (typeof item !== 'string' || item === '') return { ok: false, reason: `metadata field "${key}" must contain only non-empty strings` };
+        }
+        continue;
+      }
       if (typeof v !== 'string' || v === '') return { ok: false, reason: `metadata field "${key}" must be a non-empty string` };
-      if (absolute === true && !isValidHttpUri(v)) return { ok: false, reason: `metadata field "${key}" must be an absolute http(s) URI` };
       continue;
     }
-    if (!Array.isArray(v)) return { ok: false, reason: `metadata field "${key}" must be an array` };
-    for (const item of v) {
-      if (typeof item !== 'string' || item === '') return { ok: false, reason: `metadata field "${key}" must contain only non-empty strings` };
-      if (absolute === true && !isValidHttpUri(item)) {
-        return { ok: false, reason: `metadata field "${key}" must contain only absolute http(s) URIs` };
-      }
+    const isMissing = (item: unknown) => typeof item !== 'string' || item === '' || !isValidHttpUri(item, uri.issuerLike);
+    if (!Array.isArray(v)) {
+      if (isMissing(v)) return { ok: false, reason: `metadata field "${key}" must be an absolute http(s) URI` };
+      continue;
+    }
+    if (v.length === 0 || v.some(isMissing)) {
+      return { ok: false, reason: `metadata field "${key}" must contain only absolute http(s) URIs` };
     }
   }
   return { ok: true, metadata: m };
 }
 
-function isValidHttpUri(uri: string): boolean {
-  return !CONTROL_CHAR_RE.test(uri) && ABSOLUTE_HTTP_URI_RE.test(uri);
+/**
+ * Strict, verbatim URI validation (no normalization): rejects control chars/whitespace,
+ * fragments (including a bare `#`), userinfo (including a bare `@` in the authority),
+ * unparsable hosts, non-hierarchical forms like `https:a.b`, other schemes like `ftp://`,
+ * and — when `issuerLike` — query strings (including a bare `?`) and remote non-loopback
+ * `http:` URIs. The original string is never rewritten.
+ */
+function isValidHttpUri(uri: unknown, issuerLike: boolean): boolean {
+  if (typeof uri !== 'string' || uri === '' || CONTROL_CHAR_RE.test(uri) || /\s/.test(uri)) return false;
+  if (uri.includes('#')) return false;
+  if (uri.includes('@')) return false;
+  if (issuerLike && uri.includes('?')) return false;
+  if (!/^https?:\/\//i.test(uri)) return false;
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (url.host === '') return false;
+  if (url.username !== '' || url.password !== '') return false;
+  if (issuerLike && url.protocol !== 'https:' && !isLoopbackHttp(url)) return false;
+  return true;
+}
+
+function isLoopbackHttp(url: URL): boolean {
+  return url.protocol === 'http:' && HTTP_LOOPBACK_HOSTS.has(url.hostname);
 }
 
 /** RFC 8707: exact code-unit element match in a string or a non-empty array of ONLY non-empty strings. */
@@ -363,14 +418,29 @@ export function validateMcpOAuthMetadata(slug: string, input: McpOAuthValidation
     else asIssuer = as.metadata.issuer as string;
   }
 
-  if (typeof input.issuer === 'string' && asIssuer !== undefined && input.issuer !== asIssuer) {
-    findings.push(
-      finding(
-        slug,
-        'MCP-OAUTH-ISSUER-MISMATCH',
-        'token response issuer does not exactly match the authorization server issuer (RFC 9207 mix-up check)',
-      ),
-    );
+  // RFC 9207: any SUPPLIED issuer that is not a non-empty string fails closed (never 0 findings).
+  if (input.issuer !== undefined) {
+    if (typeof input.issuer !== 'string' || input.issuer === '') {
+      findings.push(
+        finding(slug, 'MCP-OAUTH-ISSUER-MISMATCH', 'token response issuer is not a non-empty string (RFC 9207 mix-up check)'),
+      );
+    } else if (!isValidHttpUri(input.issuer, true)) {
+      findings.push(
+        finding(
+          slug,
+          'MCP-OAUTH-METADATA-INVALID',
+          'token response issuer is not a strict https (or http loopback) URI without userinfo, query or fragment',
+        ),
+      );
+    } else if (asIssuer !== undefined && input.issuer !== asIssuer) {
+      findings.push(
+        finding(
+          slug,
+          'MCP-OAUTH-ISSUER-MISMATCH',
+          'token response issuer does not exactly match the authorization server issuer (RFC 9207 mix-up check)',
+        ),
+      );
+    }
   }
 
   if (input.audience !== undefined && prmResource !== undefined && !audienceIncludes(input.audience, prmResource)) {

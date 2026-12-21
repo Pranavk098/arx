@@ -175,7 +175,9 @@ export function decodeMcpNameHeader(raw: string): McpNameDecodeResult {
     }
     let text: string;
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      // ignoreBOM keeps a leading U+FEFF in the decoded value so BOM-prefixed
+      // names can never silently alias the plain name.
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       return { ok: false, reason: 'Mcp-Name sentinel is not valid UTF-8' };
     }
@@ -366,4 +368,30 @@ export function buildDiscoverPolicyRequest(serverId: string, principal: Invocati
     principal,
     method: 'server/discover',
   };
+}
+
+/**
+ * Strict validation of an upstream `server/discover` RESPONSE (parsed message, not the
+ * transport branch): a single JSON-RPC 2.0 object whose `id` matches the request and
+ * which has strictly XOR `result`/`error`. JSON-RPC error responses pass through
+ * unchanged; success results additionally pass `validateDiscoverResult`.
+ * Returns the failure reason, or `null` when the response is acceptable.
+ */
+export function validateDiscoverResponse(msg: unknown, expectedId: string | number | null): string | null {
+  if (msg === null || typeof msg !== 'object' || Array.isArray(msg)) {
+    return 'server/discover response must be a single JSON-RPC object';
+  }
+  const m = msg as Record<string, unknown>;
+  if (m.jsonrpc !== '2.0') return 'server/discover response jsonrpc must be "2.0"';
+  if (m.id !== expectedId) return 'server/discover response id does not match the request id';
+  const hasResult = 'result' in m;
+  const hasError = 'error' in m;
+  if (hasResult === hasError) return 'server/discover response must have exactly one of result or error';
+  if (hasError) {
+    if (m.error === null || typeof m.error !== 'object' || Array.isArray(m.error)) {
+      return 'server/discover response error must be a JSON-RPC error object';
+    }
+    return null;
+  }
+  return validateDiscoverResult(m.result);
 }

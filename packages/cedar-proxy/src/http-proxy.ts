@@ -27,7 +27,7 @@ import {
   buildDiscoverPolicyRequest,
   classifyMcpEra,
   guardBodyProtocolVersion,
-  validateDiscoverResult,
+  validateDiscoverResponse,
   validateModernBody,
   validateModernPostRequest,
   type ModernRequestInfo,
@@ -387,15 +387,22 @@ async function handlePost(
   });
   await relayUpstream(res, gate, upstream, r, {
     suppressSessionId: ctx.modern !== undefined,
-    discoverId: method === 'server/discover' ? rpcId : undefined,
+    ...(method === 'server/discover' ? { discover: { id: rpcId } } : {}),
   });
 }
 
 interface RelayOptions {
   /** Modern mode: never surface an upstream `Mcp-Session-Id` to the client. */
   suppressSessionId?: boolean;
-  /** Validate a `server/discover` JSON success `result` before relaying (client request id). */
-  discoverId?: string | number | null;
+  /**
+   * When set, the upstream reply is a `server/discover` response for this client request
+   * id. The response envelope is validated on EVERY reply path (JSON, SSE, odd content
+   * types): only a single JSON-RPC 2.0 object with matching `id` and strictly XOR
+   * `result`/`error` is relayed; anything else answers HTTP 502 `-32603`
+   * `ARX_INVALID_DISCOVER_RESULT` (or a replacement SSE error event once SSE headers
+   * are sent).
+   */
+  discover?: { id: string | number | null };
 }
 
 /** Relays an upstream response (JSON or SSE) to the client, gating every JSON-RPC message. */
@@ -406,14 +413,18 @@ async function relayUpstream(
   r: Response,
   opts: RelayOptions = {},
 ): Promise<void> {
+  const suppressSessionId = opts.suppressSessionId === true;
+  const discover = opts.discover;
   for (const h of FORWARDED_RESPONSE_HEADERS) {
-    if (opts.suppressSessionId === true && h === 'mcp-session-id') continue;
+    if (suppressSessionId && h === 'mcp-session-id') continue;
     const v = r.headers.get(h);
     if (v !== null) res.setHeader(h, v);
   }
+  // Media-type checks are case-insensitive so `Application/JSON` cannot skip validation.
   const contentType = r.headers.get('content-type') ?? '';
+  const ctLower = contentType.toLowerCase();
 
-  if (contentType.includes('text/event-stream') && r.body !== null) {
+  if (ctLower.includes('text/event-stream') && r.body !== null) {
     res.writeHead(r.status, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const decoder = new TextDecoder();
     let buffer = '';
@@ -423,13 +434,13 @@ async function relayUpstream(
       while ((idx = buffer.indexOf('\n\n')) >= 0) {
         const raw = buffer.slice(0, idx);
         buffer = buffer.slice(idx + 2);
-        const out = gateSseEvent(raw, gate, upstream);
+        const out = gateSseEvent(raw, gate, upstream, discover);
         if (out !== null) res.write(out + '\n\n');
       }
     }
     buffer += decoder.decode();
     if (buffer.trim() !== '') {
-      const out = gateSseEvent(buffer, gate, upstream);
+      const out = gateSseEvent(buffer, gate, upstream, discover);
       if (out !== null) res.write(out + '\n\n');
     }
     res.end();
@@ -437,7 +448,13 @@ async function relayUpstream(
   }
 
   const text = await r.text();
-  if (!contentType.includes('application/json') || text.trim() === '') {
+  if (!ctLower.includes('application/json') || text.trim() === '') {
+    if (discover !== undefined) {
+      sendJson(res, 502, rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', {
+        reason: 'upstream media type for server/discover is neither application/json nor text/event-stream',
+      }));
+      return;
+    }
     if (contentType !== '') res.setHeader('content-type', contentType);
     res.writeHead(r.status).end(text);
     return;
@@ -446,17 +463,14 @@ async function relayUpstream(
   try {
     parsed = JSON.parse(text);
   } catch {
-    sendJson(res, 502, rpcError(null, -32603, 'upstream returned invalid JSON'));
+    sendJson(res, 502, rpcError(discover !== undefined ? discover.id : null, -32603, 'upstream returned invalid JSON'));
     return;
   }
-  if (opts.discoverId !== undefined && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const result = (parsed as { result?: unknown }).result;
-    if (result !== undefined) {
-      const bad = validateDiscoverResult(result);
-      if (bad !== null) {
-        sendJson(res, 502, rpcError(opts.discoverId, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: bad }));
-        return;
-      }
+  if (discover !== undefined) {
+    const bad = validateDiscoverResponse(parsed, discover.id);
+    if (bad !== null) {
+      sendJson(res, 502, rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: bad }));
+      return;
     }
   }
   const messages = Array.isArray(parsed) ? parsed : [parsed];
@@ -491,8 +505,8 @@ function gateServerMessage(msg: unknown, gate: McpJsonRpcGate, upstream: Upstrea
   return null;
 }
 
-/** Rewrites one SSE event block; non-JSON `data:` passes through untouched. */
-function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarget): string | null {
+/** Rewrites one SSE event block; non-JSON `data:` passes through untouched (except for discover replies). */
+function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarget, discover?: { id: string | number | null }): string | null {
   const other: string[] = [];
   const data: string[] = [];
   for (const line of raw.split('\n')) {
@@ -504,7 +518,16 @@ function gateSseEvent(raw: string, gate: McpJsonRpcGate, upstream: UpstreamTarge
   try {
     msg = JSON.parse(data.join('\n'));
   } catch {
+    if (discover !== undefined) {
+      return `data: ${JSON.stringify(rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: 'SSE data frame is not valid JSON' }))}`;
+    }
     return raw;
+  }
+  if (discover !== undefined) {
+    const bad = validateDiscoverResponse(msg, discover.id);
+    if (bad !== null) {
+      return `data: ${JSON.stringify(rpcError(discover.id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason: bad }))}`;
+    }
   }
   const out = gateServerMessage(msg, gate, upstream);
   if (out === null) return null;
@@ -621,13 +644,24 @@ async function authenticate(req: IncomingMessage, oauth: OAuthTokenCheck, isMode
     };
   }
 
-  let result: OAuthValidationResult;
+  // Static, non-echoing failure message: verifier errors must never leak raw tokens,
+  // expected issuers, or untrusted claims into the 401 body or WWW-Authenticate header.
+  const VERIFIER_FAILED = 'token verification failed';
+
+  let verified: unknown;
   try {
-    result = await oauth.verifyToken(bearer.token);
-  } catch (err) {
-    return fail(401, 'invalid_token', `token verification failed: ${errorMessage(err)}`);
+    verified = await oauth.verifyToken(bearer.token);
+  } catch {
+    return fail(401, 'invalid_token', VERIFIER_FAILED);
   }
-  if (!result.ok) return fail(401, 'invalid_token', result.error);
+  if (
+    verified === null ||
+    typeof verified !== 'object' ||
+    (verified as { ok?: unknown }).ok !== true
+  ) {
+    return fail(401, 'invalid_token', VERIFIER_FAILED);
+  }
+  const result = verified as Extract<OAuthValidationResult, { ok: true }>;
 
   // RFC 9207: exact code-unit issuer equality, no implicit unverified-JWT fallback.
   if (oauth.requiredIssuer !== undefined && !issuerMatches(result.issuer, oauth.requiredIssuer)) {

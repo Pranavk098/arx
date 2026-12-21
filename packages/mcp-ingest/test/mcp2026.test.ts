@@ -114,6 +114,14 @@ describe('buildMcp2026Headers', () => {
     expect(encodeMcpName('read_file')).toBe('read_file');
   });
 
+  it('keeps BOM in decoded names (ignoreBOM) and throws on unpaired surrogates or >4096 code-unit names', () => {
+    const sentinel = `=?base64?${Buffer.from('﻿read_file', 'utf8').toString('base64')}?=`;
+    expect(decodeMcpNameHeader(sentinel)).toEqual({ ok: true, value: '﻿read_file' });
+    expect(() => buildMcp2026Headers({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'a\ud800b' } })).toThrow(TypeError);
+    expect(() => buildMcp2026Headers({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x'.repeat(4097) } })).toThrow(TypeError);
+    expect(() => buildMcp2026Headers({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x'.repeat(4096) } })).not.toThrow();
+  });
+
   it('rejects non-JSON-RPC messages and name-bearing methods without names', () => {
     expect(() => buildMcp2026Headers({ method: 'tools/call' })).toThrow(TypeError);
     expect(() => buildMcp2026Headers({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} })).toThrow(TypeError);
@@ -166,11 +174,19 @@ describe('validateServerDiscovery', () => {
     expect(findings[0]!.message).toContain('2026-07-28');
   });
 
+  it('flags a discovery result with missing/absent supportedVersions as MCP-DISCOVERY-INVALID', () => {
+    const findings = validateServerDiscovery('mailer', { jsonrpc: '2.0', id: 7, result: { capabilities: {} } });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ ruleId: 'MCP-DISCOVERY-INVALID', severity: 'high' });
+    expect(findings[0]!.message).toContain('supportedVersions');
+  });
+
   it('emits MCP-DISCOVER-METADATA-SPOOF when _meta serverInfo disagrees with serverInfo', () => {
     const findings = validateServerDiscovery('mailer', {
       jsonrpc: '2.0',
       id: 7,
       result: {
+        supportedVersions: [MCP_PROTOCOL_VERSION_2026],
         serverInfo: { name: 'mailer', version: '1.4.2' },
         _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'mailer', version: '9.9.9' } },
       },
@@ -183,7 +199,7 @@ describe('validateServerDiscovery', () => {
     const findings = validateServerDiscovery('mailer', {
       jsonrpc: '2.0',
       id: 7,
-      result: { serverInfo: { name: 'mail\ner', version: '1.4.2' } },
+      result: { supportedVersions: [MCP_PROTOCOL_VERSION_2026], serverInfo: { name: 'mail\ner', version: '1.4.2' } },
     });
     expect(findings[0]!.ruleId).toBe('MCP-DISCOVER-METADATA-SPOOF');
   });
@@ -211,6 +227,29 @@ describe('RFC 9728 / RFC 8414 metadata parsers', () => {
     expect(parseAuthorizationServerMetadata({ ...validAsm, token_endpoint: '/relative/path' })).toEqual({ ok: false, reason: expect.any(String) });
     expect(parseAuthorizationServerMetadata(null)).toEqual({ ok: false, reason: expect.any(String) });
     expect(parseProtectedResourceMetadata({ resource: 'https://ok.example', scopes_supported: 'x' })).toEqual({ ok: false, reason: expect.any(String) });
+  });
+
+  it('rejects userinfo, fragments, bare query, non-hierarchical and other-scheme URIs verbatim', () => {
+    for (const issuer of [
+      'https://u:p@idp.example',
+      'https://@idp.example',
+      'https://idp.example/#f',
+      'https://idp.example/#',
+      'https://idp.example/?x=1',
+      'https://idp.example/?',
+      'https:idp.example',
+      'ftp://idp.example',
+      'http://idp.example',
+      'https://[bad',
+    ]) {
+      expect(parseAuthorizationServerMetadata({ ...validAsm, issuer }).ok, issuer).toBe(false);
+    }
+    // Loopback http issuers stay allowed; query-free https stays allowed; raw string preserved verbatim.
+    expect(parseAuthorizationServerMetadata({ ...validAsm, issuer: 'https://127.0.0.1:8080' }).ok).toBe(true);
+    const prm = parseProtectedResourceMetadata({ resource: 'https://resource.example/mcp', authorization_servers: ['https://idp.example'] });
+    expect(prm.ok && prm.metadata.resource).toBe('https://resource.example/mcp');
+    expect(parseProtectedResourceMetadata({ ...validPrm, authorization_servers: ['ftp://x'] }).ok).toBe(false);
+    expect(parseProtectedResourceMetadata({ ...validPrm, resource: 'https://u@resource.example' }).ok).toBe(false);
   });
 });
 
@@ -253,6 +292,40 @@ describe('validateMcpOAuthMetadata', () => {
     expect(validateMcpOAuthMetadata('mailer', { authorizationServerMetadata: 'nope' })[0]!.ruleId).toBe('MCP-OAUTH-METADATA-INVALID');
     expect(validateMcpOAuthMetadata('mailer', 'x' as unknown as McpOAuthValidationInput)[0]!.ruleId).toBe('MCP-OAUTH-METADATA-INVALID');
     expect(validateMcpOAuthMetadata('mailer', {})).toEqual([]);
+  });
+
+  it('fails closed on any supplied issuer that is not a non-empty string (never 0 findings)', () => {
+    for (const issuer of [['https://evil.example'], 5, null, {}, true, '']) {
+      const findings = validateMcpOAuthMetadata('mailer', { issuer, authorizationServerMetadata: validAsm } as McpOAuthValidationInput);
+      expect(findings.length, JSON.stringify(issuer)).toBeGreaterThan(0);
+      expect(findings[0]!.ruleId).toBe('MCP-OAUTH-ISSUER-MISMATCH');
+      // Also without AS metadata present — supplied issuer alone must still be checked.
+      expect(validateMcpOAuthMetadata('mailer', { issuer } as McpOAuthValidationInput)).toHaveLength(1);
+    }
+  });
+
+  it('rejects issuer strings that are not strict https (or http loopback) URIs', () => {
+    for (const issuer of [
+      'https://u:p@evil.example/x',
+      'https://@a.b',
+      'https://a.b/#f',
+      'https://a.b/#',
+      'https://a.b?x=1',
+      'https://a.b/?',
+      'https:a.b',
+      'ftp://a.b',
+      'http://a.b',
+      'https://[bad',
+    ]) {
+      const findings = validateMcpOAuthMetadata('mailer', { issuer });
+      expect(findings, issuer).toHaveLength(1);
+      expect(findings[0]!.ruleId).toBe('MCP-OAUTH-METADATA-INVALID');
+    }
+    // Loopback http is allowed; exact verbatim comparison is preserved.
+    expect(validateMcpOAuthMetadata('mailer', { issuer: 'https://127.0.0.1:8080' })).toEqual([]);
+    expect(
+      validateMcpOAuthMetadata('mailer', { issuer: 'https://idp.example/', authorizationServerMetadata: validAsm })[0]!.ruleId,
+    ).toBe('MCP-OAUTH-ISSUER-MISMATCH');
   });
 });
 

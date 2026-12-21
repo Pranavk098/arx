@@ -254,6 +254,11 @@ describe('Mcp-Name codec', () => {
     expect(decodeMcpNameHeader(big).ok).toBe(false);
   });
 
+  it('keeps a leading BOM in decoded values (ignoreBOM) so BOM-prefixed names cannot alias plain names', () => {
+    const sentinel = `=?base64?${Buffer.from('﻿read_file', 'utf8').toString('base64')}?=`;
+    expect(decodeMcpNameHeader(sentinel)).toEqual({ ok: true, value: '﻿read_file' });
+  });
+
   it('encodes a plain value starting with the sentinel prefix as a sentinel', () => {
     const literal = '=?base64?QQ==?=';
     const encoded = encodeMcpName(literal);
@@ -355,12 +360,20 @@ describe('OAuth startup validators', () => {
     expect(() => validateOAuthIssuerConfig('https://user:pass@idp.example')).toThrow(TypeError);
     expect(() => validateOAuthIssuerConfig('https://idp.example/a b')).toThrow(TypeError);
     expect(() => validateOAuthIssuerConfig(42)).toThrow(TypeError);
+    // Raw-string checks catch empty '?'/'#'/'@' and non-hierarchical forms URL parsing would hide.
+    expect(() => validateOAuthIssuerConfig('https://idp.example/?')).toThrow(TypeError);
+    expect(() => validateOAuthIssuerConfig('https://idp.example/#')).toThrow(TypeError);
+    expect(() => validateOAuthIssuerConfig('https://@idp.example')).toThrow(TypeError);
+    expect(() => validateOAuthIssuerConfig('https:idp.example')).toThrow(TypeError);
+    expect(() => validateOAuthIssuerConfig('ftp://idp.example')).toThrow(TypeError);
   });
 
   it('throws TypeError on invalid audiences but allows query strings and opaque identifiers', () => {
     expect(() => validateOAuthAudienceConfig('https://u@aud.example')).toThrow(TypeError);
     expect(() => validateOAuthAudienceConfig('https://aud.example/#f')).toThrow(TypeError);
+    expect(() => validateOAuthAudienceConfig('https://aud.example/#')).toThrow(TypeError);
     expect(() => validateOAuthAudienceConfig('bad aud')).toThrow(TypeError);
+    expect(() => validateOAuthAudienceConfig('ftp://aud.example')).toThrow(TypeError);
     // RFC 8707 aud is an opaque identifier; only URL-shaped values are URI-validated.
     expect(() => validateOAuthAudienceConfig('arx')).not.toThrow();
   });
@@ -714,6 +727,117 @@ describe('startHttpMcpProxy — MCP 2026-07-28 stateless core', () => {
       startHttpMcpProxy({ upstreamUrl: 'http://127.0.0.1:1/mcp', gate: gateOptions(), allowedExtensionMethods: ['bad method'] }),
     ).rejects.toThrow(TypeError);
   });
+
+  describe('server/discover strict response envelope (all reply paths)', () => {
+    const malformedResult = { supportedVersions: 'not-an-array' };
+    const validResult = { supportedVersions: [MCP_PROTOCOL_VERSION_2026] };
+    const postDiscover = (proxy: HttpMcpProxyHandle): Promise<Response> =>
+      postModern(proxy, { jsonrpc: '2.0', id: 5, method: 'server/discover' });
+
+    const sseReply = (frames: string[], contentType = 'text/event-stream'): UpstreamReply => (_msg, res) => {
+      res.writeHead(200, { 'content-type': contentType });
+      for (const frame of frames) res.write(`event: message\ndata: ${frame}\n\n`);
+      res.end();
+    };
+
+    it('relays a valid JSON success and answers 502 for malformed JSON payloads', async () => {
+      const { proxy, upstream } = await setup(jsonReply(validResult));
+      const ok = await postDiscover(proxy);
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toMatchObject({ id: 5, result: validResult });
+      expect(upstream.calls).toHaveLength(1);
+    });
+
+    it('answers 502 for a malformed result inside a JSON array (single object required)', async () => {
+      const { proxy, upstream } = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify([{ jsonrpc: '2.0', id: 5, result: validResult }]),
+        );
+      });
+      await expectReject(postDiscover(proxy), 502, -32603);
+      expect(upstream.calls).toHaveLength(1);
+    });
+
+    it('matches media types case-insensitively (Application/JSON) and rejects text/plain', async () => {
+      const mixed = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'Application/JSON' }).end(
+          JSON.stringify({ jsonrpc: '2.0', id: 5, result: malformedResult }),
+        );
+      });
+      await expectReject(postDiscover(mixed.proxy), 502, -32603);
+      const mixedValid = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'Application/JSON' }).end(
+          JSON.stringify({ jsonrpc: '2.0', id: 5, result: validResult }),
+        );
+      });
+      const ok = await postDiscover(mixedValid.proxy);
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toMatchObject({ result: validResult });
+
+      const plain = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'text/plain' }).end(JSON.stringify({ jsonrpc: '2.0', id: 5, result: validResult }));
+      });
+      await expectReject(postDiscover(plain.proxy), 502, -32603);
+      expect(plain.upstream.calls).toHaveLength(1);
+    });
+
+    it('rejects envelopes with neither result nor error, both, id mismatch, or a bare string', async () => {
+      const neither = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: 5 }));
+      });
+      await expectReject(postDiscover(neither.proxy), 502, -32603);
+      const both = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({ jsonrpc: '2.0', id: 5, result: validResult, error: { code: -32000, message: 'x' } }),
+        );
+      });
+      await expectReject(postDiscover(both.proxy), 502, -32603);
+      const wrongId = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({ jsonrpc: '2.0', id: 99, result: validResult }),
+        );
+      });
+      await expectReject(postDiscover(wrongId.proxy), 502, -32603);
+      const bareString = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify('hello'));
+      });
+      await expectReject(postDiscover(bareString.proxy), 502, -32603);
+      const noJsonrpc = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 5, result: validResult }));
+      });
+      await expectReject(postDiscover(noJsonrpc.proxy), 502, -32603);
+    });
+
+    it('replaces malformed/unparseable SSE discover frames with a -32603 error event and relays valid frames', async () => {
+      const bad = await setup(sseReply([JSON.stringify({ jsonrpc: '2.0', id: 5, result: malformedResult })]));
+      const res = await postDiscover(bad.proxy);
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      const text = await res.text();
+      expect(text).toContain('ARX_INVALID_DISCOVER_RESULT');
+      expect(text).toContain('-32603');
+      expect(text).not.toContain('not-an-array');
+
+      const notJson = await setup(sseReply(['this is not json']));
+      const res2 = await postDiscover(notJson.proxy);
+      expect(await res2.text()).toContain('ARX_INVALID_DISCOVER_RESULT');
+
+      const good = await setup(sseReply([JSON.stringify({ jsonrpc: '2.0', id: 5, result: validResult })]));
+      const res3 = await postDiscover(good.proxy);
+      const text3 = await res3.text();
+      expect(text3).toContain('supportedVersions');
+      expect(text3).not.toContain('ARX_INVALID_DISCOVER_RESULT');
+    });
+
+    it('passes valid upstream JSON-RPC discover errors through unchanged on both paths', async () => {
+      const errorBody = { jsonrpc: '2.0', id: 5, error: { code: -32000, message: 'upstream says no' } };
+      const json = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(errorBody));
+      });
+      expect(await (await postDiscover(json.proxy)).json()).toEqual(errorBody);
+      const sse = await setup(sseReply([JSON.stringify(errorBody)]));
+      expect(await (await postDiscover(sse.proxy)).text()).toContain('upstream says no');
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -802,6 +926,43 @@ describe('startHttpMcpProxy — OAuth RFC 9207 / RFC 8707', () => {
     expect(missingChallenge.startsWith('Bearer realm="arx-mcp"')).toBe(true);
     expect(missingChallenge).not.toContain('error=');
     expect(upstream.calls).toHaveLength(0);
+  });
+
+  it('never echoes verifier error text containing tokens or issuers (static 401 on throw, !ok and null)', async () => {
+    const token = 'eyJSECRET.token.value';
+    const leak = `bad jwt ${token}, expected iss ${ISSUER}`;
+
+    const throwing = await setup(jsonReply({}), {
+      oauth: oauth({ verifyToken: () => { throw new Error(leak); } }),
+    });
+    const res1 = await post(throwing.proxy, toolCall(1, 'read_file'), { authorization: `Bearer ${token}` });
+    expect(res1.status).toBe(401);
+    const body1 = (await res1.json()) as { error: string };
+    expect(body1.error).toBe('token verification failed');
+    expect(body1.error).not.toContain(token);
+    expect(body1.error).not.toContain(ISSUER);
+    const challenge1 = res1.headers.get('www-authenticate') ?? '';
+    expect(challenge1).toContain('invalid_token');
+    expect(challenge1).not.toContain(token);
+    expect(challenge1).not.toContain(ISSUER);
+    expect(throwing.upstream.calls).toHaveLength(0);
+
+    const returning = await setup(jsonReply({}), {
+      oauth: oauth({ verifyToken: () => ({ ok: false, error: leak }) }),
+    });
+    const res2 = await post(returning.proxy, toolCall(1, 'read_file'), { authorization: `Bearer ${token}` });
+    expect(res2.status).toBe(401);
+    expect(((await res2.json()) as { error: string }).error).toBe('token verification failed');
+    expect(returning.upstream.calls).toHaveLength(0);
+
+    const nullVerifier = oauth({});
+    const nulling = await setup(jsonReply({}), {
+      oauth: { ...nullVerifier, verifyToken: (() => null) as unknown as OAuthTokenCheck['verifyToken'] },
+    });
+    const res3 = await post(nulling.proxy, toolCall(1, 'read_file'), { authorization: `Bearer ${token}` });
+    expect(res3.status).toBe(401);
+    expect(((await res3.json()) as { error: string }).error).toBe('token verification failed');
+    expect(nulling.upstream.calls).toHaveLength(0);
   });
 
   it('fails closed 401 for a modern request to an OAuth proxy missing either requiredIssuer or requiredAudience pin', async () => {
