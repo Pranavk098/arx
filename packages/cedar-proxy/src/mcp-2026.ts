@@ -384,6 +384,7 @@ export function validateDiscoverResponse(msg: unknown, expectedId: string | numb
   const m = msg as Record<string, unknown>;
   if (m.jsonrpc !== '2.0') return 'server/discover response jsonrpc must be "2.0"';
   if (m.id !== expectedId) return 'server/discover response id does not match the request id';
+  if ('method' in m) return 'server/discover response must not contain a method field';
   const hasResult = 'result' in m;
   const hasError = 'error' in m;
   if (hasResult === hasError) return 'server/discover response must have exactly one of result or error';

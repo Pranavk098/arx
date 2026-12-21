@@ -582,19 +582,24 @@ function errorEventBody(id: string | number | null, reason: string): string {
   return `data: ${JSON.stringify(rpcError(id, -32603, 'ARX_INVALID_DISCOVER_RESULT', { reason }))}`;
 }
 
-function rebuildEvent(meta: string[], dataLines: string[]): string {
-  return [...meta, ...dataLines.map((d) => `data: ${d}`)].join('\n');
+function rebuildEvent(preamble: string[], dataLines: string[]): string {
+  return [...preamble, ...dataLines.map((d) => (d === '' ? 'data:' : `data: ${d}`))].join('\n');
 }
 
 /**
- * Handles one SSE event's field lines. Field parsing always runs (`event`/`id`/`retry`
- * lines are preserved in the canonical rebuild, comments are dropped) and the output is
- * always a rebuilt `\n`-joined event body — raw upstream event text is never forwarded.
- * For a `server/discover` stream (`discover` set): notifications and server→client
- * requests pass through the normal Ring-3 gate, empty data events and comments are
- * ignored, the single response matching the discover id is validated (XOR
- * result/error + discover shape) and emitted once, and everything after the first
- * response (valid or not) is dropped.
+ * Handles one SSE event's field lines. Only standard WHATWG SSE fields (`data`, `event`,
+ * `id`, `retry`) are accepted; every unknown field line (including BOM-prefixed lines
+ * such as `\uFEFFdata:...`) is dropped so raw upstream text can never smuggle past
+ * framing. Output is always a canonically rebuilt `\n`-joined event body.
+ * - Outside `server/discover` streams (`discover === undefined`): comments (`:...`),
+ *   `id`-only / `retry` / `event` frames, and empty `data:` frames are preserved in
+ *   rebuilt form (preserving legacy `2025-*` keep-alives and `Last-Event-ID` resume points).
+ * - On `server/discover` streams (`discover !== undefined`): comments and empty data
+ *   events are ignored; pure notifications/server requests (string `method` with neither
+ *   `result` nor `error`) pass through the normal Ring-3 gate; any message carrying
+ *   `result` or `error` (including a hybrid message combining `method` with `result`/
+ *   `error`) is validated as the single discover response (failing closed once with
+ *   `-32603` if invalid); everything after the first response is dropped.
  */
 function handleSseEvent(
   lines: string[],
@@ -604,13 +609,31 @@ function handleSseEvent(
 ): string | null {
   const data: string[] = [];
   const meta: string[] = [];
+  const legacyPreamble: string[] = [];
   for (const line of lines) {
-    if (line.startsWith('data:')) data.push(line.slice(5).startsWith(' ') ? line.slice(6) : line.slice(5));
-    else if (line.startsWith(':')) continue; // comment: ignored
-    else meta.push(line);
+    if (line.startsWith(':')) {
+      legacyPreamble.push(line);
+      continue;
+    }
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    const value = colon === -1 ? '' : (line[colon + 1] === ' ' ? line.slice(colon + 2) : line.slice(colon + 1));
+    if (field === 'data') {
+      data.push(value);
+    } else if (field === 'event' || field === 'id' || field === 'retry') {
+      const rebuilt = value === '' ? `${field}:` : `${field}: ${value}`;
+      meta.push(rebuilt);
+      legacyPreamble.push(rebuilt);
+    }
+    // Unknown fields (including BOM-prefixed lines like "\uFEFFdata") are dropped.
   }
+
   const payload = data.join('\n');
-  if (payload.trim() === '') return null; // no data / empty data event → ignored
+  if (payload.trim() === '') {
+    if (discover !== undefined) return null; // discover streams ignore comments & empty data events
+    if (legacyPreamble.length === 0 && data.length === 0) return null;
+    return rebuildEvent(legacyPreamble, data);
+  }
 
   let msg: unknown;
   let parseFailed = false;
@@ -626,13 +649,20 @@ function handleSseEvent(
       discover.responded = true;
       return errorEventBody(discover.id, 'SSE data frame is not valid JSON');
     }
+    if (Array.isArray(msg)) {
+      discover.responded = true;
+      return errorEventBody(discover.id, 'server/discover response must be a single JSON-RPC object');
+    }
     const m = msg as Record<string, unknown>;
-    if (m !== null && typeof m === 'object' && typeof m.method === 'string') {
-      // JSON-RPC notification or server→client request: normal Ring-3 gate, never a -32603.
+    const isObj = m !== null && typeof m === 'object';
+    const hasResultOrError = isObj && ('result' in m || 'error' in m);
+    // Reject hybrid messages combining `method` with `result` or `error` as invalid discover responses.
+    if (isObj && typeof m.method === 'string' && !hasResultOrError) {
+      // Pure JSON-RPC notification or server→client request: normal Ring-3 gate, never a -32603.
       const out = gateServerMessage(msg, gate, upstream);
       return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
     }
-    if (m === null || typeof m !== 'object' || !('result' in m || 'error' in m)) {
+    if (!hasResultOrError) {
       return null; // JSON object with neither method nor result/error: nothing to validate
     }
     discover.responded = true;
@@ -643,10 +673,10 @@ function handleSseEvent(
   }
 
   if (parseFailed) {
-    return rebuildEvent(meta, data); // non-JSON payload: keep the values, canonical framing
+    return rebuildEvent(legacyPreamble, data); // non-JSON payload: keep allowed preamble + values, canonical framing
   }
   const out = gateServerMessage(msg, gate, upstream);
-  return out === null ? null : rebuildEvent(meta, [JSON.stringify(out)]);
+  return out === null ? null : rebuildEvent(legacyPreamble, [JSON.stringify(out)]);
 }
 
 type MtlsOutcome =

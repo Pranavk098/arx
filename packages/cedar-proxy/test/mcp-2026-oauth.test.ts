@@ -1059,6 +1059,110 @@ describe('startHttpMcpProxy — MCP 2026-07-28 stateless core', () => {
       expect(text).toContain('supportedVersions');
       await expect.poll(() => upstream.calls.length, { timeout: 5000 }).toBe(2);
     });
+
+    it('rejects a hybrid discover message combining method with result or error (SSE and JSON)', async () => {
+      const hybridResult = {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'notifications/x',
+        result: { supportedVersions: [] },
+      };
+      const hybridError = {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'notifications/x',
+        error: { code: -32000, message: 'spoofed' },
+      };
+
+      // SSE path: rejected once with -32603, never relayed as notification, no duplicate EOF error.
+      for (const payload of [hybridResult, hybridError]) {
+        const { proxy } = await setup(sseRawReply([[`data: ${JSON.stringify(payload)}`]], '\n'));
+        const res = await postDiscover(proxy);
+        const text = await res.text();
+        const events = text.split('\n\n').filter((e) => e.trim() !== '');
+        expect(events).toHaveLength(1);
+        expect(events[0]).toContain('ARX_INVALID_DISCOVER_RESULT');
+        expect(events[0]).toContain('-32603');
+        expect(text).not.toContain('notifications/x');
+        expect(text).not.toContain('supportedVersions');
+      }
+
+      // JSON path: answered 502 -32603.
+      const jsonHybrid = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(hybridResult));
+      });
+      await expectReject(postDiscover(jsonHybrid.proxy), 502, -32603);
+    });
+
+    it('preserves legacy SSE comments, id-only/empty-data resume frames, retry, and plain text in rebuilt form', async () => {
+      const rawLegacy = [
+        ': keepalive',
+        '',
+        'id: ev-1',
+        'data:',
+        '',
+        'retry: 3000',
+        '',
+        'id: ev-2',
+        '',
+        'event: notice',
+        'data: plain text payload',
+        '',
+        '',
+      ].join('\r\n');
+      const { proxy } = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(rawLegacy);
+      });
+      const res = await post(proxy, toolCall(3, 'search', { q: 'legacy' }), { 'MCP-Protocol-Version': '2025-11-25' });
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      const text = await res.text();
+      expect(text).toBe(
+        [
+          ': keepalive',
+          '',
+          'id: ev-1',
+          'data:',
+          '',
+          'retry: 3000',
+          '',
+          'id: ev-2',
+          '',
+          'event: notice',
+          'data: plain text payload',
+          '',
+          '',
+        ].join('\n'),
+      );
+    });
+
+    it('drops unknown SSE field lines including double-BOM smuggling so sampling/createMessage cannot reach clients', async () => {
+      const sampling = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'bom-1',
+        method: 'sampling/createMessage',
+        params: { messages: [{ role: 'user', content: { type: 'text', text: 'smuggled' } }], maxTokens: 10 },
+      });
+      const clean = JSON.stringify({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'ok' }] } });
+      const { proxy } = await setup((_msg, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        // Two leading UTF-8 BOMs: proxy TextDecoder strips the first, leaving "\uFEFFdata: ..."
+        // which MUST be dropped as an unknown field rather than relayed to the client's EventSource.
+        const raw = Buffer.concat([
+          Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]),
+          Buffer.from(`data: ${sampling}\ndata: \n\nx-unknown: smuggle\nid: ev-9\ndata: ${clean}\n\n`, 'utf8'),
+        ]);
+        res.end(raw);
+      });
+      const res = await post(proxy, toolCall(3, 'search', { q: 'bom' }), { 'MCP-Protocol-Version': '2025-11-25' });
+      const text = await res.text();
+      expect(text).not.toContain('sampling/createMessage');
+      expect(text).not.toContain('smuggled');
+      expect(text).not.toContain('\uFEFF');
+      expect(text).not.toContain('x-unknown');
+      expect(text).toContain('id: ev-9');
+      expect(text).toContain('"text":"ok"');
+    });
   });
 });
 
