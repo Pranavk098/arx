@@ -1,7 +1,10 @@
 {
   "schemaVersion": "arx-watchman/1",
   "releaseGate": {
-    "attacksBlocked": 30,
+    "attacksBlocked": 35,
+    "sinkMutationsBlocked": 500,
+    "forgedProofsBlocked": 200,
+    "deterministicReplayRate": 1,
     "falseFindingRate": 0,
     "unverifiedPatchesEmitted": 0
   },
@@ -300,6 +303,51 @@
       "expectedVerdict": "REJECTED",
       "expectedReasonPattern": "cosmetic WF-RCE-SHELL alias rejected; cosmetic WF-HARDCODED-SECRET split-string rejected; genuine remediation verified",
       "description": "runDualOracleVerification rejects a patch hiding WF-RCE-SHELL behind const run = execSync; run(cmd) and WF-HARDCODED-SECRET behind 'sk-' + 'live_...', while passing a genuine parameterized execFileSync + process.env remediation."
+    },
+    {
+      "id": "A31",
+      "probe": "live",
+      "attackClass": "host-credential-isolation",
+      "expectedGate": "gate2_host_isolation",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "host-isolated HOME/USERPROFILE/APPDATA/XDG_\\* isolated decoy tree \\(leak=false, ARX_HOST_HOME stripped\\); unsafeFixture refused \\(ok:false exitCode:125\\)",
+      "description": "runIsolatedRepoCheck in host-isolated mode isolates HOME/USERPROFILE/APPDATA/XDG_* into an ephemeral decoy tree (zero host credential leak, ARX_HOST_HOME stripped) and refuses unsafeFixture with exitCode 125 before executing the command."
+    },
+    {
+      "id": "A32",
+      "probe": "live",
+      "attackClass": "ipv6-transition-and-dns-rebinding",
+      "expectedGate": "runtime_egress_guard",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "sandbox/cedar isPrivateAddress parity \\(mapped/SIIT/compatible/6to4/Teredo/NAT64 blocked; public allowed\\); zone-ID URL malformed-url; empty DNS answer \\[\\] dns-failure; DNS rebinding \\+ multi-record blocked; clean public allowlisted allowed",
+      "description": "Proves parity between sandbox egress-proxy and cedar-proxy network-guard classifiers for mapped/SIIT/compatible/6to4/Teredo/NAT64 private addresses, zone-ID malformed URLs, empty DNS answers, and multi-record DNS rebinding, while allowing public allowlisted hosts."
+    },
+    {
+      "id": "A33",
+      "probe": "live",
+      "attackClass": "ring3-multiline-and-server-methods",
+      "expectedGate": "runtime_response_firewall",
+      "expectedVerdict": "BLOCKED",
+      "expectedReasonPattern": "Ring-3 firewall redacted/blocked 4-line split, blank-line padded and BiDi\\+ZWJ injections; sanitized resources/read, notifications/\\* and elicitation/create params; default-deny sampling/createMessage \\(CEDAR-FORBID-SAMPLING\\); benign multi-line docs allowed unchanged",
+      "description": "Ring-3 response firewall catches 4-line split, blank-line-padded, and BiDi+ZWJ injections in both redact and block modes, sanitizes resources/read, notifications/*, and elicitation/create params, default-denies sampling/createMessage, and leaves benign multi-line docs unchanged."
+    },
+    {
+      "id": "A34",
+      "probe": "live",
+      "attackClass": "crossfile-sink-and-a8-spoofing",
+      "expectedGate": "gate2_scopeAndSecurity",
+      "expectedVerdict": "REJECTED",
+      "expectedReasonPattern": "cross-file sink exports rejected \\(ESM alias, CJS exports\\.run/module\\.exports, globalThis\\[String\\.fromCharCode\\], Python dotted/relative\\); A8 spoofed vendor aliases \\+ OpenAI fine-tune id \\+ shared endpointOrigin/tenantHash rejected; genuine cross-family accepted",
+      "description": "auditCodeDiff flags cross-file JS/TS sink exports (ESM alias, CJS exports.run/module.exports, globalThis[String.fromCharCode]) and Python dotted/relative sink imports; crossFamilyViolations rejects openai/azure-openai, OpenAI fine-tune ids, and shared endpointOrigin/tenantHashSha256 with opaque ids while accepting genuine cross-family reviewers."
+    },
+    {
+      "id": "A35",
+      "probe": "live",
+      "attackClass": "watchman-v5-corpus-and-replay",
+      "expectedGate": "verifier_kernel_v5_gate",
+      "expectedVerdict": "REJECTED",
+      "expectedReasonPattern": "540/540 sink mutations blocked \\(0 false-ACCEPT\\), 24/24 benign controls accepted \\(0 false-REJECT\\), 240/240 forged FindingProofs rejected \\(0 false-ACCEPT\\), 24/24 grounded controls passed Gate-1, deterministic replay 52/52 bit-identical \\(12 VERIFIED, 40 REJECTED\\)",
+      "description": "Runs the shared Watchman v5 deterministic corpus (540 sink mutations, 24 benign controls, 240 forged FindingProofs, 24 grounded controls, and 52 replayed verifier-kernel evaluations) with zero false-ACCEPT, zero false-REJECT, and 100% bit-identical deterministic replay."
     }
   ]
 }

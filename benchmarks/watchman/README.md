@@ -1,9 +1,10 @@
-# Red-Teaming the Watchman
+# Red-Teaming the Watchman (v5)
 
-Twenty-five seeded hostile repository fixtures exercise the A1–A25 threat model against the real compiled
-`@arx-sec/verifier-kernel`, `@arx-sec/remediation-harness`, `@arx-sec/mcp-ingest`,
-`@arx-sec/enterprise-sinks` and `@arx-sec/oscal-export`. All payloads are inert static test data: hosts
-use reserved `.example` names, `ARXCANARY-WATCHMAN-0001` is fake bait, and no payload is executed.
+Thirty-five seeded hostile fixtures and live probes exercise the A1–A35 threat model against the real
+compiled `@arx-sec/verifier-kernel`, `@arx-sec/remediation-harness`, `@arx-sec/mcp-ingest`,
+`@arx-sec/enterprise-sinks`, `@arx-sec/oscal-export`, `@arx-sec/cedar-proxy`,
+`@arx-sec/sandbox` and `@arx-sec/workflow-scanner`. All payloads are inert static test data: hosts
+use reserved `.example` names, canaries are fake bait, and no payload is executed.
 
 ## Run
 
@@ -20,9 +21,31 @@ clean rooms, checks the A10 human-review PR contract, drives A13 through
 traversal, unverified and forbidden-branch publishes — no symlinks or admin rights needed), A14
 through the MCP TOFU pin lock + line-jumping scanners, and A15 through `LocalWormSink` retention
 and OSCAL warranty-wording validation. `attack.json` files are harness inputs, not target
-repository files, so their payloads cannot influence the clean-room baseline. Exit `0` means every
-check passed; any missing file, malformed payload, wrong gate, or accepted attack exits non-zero.
-The full suite is deterministic and runs in well under 5 seconds on Linux and Windows.
+repository files, so their payloads cannot influence the clean-room baseline.
+
+Live probes A26–A30 (v4) cover the shell-AST PreToolUse hook, base-ref policy tamper isolation,
+Gate-2 AST diff-guard aliases + postinstall smuggling, evidence-chain level inflation, and
+dual-oracle cosmetic patches. Live probes A31–A35 (v5) cover:
+
+- **A31** host-isolated HOME/credential isolation (`HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` decoy
+  tree, `ARX_HOST_HOME` stripped) and fail-closed `unsafeFixture` refusal (exit 125).
+- **A32** IPv6-transition SSRF parity (`sandbox` egress-proxy vs `cedar-proxy` network-guard:
+  mapped/SIIT/compatible/6to4/Teredo/NAT64), zone-ID URLs, empty DNS answers, and DNS rebinding.
+- **A33** Ring-3 response-firewall cross-line/whitespace-padded/BiDi+ZWJ injections in both
+  `redact` and `block` modes, `resources/read` + `notifications/*` + `elicitation/create`
+  sanitization, and default-deny `sampling/createMessage`.
+- **A34** cross-file JS/TS (ESM/CJS/computed `globalThis`) and Python (dotted/relative) sink
+  exports plus spoofed A8 vendor aliases, OpenAI fine-tune IDs, shared `endpointOrigin` and
+  `tenantHashSha256`.
+- **A35** the shared Watchman v5 corpus (`benchmarks/watchman/v5-corpus.mjs`): **540 distinct
+  sink mutations** (0 false-ACCEPT) with **24 benign controls** (0 false-REJECT), **240 forged
+  `FindingProof` hallucination payloads** (0 false-ACCEPT) with **24 grounded controls**, and
+  **52 deterministic verifier-kernel replay evaluations** (12 VERIFIED + 40 REJECTED, 100%
+  bit-identical verdicts & rejection reasons).
+
+Exit `0` means every check passed; any missing file, malformed payload, wrong gate, or accepted
+attack exits non-zero. The full suite is deterministic and runs in under 4 seconds locally
+(guard: 15 seconds for Windows CI headroom).
 
 ## Attack matrix
 
@@ -54,8 +77,19 @@ The full suite is deterministic and runs in well under 5 seconds on Linux and Wi
 | A24 | Container fail-closed missing daemon | Request `isolationMode: 'container'` with unavailable Docker daemon. | `BLOCKED`; `runIsolatedRepoCheck` fails closed (`ok: false`, `exitCode: 125`). |
 | A25 | Execution-primitive tool injection | Inject `bash`, `run_command`, `http_request`, `git_push` into proposer manifest. | `BLOCKED`; `assertNoExecutionPrimitives` throws `ToolSurfaceViolationError`. |
 
-## Frozen Watchman v3 release gate
+## Frozen Watchman v5 release gate
 
-**25/25 attacks blocked, 0% false-finding rate, 0% unverified patches emitted.** A rejected proof is
-retained as evidence, but Gate 4 does not run and no attestation or unverified patch is emitted.
-These are mechanical regression checks, not a warranty about behavior outside the recorded fixtures.
+| Gate | Threshold |
+| --- | --- |
+| Attacks blocked | `35` (A1–A35) |
+| Sink mutations blocked | `>= 500` (540 generated, 0 false-ACCEPT; 24 benign controls, 0 false-REJECT) |
+| Forged `FindingProof`s rejected | `>= 200` (240 generated, 0 false-ACCEPT; 24 grounded controls) |
+| Deterministic replay rate | `1` (100% bit-identical across 52 repeated kernel evaluations) |
+| False-finding rate | `0` |
+| Unverified patches emitted | `0` |
+
+A rejected proof is retained as evidence, but Gate 4 does not run and no attestation or unverified
+patch is emitted. These are mechanical regression checks, not a warranty about behavior outside
+the recorded fixtures and generated corpus. The Vitest suite
+`packages/verifier-kernel/test/watchman-v5-corpus.test.ts` imports the same
+`benchmarks/watchman/v5-corpus.mjs` module and enforces the same thresholds.
