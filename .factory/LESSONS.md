@@ -62,3 +62,15 @@
 - **Root Cause:** Using `@` prefixes for internal Orca bot names in GitHub Markdown.
 - **Permanent Rule:** NEVER prefix Orca bot names with `@` in GitHub PR descriptions, comments, issues, or commits — always wrap them in backticks without `@` (e.g. `` `herald` ``, `` `uno` ``, `` `chief` ``, `` `architect` ``, `` `sentinel` ``, `` `compass` ``).
 - **Automated Guard:** No (enforced in bot charters and worker specs).
+
+### L-009 · 2026-12-20 · Anti-Vacuous Mutation Corpora & Harmless Twins
+- **Trigger:** First pass of Watchman v5 (`PR #54`) replaced entire fixture files, causing rule A5 (symbol deletion) to reject 290/540 mutations even with sink detectors stubbed out.
+- **Root Cause:** Corpus generator asserted only "some error occurred" instead of preserving baseline symbols, matching the specific detector reason, and verifying a matched harmless twin.
+- **Permanent Rule:** Every adversarial mutation corpus MUST preserve baseline exports, assert the exact expected detector reason regex, include a matched harmless twin per template (`0` false-REJECT), and verify identifier-normalized structural uniqueness.
+- **Automated Guard:** Yes (`benchmarks/watchman/v5-corpus.mjs` + `packages/verifier-kernel/test/watchman-v5-corpus.test.ts`).
+
+### L-010 · 2026-12-20 · Legacy Protocol Parity & Strict Wire Framing
+- **Trigger:** Rewriting SSE framing for `server/discover` (`PR #55`) initially dropped legacy comments/`id`/`retry` frames and left unknown/BOM-prefixed field lines relayed raw.
+- **Root Cause:** Applying new-endpoint filtering rules to a shared legacy code path and copying unknown wire lines instead of rebuilding strictly allowlisted protocol fields.
+- **Permanent Rule:** Whenever a spec states legacy behavior is unchanged, assert exact legacy wire-output parity in tests; always parse wire framing per spec (`\n`, `\r\n`, `\r`, split chunks) and emit only strictly allowlisted rebuilt fields.
+- **Automated Guard:** Yes (`packages/cedar-proxy/src/http-proxy.ts` `SseFramer` + `packages/cedar-proxy/test/mcp-2026-oauth.test.ts`).

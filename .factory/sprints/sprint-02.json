@@ -58,8 +58,8 @@
     {
       "id": "H2-WATCHMAN-V5",
       "track": "2B",
-      "github": null,
-      "status": "IN_PROGRESS",
+      "github": 54,
+      "status": "DONE",
       "wave": 2,
       "dependsOn": ["H2-HOME", "H2-IPV6-EGRESS", "H2-RING3-FW", "H2-CROSSFILE-DIFF"],
       "model": "opencode-go/deepseek-v4.1-flash",
@@ -70,8 +70,8 @@
     {
       "id": "E6-MCP26",
       "track": "2C",
-      "github": null,
-      "status": "IN_PROGRESS",
+      "github": 55,
+      "status": "DONE",
       "wave": 2,
       "needsDesign": false,
       "specPath": ".factory/specs/E6-MCP26.md",

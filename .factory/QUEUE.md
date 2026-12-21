@@ -5,28 +5,33 @@
 
 ---
 
-## Active Sprint: Sprint 2 (`v2.1.0`) — Harness Confinement, Egress & Watchman v5 Safekeeping
-**Approved:** 2026-12-20 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-02.json`; `v2.1.0` release held until Sprint 2 completes)
-
-| ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `H2-HOME` | `#50` | 2A | **DONE** | W1 | `opencode-go/deepseek-v4.1-flash` | `packages/remediation-harness/**` | Audit Finding #4: isolate `HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` with decoy tree in `host-isolated` remediation mode + refuse unsafe fixtures |
-| `H2-IPV6-EGRESS` | `#53` | 2A | **DONE** | W1 | `opencode-go/glm-5.3-flash` | `packages/sandbox/src/egress-proxy.ts`, `packages/cedar-proxy/src/network-guard.ts` | Audit Finding #6: full IPv6-transition encodings (6to4/Teredo/NAT64/`::ffff:0:`) + post-DNS re-check + ~2,800-probe corpus |
-| `H2-RING3-FW` | `#51` | 2A | **DONE** | W1 | `opencode-go/qwen3.8-flash` | `packages/cedar-proxy/src/response-firewall.ts`, `packages/cedar-proxy/src/stdio-proxy.ts` | Audit Finding #10: cross-line sliding injection window + `resources/read`/`elicitation/create` & notifications firewall + explicit opt-in for `sampling/createMessage` |
-| `H2-CROSSFILE-DIFF` | `#52` | 2A | **DONE** | W1 | `opencode-go/minimax-m3.1-flash` | `packages/verifier-kernel/**` | Audit Findings #7 & #9: cross-file alias/export symbol table & `fromCharCode`/`chr()` detection in diff-guard + canonical attested A8 vendor-family/endpoint/tenant normalization |
-| `H2-WATCHMAN-V5` | — | 2B | **IN_PROGRESS** | W2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/watchman/**`, `packages/verifier-kernel/test/**` | Watchman v5 adversarial safekeeping gate: ≥500 sink-mutation corpus (`0` false-ACCEPT), ≥200 forged `FindingProof` tests (`0` false-ACCEPT), deterministic replay & ratcheted `releaseGate` |
-| `E6-MCP26` | — | 2C | **IN_PROGRESS** | W2 | `opencode-go/glm-5.3-flash` | `packages/cedar-proxy/**`, `packages/mcp-ingest/**` | MCP `2026-07-28` stateless core (`server/discover`, `Mcp-Method`/`Mcp-Name` gating, RFC 9207 `iss` & RFC 8707 `aud`) — compiled spec `.factory/specs/E6-MCP26.md` |
+## Active Sprint: Awaiting Founder Approval — Sprint 3 (`v2.2.0` / Track 4 Empirical Proof & Market Gate #1)
+**Status:** Sprint 2 (`v2.1.0`) is **6/6 DONE** on `main` (`#50–#55`). Ready for Founder go-ahead to bump & tag **`v2.1.0`** and approve Sprint 3.
 
 ---
 
 ## Sprint 3 Backlog (`PROPOSED` — Track 4 Empirical Credibility & Founder Market Gate #1)
 
-| ID | GitHub | Sprint | Status | Priority | Recommended Model | Allowed Write Scope | Summary |
+| ID | GitHub | Sprint | Status | Priority | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `E6-03` | `#3` | S3 | **PROPOSED** | P1 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/**`, `docs/research/**` | Held-out empirical evaluation of `arx compile` output on unseen tasks |
 | `E6-04` | `#4` | S3 | **PROPOSED** | P2 | `opencode-go/glm-5.3-flash` | `benchmarks/**`, `docs/research/**` | Re-run destructive-agency evaluation with a non-deploy prompt |
 | `E6-01` | `#1` | S3 | **PROPOSED** | P1 | `opencode-go/qwen3.8-flash` | `benchmarks/**`, `docs/research/**` | Expand held-out skill corpus to 200+ real-world skills + malicious corpus + paraphrase fuzzing |
 | `E6-05` | `#5` | S3 | **PROPOSED** | P1 | `herald` + Founder | `docs/enterprise/**`, `docs/research/**` | Blind external red-team, public bypass challenge & first 3 outside design-partner runs (**Market Gate #1**) |
+| `H2-FOLLOWUP` | — | S3 | **PROPOSED** | P2 | `opencode-go/minimax-m3.1-flash` | `packages/cedar-proxy/src/{stdio-proxy,policy,http-proxy}.ts`, `packages/remediation-harness/test/git-pr.test.ts` | Non-blocking `uno` Sprint 2 advisories: `stdio-proxy` `method`+`result` hybrid firewalling, SSE JSON-array / non-JSON data handling, wire `checkDomainAndSsrfResolved` in `policy.ts`, fix `git-pr.test.ts` `maintenance.lock` flake |
+
+---
+
+## Completed / Archived — Sprint 2 (6/6 DONE — Harness Confinement, Egress, Watchman v5 & MCP 2026-07-28)
+
+| ID | GitHub | PR | Merged | Model (L-007 Flash) | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `H2-HOME` | — | `#50` | 2026-12-20 | `opencode-go/deepseek-v4.1-flash` | Ephemeral `HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` decoy tree + `ARX_HOST_HOME` + fail-closed `unsafeFixture` in `repo-runner.ts` (1,000/1,000 isolation probe). |
+| `H2-RING3-FW` | — | `#51` | 2026-12-20 | `opencode-go/qwen3.8-flash` | Cross-line sliding & whitespace-collapsed Ring-3 firewall, `resources/read`/`notifications/*`/`elicitation/create` coverage & default-deny `sampling/createMessage`. |
+| `H2-CROSSFILE-DIFF` | — | `#52` | 2026-12-20 | `opencode-go/minimax-m3.1-flash` | Cross-file AST sink-export tracking (ESM/CJS/aliases/computed `globalThis` + Python dotted/relative imports), `fromCharCode`/`chr()` folding & A8 endpoint/tenant/fine-tune independence. |
+| `H2-IPV6-EGRESS` | — | `#53` | 2026-12-20 | `opencode-go/glm-5.3-flash` | Full IPv6 transition classifier parity (`sandbox` + `cedar-proxy`), fail-closed malformed-URL & empty-DNS rejection, `checkDomainAndSsrfResolved` + ~2,800-probe corpus. |
+| `H2-WATCHMAN-V5` | — | `#54` | 2026-12-20 | `opencode-go/deepseek-v4.1-flash` | Watchman v5 gate: `A1–A35` (35/35), 720/720 structurally distinct sink mutations + 720/720 harmless twins, 240/240 forged `FindingProof`s, 52/52 bit-identical replays, ratcheted `releaseGate`. |
+| `E6-MCP26` | — | `#55` | 2026-12-20 | `architect` bake-off → `opencode-go/glm-5.3-flash` | MCP `2026-07-28` stateless core (`server/discover`, `Mcp-Method`/`Mcp-Name`, WHATWG `SseFramer`, RFC 9207 `iss` / RFC 8707 `aud`, `mcp-ingest` discovery & OAuth validation; zero `packages/ir/**` edits). |
 
 ---
 
