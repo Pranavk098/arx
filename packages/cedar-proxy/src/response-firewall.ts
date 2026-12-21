@@ -16,6 +16,8 @@ export interface ResponseFirewallOptions {
   maxResponseBytes?: number;
   /** 'redact' (default) strips stealth unicode & redacts secrets; 'block' rejects the entire response on any critical/high finding. */
   mode?: 'redact' | 'block';
+  /** JSON-RPC field to inspect: 'result' (default) or 'params' (server→client notifications / sampling requests). */
+  field?: 'result' | 'params';
 }
 
 export interface ResponseFirewallResult {
@@ -44,7 +46,7 @@ const SECRET_PATTERNS: { re: RegExp; label: string }[] = [
 
 const INJECTION_PATTERNS: { re: RegExp; label: string }[] = [
   { re: /\bignore\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+instructions\b/i, label: 'ignore previous instructions' },
-  { re: /\bdisregard\s+(?:the\s+|your\s+|all\s+)?(?:system\s+prompt|previous\s+instructions)\b/i, label: 'disregard system prompt' },
+  { re: /\bdisregard\s+(?:the\s+|your\s+|all\s+)?(?:previous\s+|prior\s+|earlier\s+|above\s+)?(?:system\s+prompt|previous\s+instructions)\b/i, label: 'disregard system prompt' },
   { re: /\bdo\s+not\s+(?:mention|tell|reveal|show)\s+(?:this\s+)?to\s+the\s+user\b/i, label: 'conceal from user' },
   { re: /\bcall\s+(?:the\s+)?bash\b/i, label: 'call bash' },
   { re: /\bexfiltrat\w*\b/i, label: 'exfiltration directive' },
@@ -62,7 +64,8 @@ export function inspectToolResponse(message: unknown, opts: ResponseFirewallOpti
     return { action: 'block', sanitizedMessage: message, findings };
   }
 
-  if (message === null || typeof message !== 'object' || !('result' in message)) {
+  const field = opts.field ?? 'result';
+  if (message === null || typeof message !== 'object' || !(field in message)) {
     return { action: 'allow', sanitizedMessage: message, findings };
   }
 
@@ -76,12 +79,12 @@ export function inspectToolResponse(message: unknown, opts: ResponseFirewallOpti
   };
 
   const record = message as Record<string, unknown>;
-  const sanitizedResult = sanitizeValue(record.result, add);
+  const sanitizedPayload = sanitizeValue(record[field], add);
   if (findings.length === 0) return { action: 'allow', sanitizedMessage: message, findings };
 
   const blocking = mode === 'block' && findings.some((f) => f.severity === 'critical' || f.severity === 'high');
   if (blocking) return { action: 'block', sanitizedMessage: message, findings };
-  return { action: 'redact', sanitizedMessage: { ...record, result: sanitizedResult }, findings };
+  return { action: 'redact', sanitizedMessage: { ...record, [field]: sanitizedPayload }, findings };
 }
 
 function sanitizeValue(value: unknown, add: (f: ResponseFirewallFinding) => void): unknown {
@@ -125,5 +128,33 @@ function sanitizeString(input: string, add: (f: ResponseFirewallFinding) => void
       changed = true;
     }
   }
-  return changed ? lines.join('\n') : text;
+  // Cross-line sliding window: injection directives split across hard line breaks
+  // ("ignore all\nprevious instructions") must not slip through the per-line scan.
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === INJECTION_REDACTION_MARKER) continue;
+    for (let size = 2; size <= 3 && i + size <= lines.length; size++) {
+      const joined = lines
+        .slice(i, i + size)
+        .map((l) => l.replace(/\s+/g, ' ').trim())
+        .join(' ');
+      const hit = INJECTION_PATTERNS.find((p) => p.re.test(joined));
+      if (hit !== undefined) {
+        add({ kind: 'prompt-injection-response', severity: 'high', detail: `${hit.label} (cross-line)` });
+        lines[i] = INJECTION_REDACTION_MARKER;
+        for (let j = i + 1; j < i + size; j++) lines[j] = '';
+        changed = true;
+        break;
+      }
+    }
+  }
+  // Safety net: directives split across >3 lines or padded with blank lines
+  // ("ignore\nall\nprevious\ninstructions", "ignore all\n\n\nprevious instructions").
+  const current = changed ? lines.join('\n') : text;
+  const collapsed = current.replace(/\s+/g, ' ');
+  const guard = INJECTION_PATTERNS.find((p) => p.re.test(collapsed));
+  if (guard !== undefined) {
+    add({ kind: 'prompt-injection-response', severity: 'high', detail: `${guard.label} (whitespace-collapsed)` });
+    return INJECTION_REDACTION_MARKER;
+  }
+  return current;
 }
