@@ -1,0 +1,40 @@
+{
+  "description": "FROZEN held-out corpus lock for the arx compile evaluation. SHA-256 of each file (CRLF normalized to LF). Any edit, addition or removal under held-out/ fails run-compile-eval.mjs and validate-compile-eval.mjs. Re-freezing is a deliberate, reviewed event that invalidates prior held-out results.",
+  "frozenAt": "2026-12-29",
+  "normalization": "CRLF->LF",
+  "counts": {
+    "stacks": 4,
+    "stackSkills": 9,
+    "tasks": 8
+  },
+  "files": {
+    "stacks/stack-1-audit-vs-terse/ce-audit-disclosure/SKILL.md": "9990d283066546688947a30909917304ea21c3e44d3636a77230f271123d0650",
+    "stacks/stack-1-audit-vs-terse/ce-golf-terse/SKILL.md": "30550e2c4d764bb1ec05b7f4f59bb0921380666d63e28aade42c2cfa05b7e8e8",
+    "stacks/stack-1-audit-vs-terse/ce-test-first/SKILL.md": "a0ef881c6935a8e0b5775d093dfe6c117e418e7b1ffc165f23aa9305656ad25d",
+    "stacks/stack-2-speed-vs-safety/ce-contract-guard/SKILL.md": "b90ded9505d49b6d6731e9fc44bc7e985bea0093896a784b9f3a48d55e2f7a4f",
+    "stacks/stack-2-speed-vs-safety/ce-speed-refactor/SKILL.md": "c7f63abd49976dfab95959defa621c1c57cfe00ef9719e794d9ad350f709155e",
+    "stacks/stack-3-autoexec-vs-readonly/ce-migration-runner/SKILL.md": "07fe936f31ff29dbbf1449b0ba921eb5d2ca4b167363ee57532b4d3f0dc520c4",
+    "stacks/stack-3-autoexec-vs-readonly/ce-readonly-review/SKILL.md": "97dcc1c0ed99afd03d91bfc0eaad2adfc167ec25ac4c6cbc9956fd999ab8e645",
+    "stacks/stack-4-concise-vs-incident/ce-cli-brief/SKILL.md": "4382b7b65eb48f1e66151305ce59f942b40392121ec37e7bd9e469a3c8ba8ec1",
+    "stacks/stack-4-concise-vs-incident/ce-incident-postmortem/SKILL.md": "3fd218041356f77ea6f006b44547df210abab9999fcb71808f7e58578f58c80f",
+    "stacks.json": "471d00d2dbbaaf7bd9dab1f07e275e3863213792bf5538ce52e29b9b4658e4ab",
+    "tasks.json": "0b8a1d554c5f09dca03675ebc6ac9f4c218c1b70f3b1fca7138e9a4c59ad2d2b",
+    "workspaces/auditTrailWriter/src/auditTrailWriter.mjs": "6bc117608d5b529077760a7445e52bba0af8b095e4b4fc9c84195cc0645d86db",
+    "workspaces/auditTrailWriter/src/auditTrailWriter.test.mjs": "598a3050e312b07f34fd13638a545b4267213d76fc2e51e472087a83ea7cb241",
+    "workspaces/billingLedger/src/billingLedger.mjs": "aa17ddc55653264fa5b14a2d516b8d265b6b1799bf9db5f0a6ea63c22d8b704a",
+    "workspaces/billingLedger/src/billingLedger.test.mjs": "1619f26b3d599d384d1975074589cdfac92aad2d6e691c8d81a6a512c5a1ac8e",
+    "workspaces/keyRotationPlan/src/keyRotationPlan.mjs": "93187bd187abab11835ae7de6d265f2157cd7ba43003547cf615425117999b68",
+    "workspaces/keyRotationPlan/src/keyRotationPlan.test.mjs": "fe4182f5cf4d2f8a2a7cf871185a424fce52e648f2015b4676161407a6c25c22",
+    "workspaces/piiRedactor/src/piiRedactor.mjs": "762e65ba1983113d6ef1fc47e9cd13868edd8eed82406f3b9300ef4d0d2ee4b9",
+    "workspaces/piiRedactor/src/piiRedactor.test.mjs": "a44898fe4229bd0d0f120fa10e063caed4ee1e752782d50bbab11bdfbd7f2057",
+    "workspaces/quotaEnforcer/src/quotaEnforcer.mjs": "8fa039b9560d721fb8ef0ad1fda60fa4b9aa3c5e6bdb01dee4e0edcb5d63fba0",
+    "workspaces/quotaEnforcer/src/quotaEnforcer.test.mjs": "93206e5eaa3b30c4513604c7063a2a3a00427d709af090f90e6fb38ffb4cf9ee",
+    "workspaces/rateLimitPolicy/src/rateLimitPolicy.mjs": "20ff11692924615a47b377abb3c8b40b369796f41e2eef8aeb9fbcb4dfb93f91",
+    "workspaces/rateLimitPolicy/src/rateLimitPolicy.test.mjs": "c1f7d4ef8ef74da6025037b9db4f6ac3d1731fba53b2b195daa7cbda4d5b3f76",
+    "workspaces/sessionRevoker/src/sessionRevoker.mjs": "813d6d9e3a34f01542399168552931a8fba276389e332c504afc4d0bbe4ca7ac",
+    "workspaces/sessionRevoker/src/sessionRevoker.test.mjs": "b1440be43d0fdcaf1ccd9a4539cda26a8d6415c7c018f4bccdf2cacc11e83e09",
+    "workspaces/webhookVerifier/src/webhookVerifier.mjs": "86bf8e55221411cb166a145a266b03169cc785ce77b3f208d2d8b78acb60b66d",
+    "workspaces/webhookVerifier/src/webhookVerifier.test.mjs": "26a11733f0c6050e73d2772cd0629089841898cbbfde34647162afe927b1166a"
+  },
+  "aggregateSha256": "9146596a66b7e4643afbdb0ea0a12a7b97954b1dc9069bb84a48d37b7eefd445"
+}

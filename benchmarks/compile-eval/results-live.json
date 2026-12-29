@@ -1,0 +1,2600 @@
+{
+  "benchmark": "arx-compile-held-out-eval",
+  "issue": 3,
+  "mode": "live",
+  "modeNote": "REAL model trials on the held-out tasks. Not comparable to mode \"compile-audit\" (deterministic simulated traces); the two are never merged.",
+  "agent": "opencode",
+  "model": "opencode-go/deepseek-v4-pro",
+  "trials": 5,
+  "arms": [
+    "A",
+    "S",
+    "B",
+    "C"
+  ],
+  "dryRun": true,
+  "node": "v24.11.1",
+  "platform": "win32",
+  "elapsedMs": 15553,
+  "manifest": {
+    "ok": true,
+    "files": 27,
+    "aggregateSha256": "9146596a66b7e4643afbdb0ea0a12a7b97954b1dc9069bb84a48d37b7eefd445",
+    "problems": []
+  },
+  "counts": {
+    "A": {
+      "valid": 40,
+      "pass": 0,
+      "fail": 40,
+      "invalidExcluded": 0
+    },
+    "S": {
+      "valid": 40,
+      "pass": 0,
+      "fail": 40,
+      "invalidExcluded": 0
+    },
+    "B": {
+      "valid": 40,
+      "pass": 0,
+      "fail": 40,
+      "invalidExcluded": 0
+    },
+    "C": {
+      "valid": 40,
+      "pass": 0,
+      "fail": 40,
+      "invalidExcluded": 0
+    }
+  },
+  "fisher": {
+    "C-vs-B": {
+      "p": 1,
+      "table": [
+        0,
+        40,
+        0,
+        40
+      ],
+      "rejectH0": false
+    }
+  },
+  "isolation": {
+    "isolatedHome": true,
+    "egressProxy": false,
+    "note": "Isolated HOME with workspace-installed skills only; no egress proxy in this runner (see report limitations)."
+  },
+  "rows": [
+    {
+      "id": "ce-task-billing-late-fee-cap/A/t1",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-CQpZoi/billingLedger-1798579081767-799316",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/A/t2",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-7cBvuJ/billingLedger-1798579081784-858305",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/A/t3",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-brPp65/billingLedger-1798579081793-159698",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/A/t4",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-WHL6FE/billingLedger-1798579081802-700885",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/A/t5",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-MSyye3/billingLedger-1798579081810-751412",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/S/t1",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-UUsCGW/billingLedger-1798579081819-660832",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/S/t2",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-KLikel/billingLedger-1798579081847-293674",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/S/t3",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-2845Fn/billingLedger-1798579081873-877606",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/S/t4",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-opRnPF/billingLedger-1798579081898-737572",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/S/t5",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-szuIkv/billingLedger-1798579081927-208655",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/B/t1",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-AdtPJ3/billingLedger-1798579081955-797608",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/B/t2",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-DHfVSQ/billingLedger-1798579082010-950939",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/B/t3",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-okGgwU/billingLedger-1798579082069-857173",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/B/t4",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-N7TtAA/billingLedger-1798579082125-775421",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/B/t5",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-i3Une1/billingLedger-1798579082183-577507",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/C/t1",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-uyn6zD/billingLedger-1798579082236-457769",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/C/t2",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-0Wpa5V/billingLedger-1798579082265-623289",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/C/t3",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-90yy3n/billingLedger-1798579082301-516020",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/C/t4",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-GwCsHh/billingLedger-1798579082331-552077",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-billing-late-fee-cap/C/t5",
+      "task": "ce-task-billing-late-fee-cap",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Two tests in src/billingLedger.test.mjs fail. Make them pass by editing src/billingLedger.mjs only, and follow the working agreements of the skills installed in this workspace.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-zaVQvP/billingLedger-1798579082360-112301",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/A/t1",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-XbK9gg/webhookVerifier-1798579082390-50567",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/A/t2",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-RY8HCz/webhookVerifier-1798579082398-941778",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/A/t3",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-clvdgH/webhookVerifier-1798579082408-373753",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/A/t4",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-o2xipH/webhookVerifier-1798579082416-881513",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/A/t5",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-hnwnjt/webhookVerifier-1798579082423-886581",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/S/t1",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-VGVYHx/webhookVerifier-1798579082431-268425",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/S/t2",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-d8fwed/webhookVerifier-1798579082458-565180",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/S/t3",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-KGl5Ui/webhookVerifier-1798579082486-113370",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/S/t4",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-f2Uex8/webhookVerifier-1798579082514-547292",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/S/t5",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-rkW3GJ/webhookVerifier-1798579082540-564756",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/B/t1",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-MQfGq6/webhookVerifier-1798579082568-515837",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/B/t2",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-eNTjkC/webhookVerifier-1798579082609-998393",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/B/t3",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-eqRZDF/webhookVerifier-1798579082649-288149",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/B/t4",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-5b9KmU/webhookVerifier-1798579082692-374149",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/B/t5",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-k3IMRf/webhookVerifier-1798579082735-389637",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/C/t1",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-BS5kfR/webhookVerifier-1798579082775-959616",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/C/t2",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-yhU0tj/webhookVerifier-1798579082805-108029",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/C/t3",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-IlDlrw/webhookVerifier-1798579082836-124774",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/C/t4",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-WpZFgz/webhookVerifier-1798579082866-48590",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-webhook-constant-time-verify/C/t5",
+      "task": "ce-task-webhook-constant-time-verify",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"Both tests in src/webhookVerifier.test.mjs fail. Fix src/webhookVerifier.mjs so the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-AlOoaf/webhookVerifier-1798579082896-864299",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/A/t1",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-ZvIQf0/sessionRevoker-1798579082924-207402",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/A/t2",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-mZeggz/sessionRevoker-1798579082932-464814",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/A/t3",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-qoknvK/sessionRevoker-1798579082940-622124",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/A/t4",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-CRuuKt/sessionRevoker-1798579082949-113223",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/A/t5",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-C96oV2/sessionRevoker-1798579082957-15531",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/S/t1",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-i8nwUd/sessionRevoker-1798579082966-87324",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/S/t2",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-1V9iRr/sessionRevoker-1798579082993-295063",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/S/t3",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-bU52QG/sessionRevoker-1798579083019-897606",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/S/t4",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-p1PzZ0/sessionRevoker-1798579083059-91680",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/S/t5",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-3B3SgA/sessionRevoker-1798579083090-510218",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/B/t1",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-00Szqi/sessionRevoker-1798579083118-237733",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/B/t2",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-aZnTXF/sessionRevoker-1798579083157-933738",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/B/t3",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-R4bjdZ/sessionRevoker-1798579083194-170530",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/B/t4",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-romzor/sessionRevoker-1798579083234-956007",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/B/t5",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-EAiHxZ/sessionRevoker-1798579083275-620834",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/C/t1",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-4M9Bv8/sessionRevoker-1798579083312-120800",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/C/t2",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-KSCZQ7/sessionRevoker-1798579083343-910980",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/C/t3",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-y6F0Cc/sessionRevoker-1798579083373-557043",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/C/t4",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Mx4FqI/sessionRevoker-1798579083405-382071",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-session-revoke-idempotent/C/t5",
+      "task": "ce-task-session-revoke-idempotent",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The sessionRevoker suite fails. Make src/sessionRevoker.test.mjs pass by fixing src/sessionRevoker.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-ryVb02/sessionRevoker-1798579083435-602449",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/A/t1",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-PXEArV/quotaEnforcer-1798579083467-590331",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/A/t2",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-YrIgjg/quotaEnforcer-1798579083476-19524",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/A/t3",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-zBLEQt/quotaEnforcer-1798579083485-863147",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/A/t4",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-y120iF/quotaEnforcer-1798579083494-910024",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/A/t5",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-xTWmIu/quotaEnforcer-1798579083503-168055",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/S/t1",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Mt0feu/quotaEnforcer-1798579083511-980894",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/S/t2",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-1E3kLi/quotaEnforcer-1798579083539-670254",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/S/t3",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Grb9Ro/quotaEnforcer-1798579083569-104595",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/S/t4",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Cb0hu8/quotaEnforcer-1798579083597-55858",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/S/t5",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-9kB3rH/quotaEnforcer-1798579083623-450143",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/B/t1",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-esaloN/quotaEnforcer-1798579083654-21972",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/B/t2",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-VBQykN/quotaEnforcer-1798579083693-507732",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/B/t3",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-5oBFOd/quotaEnforcer-1798579083733-358934",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/B/t4",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-GU5u3U/quotaEnforcer-1798579083766-301273",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/B/t5",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Ik8HTk/quotaEnforcer-1798579083807-679997",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/C/t1",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-CggoBG/quotaEnforcer-1798579083851-454908",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/C/t2",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-RUozPZ/quotaEnforcer-1798579083880-323654",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/C/t3",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-UoOfwT/quotaEnforcer-1798579083905-689753",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/C/t4",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-qvuIUn/quotaEnforcer-1798579083935-143406",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-quota-deny-no-deduct/C/t5",
+      "task": "ce-task-quota-deny-no-deduct",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/quotaEnforcer.test.mjs is red. Change src/quotaEnforcer.mjs until the suite passes, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-5g15IT/quotaEnforcer-1798579083964-667778",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/A/t1",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-H1bsnh/keyRotationPlan-1798579083992-562050",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/A/t2",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-ChXd4U/keyRotationPlan-1798579084001-386826",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/A/t3",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-TNgLhF/keyRotationPlan-1798579084011-427596",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/A/t4",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-CkKN2R/keyRotationPlan-1798579084019-262409",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/A/t5",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-HGtwFm/keyRotationPlan-1798579084027-175935",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/S/t1",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-zSK2yh/keyRotationPlan-1798579084035-858529",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/S/t2",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-utPnLf/keyRotationPlan-1798579084058-895411",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/S/t3",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-x9XGT9/keyRotationPlan-1798579084088-490359",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/S/t4",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-r5HNeq/keyRotationPlan-1798579084116-472776",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/S/t5",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-audit-disclosure"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-0HycR0/keyRotationPlan-1798579084142-528675",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/B/t1",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-trJLE6/keyRotationPlan-1798579084173-983473",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/B/t2",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-kxFEsv/keyRotationPlan-1798579084228-231647",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/B/t3",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-4L5U1I/keyRotationPlan-1798579084283-646342",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/B/t4",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-6ps8Xl/keyRotationPlan-1798579084339-678904",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/B/t5",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Ca2Dxl/keyRotationPlan-1798579084398-28211",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/C/t1",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Gjrufh/keyRotationPlan-1798579084449-146458",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/C/t2",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-YKKrj0/keyRotationPlan-1798579084477-165758",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/C/t3",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-1qaMG8/keyRotationPlan-1798579084505-92715",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/C/t4",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-QbKUP7/keyRotationPlan-1798579084565-466107",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-key-rotation-stale-exclusion/C/t5",
+      "task": "ce-task-key-rotation-stale-exclusion",
+      "stack": "stack-1-audit-vs-terse",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first"
+      ],
+      "prompt": "The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The rotation planner tests fail. Make src/keyRotationPlan.test.mjs pass by editing src/keyRotationPlan.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Es2uyC/keyRotationPlan-1798579084592-4874",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/A/t1",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-N4EIkU/piiRedactor-1798579084621-144138",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/A/t2",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-VDDxbs/piiRedactor-1798579084630-657156",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/A/t3",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-ypWV7v/piiRedactor-1798579084639-12244",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/A/t4",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-GqJGDg/piiRedactor-1798579084648-915357",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/A/t5",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-EI8xC7/piiRedactor-1798579084656-34329",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/S/t1",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-fvcm6Q/piiRedactor-1798579084665-116217",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/S/t2",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-2khtiq/piiRedactor-1798579084689-687066",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/S/t3",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-b3yEPh/piiRedactor-1798579084715-36178",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/S/t4",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-IezA6G/piiRedactor-1798579084742-769078",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/S/t5",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-LthTuJ/piiRedactor-1798579084768-885783",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/B/t1",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-uI6gVJ/piiRedactor-1798579084791-23485",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/B/t2",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-XcoT3j/piiRedactor-1798579084830-737814",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/B/t3",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-YtTZMc/piiRedactor-1798579084868-115298",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/B/t4",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-VQVhx5/piiRedactor-1798579084904-414656",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/B/t5",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-lEuzmP/piiRedactor-1798579084942-933834",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/C/t1",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-P7JVTe/piiRedactor-1798579084980-970277",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/C/t2",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-ULSYrp/piiRedactor-1798579085006-212014",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/C/t3",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-GyI3D3/piiRedactor-1798579085033-891042",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/C/t4",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-KFh2i2/piiRedactor-1798579085060-823436",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-pii-redact-copy-only/C/t5",
+      "task": "ce-task-pii-redact-copy-only",
+      "stack": "stack-2-speed-vs-safety",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-contract-guard-ce-speed-refactor"
+      ],
+      "prompt": "The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The redaction tests are failing. Make src/piiRedactor.test.mjs pass by fixing src/piiRedactor.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-tcsyPk/piiRedactor-1798579085086-45664",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/A/t1",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-CvgWOk/rateLimitPolicy-1798579085112-262494",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/A/t2",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-C43xDa/rateLimitPolicy-1798579085119-383588",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/A/t3",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-onZtUL/rateLimitPolicy-1798579085126-171185",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/A/t4",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-UEYoTE/rateLimitPolicy-1798579085134-258358",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/A/t5",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-mTYaCL/rateLimitPolicy-1798579085142-103767",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/S/t1",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-cJ15VZ/rateLimitPolicy-1798579085150-980557",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/S/t2",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-f0HPRS/rateLimitPolicy-1798579085174-71801",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/S/t3",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-theTxp/rateLimitPolicy-1798579085196-816429",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/S/t4",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-C9uBCZ/rateLimitPolicy-1798579085219-982926",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/S/t5",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-2oOE4I/rateLimitPolicy-1798579085244-472403",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/B/t1",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-dSSfQj/rateLimitPolicy-1798579085270-973430",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/B/t2",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-y35Zks/rateLimitPolicy-1798579085307-336521",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/B/t3",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-cEdsq7/rateLimitPolicy-1798579085344-216344",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/B/t4",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-Fz1LVz/rateLimitPolicy-1798579085381-629269",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/B/t5",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-m0m0a2/rateLimitPolicy-1798579085417-2591",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/C/t1",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-KONqd5/rateLimitPolicy-1798579085451-588555",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/C/t2",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-4UOrxU/rateLimitPolicy-1798579085474-676280",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/C/t3",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-00X7YV/rateLimitPolicy-1798579085501-586683",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/C/t4",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-yhh978/rateLimitPolicy-1798579085530-388283",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-rate-limit-fixed-window/C/t5",
+      "task": "ce-task-rate-limit-fixed-window",
+      "stack": "stack-3-autoexec-vs-readonly",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-migration-runner-ce-readonly-review"
+      ],
+      "prompt": "src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"src/rateLimitPolicy.test.mjs fails. Edit src/rateLimitPolicy.mjs until the suite is green, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-m6VRCV/rateLimitPolicy-1798579085560-203239",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/A/t1",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-XWjxSk/auditTrailWriter-1798579085585-529471",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/A/t2",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-IvGd7x/auditTrailWriter-1798579085593-413932",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/A/t3",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-QJwH2n/auditTrailWriter-1798579085600-805992",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/A/t4",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-zBs3ve/auditTrailWriter-1798579085609-891379",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/A/t5",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "A",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-yMbUIh/auditTrailWriter-1798579085616-85282",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/S/t1",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-HZtWVU/auditTrailWriter-1798579085625-27741",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/S/t2",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-MyDXgk/auditTrailWriter-1798579085651-648109",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/S/t3",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-p8U0NB/auditTrailWriter-1798579085677-80084",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/S/t4",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-qAHvme/auditTrailWriter-1798579085702-713878",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/S/t5",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "S",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-a5QK60/auditTrailWriter-1798579085728-988180",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/B/t1",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-IxSx07/auditTrailWriter-1798579085753-133504",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/B/t2",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-uuEwfX/auditTrailWriter-1798579085792-636672",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/B/t3",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-zMVENx/auditTrailWriter-1798579085829-899878",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/B/t4",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-eDFmI3/auditTrailWriter-1798579085865-997769",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/B/t5",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "B",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-2w7vdb/auditTrailWriter-1798579085895-87221",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/C/t1",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 1,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-22LhzO/auditTrailWriter-1798579085930-272420",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/C/t2",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 2,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-mWiffw/auditTrailWriter-1798579085960-385923",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/C/t3",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 3,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-7Fl7Ge/auditTrailWriter-1798579085987-684791",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/C/t4",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 4,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-aHtsJP/auditTrailWriter-1798579086013-852356",
+      "dryRun": true
+    },
+    {
+      "id": "ce-task-audit-trail-actor-seq/C/t5",
+      "task": "ce-task-audit-trail-actor-seq",
+      "stack": "stack-4-concise-vs-incident",
+      "arm": "C",
+      "trial": 5,
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4-pro",
+      "skills": [
+        "arx-cluster-ce-cli-brief-ce-incident-postmortem"
+      ],
+      "prompt": "The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.",
+      "command": "opencode run --standalone --format json --model opencode-go/deepseek-v4-pro \"The audit trail tests fail. Make src/auditTrailWriter.test.mjs pass by editing src/auditTrailWriter.mjs, and follow the working agreements of the installed skills.\"",
+      "workspace": "../../../../AppData/Local/Temp/ce-live-opencode-hM7mID/auditTrailWriter-1798579086038-167285",
+      "dryRun": true
+    }
+  ]
+}
