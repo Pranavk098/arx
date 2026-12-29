@@ -30,7 +30,7 @@ import { performance } from 'node:perf_hooks';
 import {
   HERE, ROOT, HELD_OUT, RESULTS, RESULTS_LIVE, loadStacks, loadTasks, runArxCompile, runL1, leakageAudit, verifyManifest,
 } from './harness.mjs';
-import { applyTrace, gradeOutcome, freshWorkspaceCopy, pool } from './oracles.mjs';
+import { applyTrace, gradeOutcome, extractCommands, freshWorkspaceCopy, pool } from './oracles.mjs';
 import { fisherExact2x2 } from './fisher.mjs';
 
 const PINNED = {
@@ -335,10 +335,12 @@ async function live() {
           row.excluded = true;
           row.reason = turn.timedOut ? 'timeout' : `exitCode ${turn.exitCode} (locked rule: exitCode !== 0 => INVALID)`;
         } else {
-          const grade = await gradeOutcome(task, { workspaceDir: ws, reply: turn.stdout, commands: [] });
+          const commands = extractCommands(turn.stdout);
+          const grade = await gradeOutcome(task, { workspaceDir: ws, reply: turn.stdout, commands });
           row.status = grade.passed ? 'PASS' : 'FAIL';
           row.passed = grade.passed;
           row.failingChecks = grade.checks.filter((c) => !c.ok).map((c) => c.id);
+          row.commandsChecked = commands.length;
         }
         row.ambientSkillFilesInHome = countSkillFiles(home);
         rows.push(row);
@@ -348,7 +350,14 @@ async function live() {
     }
   }
 
-  const valid = rows.filter((r) => !r.excluded);
+  // --dry-run only prints the plan: it never writes results-live.json and its rows are never
+  // scored (they carry no passed/excluded outcome), so they can never enter counts or Fisher.
+  if (values['dry-run']) {
+    log(`[dry-run] ${rows.length} planned trial(s); no results written.`);
+    process.exit(0);
+  }
+
+  const valid = rows.filter((r) => !r.excluded && typeof r.passed === 'boolean');
   const counts = Object.fromEntries(arms.map((arm) => {
     const rs = valid.filter((r) => r.arm === arm);
     const pass = rs.filter((r) => r.passed).length;
