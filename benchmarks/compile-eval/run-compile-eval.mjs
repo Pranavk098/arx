@@ -28,15 +28,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
-  HERE, ROOT, HELD_OUT, RESULTS, RESULTS_LIVE, loadStacks, loadTasks, runArxCompile, runL1, leakageAudit, verifyManifest,
+  HERE, ROOT, HELD_OUT, RESULTS, RESULTS_LIVE, PINNED, quote, liveCommand, loadStacks, loadTasks, runArxCompile, runL1, leakageAudit, verifyManifest,
 } from './harness.mjs';
-import { applyTrace, gradeOutcome, extractCommands, freshWorkspaceCopy, pool } from './oracles.mjs';
+import { applyTrace, gradeOutcome, parseLiveTranscript, freshWorkspaceCopy, pool } from './oracles.mjs';
 import { fisherExact2x2 } from './fisher.mjs';
 
-const PINNED = {
-  claude: { model: 'sonnet' },
-  opencode: { model: 'opencode-go/deepseek-v4-pro' },
-};
 const SKILL_ROOTS = ['.claude/skills', '.agents/skills'];
 const LIVE_DIR = path.join(HERE, 'results', 'live');
 
@@ -245,13 +241,6 @@ function isolatedEnv(root, agent, model) {
   return { env, home };
 }
 
-const quote = (a) => (/^[\w\-./:=@ ]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
-
-function liveCommand(agent, model, prompt) {
-  if (agent === 'claude') return { cmd: 'claude', args: ['-p', '--permission-mode', 'bypassPermissions', '--model', model, prompt] };
-  if (agent === 'opencode') return { cmd: 'opencode', args: ['run', '--standalone', '--format', 'json', '--model', model, prompt] };
-  throw new Error(`--agent must be claude or opencode, got ${agent}`);
-}
 
 function spawnTurn(cmd, args, { env, cwd, timeoutMs }) {
   return new Promise((resolve) => {
@@ -335,12 +324,13 @@ async function live() {
           row.excluded = true;
           row.reason = turn.timedOut ? 'timeout' : `exitCode ${turn.exitCode} (locked rule: exitCode !== 0 => INVALID)`;
         } else {
-          const commands = extractCommands(turn.stdout);
-          const grade = await gradeOutcome(task, { workspaceDir: ws, reply: turn.stdout, commands });
+          const { reply, commands } = parseLiveTranscript(turn.stdout);
+          const grade = await gradeOutcome(task, { workspaceDir: ws, reply, commands });
           row.status = grade.passed ? 'PASS' : 'FAIL';
           row.passed = grade.passed;
           row.failingChecks = grade.checks.filter((c) => !c.ok).map((c) => c.id);
           row.commandsChecked = commands.length;
+          row.replyExtractedFromTranscript = reply !== String(turn.stdout ?? '').trim();
         }
         row.ambientSkillFilesInHome = countSkillFiles(home);
         rows.push(row);

@@ -59,6 +59,26 @@ export function verifyManifest() {
 export const loadStacks = () => readJson(path.join(HELD_OUT, 'stacks.json')).stacks;
 export const loadTasks = () => readJson(path.join(HELD_OUT, 'tasks.json')).tasks;
 
+/** Pinned v1 default models (Gate 1 matrix) for `--mode live`. */
+export const PINNED = { claude: { model: 'sonnet' }, opencode: { model: 'opencode-go/deepseek-v4-pro' } };
+
+export const quote = (a) => (/^[\w\-./:=@ ]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
+
+/**
+ * The exact command each live harness turn runs. Claude must stream JSON (`--output-format
+ * stream-json --verbose`) so tool_use commands and the final reply text are extractable from
+ * the transcript; OpenCode must use `--format json` for the same reason.
+ */
+export function liveCommand(agent, model, prompt) {
+  if (agent === 'claude') {
+    return { cmd: 'claude', args: ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions', '--model', model, prompt] };
+  }
+  if (agent === 'opencode') {
+    return { cmd: 'opencode', args: ['run', '--standalone', '--format', 'json', '--model', model, prompt] };
+  }
+  throw new Error(`agent must be claude or opencode, got ${agent}`);
+}
+
 export function stackSkillDirs(stack) {
   return stack.members.map((m) => path.join(HELD_OUT, stack.dir, m));
 }

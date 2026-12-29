@@ -5,7 +5,7 @@
   "modeNote": "Deterministic OFFLINE structural audit + PRE-REGISTERED SIMULATED behavioral traces. This is NOT a live model trial; live claims require --mode live.",
   "node": "v24.11.1",
   "platform": "win32",
-  "elapsedMs": 4602,
+  "elapsedMs": 4837,
   "manifest": {
     "ok": true,
     "files": 27,
