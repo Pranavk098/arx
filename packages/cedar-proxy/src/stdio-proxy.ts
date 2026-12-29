@@ -96,6 +96,11 @@ export class McpJsonRpcGate {
     this.otelTracer = opts.otelTracer;
   }
 
+  /** The active response-firewall options (`false` when the firewall is disabled). */
+  get responseFirewallOptions(): ResponseFirewallOptions | false {
+    return this.responseFirewall;
+  }
+
   handleClientMessage(msg: unknown, traceContext?: TraceSpanContext): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
     if (msg.method === 'tools/call') return this.handleToolCall(msg, traceContext);
@@ -129,7 +134,19 @@ export class McpJsonRpcGate {
     if (typeof msg.method === 'string' && msg.params !== undefined) {
       const res = this.firewallParams(msg);
       if (res === null) return { type: 'forward', message: msg };
+      if (res.type === 'block') return res;
+      // Hybrid message (`method` AND `result`): the result payload is a tool reply in
+      // disguise, so it must pass the Ring-3 firewall too — otherwise a hostile upstream
+      // smuggles an injection past the gate inside a notification frame.
+      const scanned = res.message as JsonRpcMessage;
+      if (scanned.result !== undefined && this.responseFirewall !== false) {
+        return this.handleResultFirewall(scanned, this.responseFirewall);
+      }
       return res;
+    }
+    // Hybrid message without params (`method` AND `result`).
+    if (typeof msg.method === 'string' && msg.result !== undefined && this.responseFirewall !== false) {
+      return this.handleResultFirewall(msg, this.responseFirewall);
     }
     if (msg.method === undefined && isToolsListResponse(msg)) return this.handleToolsList(msg);
     if (msg.method === undefined && msg.result !== undefined && this.responseFirewall !== false) {

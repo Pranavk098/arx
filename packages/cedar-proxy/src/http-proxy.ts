@@ -19,6 +19,7 @@ import { createServer as createHttpsServer, type Server as HttpsServer } from 'n
 import type { AddressInfo } from 'node:net';
 import type { TLSSocket } from 'node:tls';
 import { McpJsonRpcGate, type GateOutcome, type McpJsonRpcGateOptions, type TraceSpanContext } from './stdio-proxy.js';
+import { inspectToolResponse } from './response-firewall.js';
 import { cedarEngineVersion } from './policy.js';
 import { McpArgGuard } from './arg-guard.js';
 import { parseTraceparent } from './otel.js';
@@ -594,6 +595,8 @@ function rebuildEvent(preamble: string[], dataLines: string[]): string {
  * - Outside `server/discover` streams (`discover === undefined`): comments (`:...`),
  *   `id`-only / `retry` / `event` frames, and empty `data:` frames are preserved in
  *   rebuilt form (preserving legacy `2025-*` keep-alives and `Last-Event-ID` resume points).
+ *   A JSON-array payload is gated element by element, and a payload that is not valid JSON
+ *   is inspected as text by the Ring-3 firewall (benign legacy text stays byte-identical).
  * - On `server/discover` streams (`discover !== undefined`): comments and empty data
  *   events are ignored; pure notifications/server requests (string `method` with neither
  *   `result` nor `error`) pass through the normal Ring-3 gate; any message carrying
@@ -673,10 +676,50 @@ function handleSseEvent(
   }
 
   if (parseFailed) {
-    return rebuildEvent(legacyPreamble, data); // non-JSON payload: keep allowed preamble + values, canonical framing
+    // Non-JSON payload: scan it as text so an injected directive or a leaked credential
+    // cannot ride along in an unparseable frame; benign legacy text stays byte-identical.
+    return handleUnparsedSsePayload(payload, data, legacyPreamble, gate);
+  }
+  if (Array.isArray(msg)) {
+    // JSON-array payload: gate EVERY element. Wrapping a tool reply (or a
+    // `sampling/createMessage` request) in `[...]` must not bypass the Ring-3 firewall.
+    const gated = msg.map((el) => gateServerMessage(el, gate, upstream)).filter((m) => m !== null);
+    if (gated.length === 0) return null;
+    return rebuildEvent(legacyPreamble, [JSON.stringify(gated)]);
   }
   const out = gateServerMessage(msg, gate, upstream);
   return out === null ? null : rebuildEvent(legacyPreamble, [JSON.stringify(out)]);
+}
+
+/**
+ * Handles a `data:` payload that is not valid JSON. The text is inspected with the Ring-3
+ * response firewall: benign legacy plain text is relayed byte-identically, an injected
+ * directive or leaked credential is redacted, and a blocking finding replaces the event
+ * with a `RESPONSE-FIREWALL-BLOCKED` JSON-RPC error.
+ */
+function handleUnparsedSsePayload(
+  payload: string,
+  data: string[],
+  legacyPreamble: string[],
+  gate: McpJsonRpcGate,
+): string | null {
+  const opts = gate.responseFirewallOptions;
+  if (opts === false) return rebuildEvent(legacyPreamble, data);
+  const inspected = inspectToolResponse({ result: { text: payload } }, { ...opts, field: 'result' });
+  if (inspected.action === 'allow') return rebuildEvent(legacyPreamble, data);
+  if (inspected.action === 'redact') {
+    const text = (inspected.sanitizedMessage as { result: { text: string } }).result.text;
+    return rebuildEvent(legacyPreamble, text.split('\n'));
+  }
+  return rebuildEvent(legacyPreamble, [
+    JSON.stringify(
+      rpcError(null, -32003, 'RESPONSE-FIREWALL-BLOCKED', {
+        effect: 'DENY',
+        reasons: ['RESPONSE-FIREWALL-BLOCKED'],
+        findings: inspected.findings,
+      }),
+    ),
+  ]);
 }
 
 type MtlsOutcome =

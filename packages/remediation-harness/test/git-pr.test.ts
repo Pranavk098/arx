@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, type SigningKeyPair } from '@arx-sec/attest';
 import {
   DriftBeforeApplyError,
@@ -21,8 +21,22 @@ let keys: SigningKeyPair;
 
 const SCOPE = { allowedFiles: ['SKILL.md'], maxLinesChanged: 20, allowNewDependencies: false, allowNewUrls: false };
 
+// Linux CI flakes on `.git/objects/maintenance.lock`: git's background auto-gc/maintenance
+// races the concurrent git operations these tests perform. Disable both for every git child
+// process of this file (including the ones the harness spawns), via GIT_CONFIG_*.
+const GIT_CONFIG_ENV = ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1'];
+
 beforeAll(() => {
   keys = generateSigningKeyPair('ed25519');
+  process.env.GIT_CONFIG_COUNT = '2';
+  process.env.GIT_CONFIG_KEY_0 = 'gc.auto';
+  process.env.GIT_CONFIG_VALUE_0 = '0';
+  process.env.GIT_CONFIG_KEY_1 = 'maintenance.auto';
+  process.env.GIT_CONFIG_VALUE_1 = 'false';
+});
+
+afterAll(() => {
+  for (const key of GIT_CONFIG_ENV) delete process.env[key];
 });
 
 /** Shell-free git helper shared by the tests (real local repos only, never network). */
@@ -70,6 +84,8 @@ function initRepo(dir: string): void {
   git(dir, 'config', 'user.name', 'test');
   git(dir, 'config', 'user.email', 'test@example.com');
   git(dir, 'config', 'core.autocrlf', 'false');
+  git(dir, 'config', 'gc.auto', '0');
+  git(dir, 'config', 'maintenance.auto', 'false');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-m', 'initial');
 }
@@ -79,6 +95,8 @@ function makeRemote(fixture: string): { base: string; bare: string; clone: strin
   const base = mkdtempSync(path.join(tmpdir(), 'arx-pr-'));
   const bare = path.join(base, 'bare.git');
   git(base, 'init', '--bare', '-b', 'main', bare);
+  git(bare, 'config', 'gc.auto', '0');
+  git(bare, 'config', 'maintenance.auto', 'false');
 
   const seed = path.join(base, 'seed');
   cpSync(fixture, seed, { recursive: true });
@@ -86,6 +104,8 @@ function makeRemote(fixture: string): { base: string; bare: string; clone: strin
   git(seed, 'config', 'user.name', 'test');
   git(seed, 'config', 'user.email', 'test@example.com');
   git(seed, 'config', 'core.autocrlf', 'false');
+  git(seed, 'config', 'gc.auto', '0');
+  git(seed, 'config', 'maintenance.auto', 'false');
   git(seed, 'add', '-A');
   git(seed, 'commit', '-m', 'initial');
   git(seed, 'remote', 'add', 'origin', bare);
@@ -93,6 +113,8 @@ function makeRemote(fixture: string): { base: string; bare: string; clone: strin
 
   const clone = path.join(base, 'clone');
   git(base, '-c', 'core.autocrlf=false', 'clone', bare, clone);
+  git(clone, 'config', 'gc.auto', '0');
+  git(clone, 'config', 'maintenance.auto', 'false');
   writeFileSync(path.join(clone, 'UNRELATED_SECRET.txt'), 'do not commit me\n');
   return { base, bare, clone };
 }

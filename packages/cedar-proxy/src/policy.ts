@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 import * as cedar from '@cedar-policy/cedar-wasm/nodejs';
 import { canonicalJson, sha256Hex } from '@arx-sec/ir';
 import type { PolicyDecision, RuntimePolicyEvaluator, ToolInvocationRequest } from './types.js';
-import { checkDomainAndSsrf } from './network-guard.js';
+import { checkDomainAndSsrf, checkDomainAndSsrfResolved, extractUrlsFromArgs, type DnsLookupFn } from './network-guard.js';
 import { HitlTokenAuthority } from './hitl.js';
 
 export interface ForbidRule {
@@ -100,6 +100,44 @@ export class CedarPolicyProxy implements RuntimePolicyEvaluator {
 
   private deny(reasons: string[], matchedRuleIds: string[]): PolicyDecision {
     return { effect: 'DENY', reasons, matchedRuleIds, latencyMs: 0 };
+  }
+
+  /**
+   * Post-DNS policy evaluation (DNS-rebinding defence). Runs the synchronous `evaluate`
+   * unchanged and, when it permits a request whose arguments carry URLs, resolves every URL
+   * candidate and fails closed on any private / IMDS / empty-DNS / rebinding answer.
+   * The synchronous `evaluate` stays the hot path; this is the async, resolver-aware twin.
+   */
+  async evaluateResolved(req: ToolInvocationRequest, opts: { lookupFn?: DnsLookupFn } = {}): Promise<PolicyDecision> {
+    const start = performance.now();
+    const decision = this.evaluate(req);
+    if (decision.effect !== 'PERMIT') return decision;
+
+    const candidates = extractUrlsFromArgs(req.arguments);
+    if (candidates.length === 0) {
+      decision.latencyMs = performance.now() - start;
+      return decision;
+    }
+
+    const reasons: string[] = ['CEDAR-SSRF-RESOLVED-BLOCKED'];
+    for (const url of candidates) {
+      const result = await checkDomainAndSsrfResolved(url, {
+        allowedDomains: this.allowedDomains,
+        ...(opts.lookupFn !== undefined ? { lookupFn: opts.lookupFn } : {}),
+      });
+      if (result.ok) continue;
+      for (const violation of result.violations) {
+        const reason = `CEDAR-SSRF-RESOLVED-${violation.reason.toUpperCase().replace(/-/g, '_')}:${violation.host}`;
+        if (!reasons.includes(reason)) reasons.push(reason);
+      }
+    }
+    if (reasons.length > 1) {
+      decision.effect = 'DENY';
+      decision.reasons = reasons;
+      decision.matchedRuleIds = [];
+    }
+    decision.latencyMs = performance.now() - start;
+    return decision;
   }
 
   private isPinned(req: ToolInvocationRequest): boolean {
