@@ -29,6 +29,7 @@ const rootArg = args.indexOf('--root');
 const ROOT = path.resolve(rootArg >= 0 ? args[rootArg + 1] : path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const DEPLOY = path.join(ROOT, 'deploy');
 const CHART = path.join(DEPLOY, 'helm', 'arx');
+const ARX_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const VERBOSE = args.includes('--verbose');
 const STRICT = args.includes('--strict');
 
@@ -409,8 +410,8 @@ if (missing.length) {
 }
 
 const chart = parseYaml(read('helm/arx/Chart.yaml'))[0];
-check(chart?.name === 'arx' && chart?.version === '2.0.0' && String(chart?.appVersion) === '2.0.0' && chart?.apiVersion === 'v2', 'files',
-  'Chart.yaml: arx 2.0.0, appVersion 2.0.0 (apiVersion v2)', JSON.stringify(chart));
+check(chart?.name === 'arx' && chart?.version === ARX_VERSION && String(chart?.appVersion) === ARX_VERSION && chart?.apiVersion === 'v2', 'files',
+  `Chart.yaml: arx ${ARX_VERSION}, appVersion ${ARX_VERSION} (apiVersion v2)`, JSON.stringify(chart));
 
 let values;
 let airgap;
@@ -601,9 +602,9 @@ if (existsSync(CLEAN_ROOM)) {
 // ---------------------------------------------------------------------------------------------
 
 if (manifest) {
-  check(manifest.arxVersion === '2.0.0', 'airgap', 'mirror-manifest.json: arxVersion 2.0.0');
+  check(manifest.arxVersion === ARX_VERSION, 'airgap', `mirror-manifest.json: arxVersion ${ARX_VERSION}`);
   const images = (manifest.images ?? []).map((i) => i.image);
-  checkEqual(images, ['arx/control-plane:2.0.0', 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
+  checkEqual(images, [`arx/control-plane:${ARX_VERSION}`, 'arx/clean-room:v1'], 'airgap', 'mirror-manifest.json: pinned images');
   check((manifest.images ?? []).every((i) => Array.isArray(i.verify) && i.verify.length > 0), 'airgap', 'mirror-manifest.json: every image has verification commands');
   const packages = manifest.packages ?? [];
   const bad = packages.filter((p) => p.tarball !== `${p.name.replace('@', '').replace('/', '-')}-${p.version}.tgz`);
