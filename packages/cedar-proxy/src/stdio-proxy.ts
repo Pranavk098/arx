@@ -96,6 +96,11 @@ export class McpJsonRpcGate {
     this.otelTracer = opts.otelTracer;
   }
 
+  /** The active response-firewall options (`false` when the firewall is disabled). */
+  get responseFirewallOptions(): ResponseFirewallOptions | false {
+    return this.responseFirewall;
+  }
+
   handleClientMessage(msg: unknown, traceContext?: TraceSpanContext): GateOutcome {
     if (!isJsonRpc(msg)) return { type: 'forward', message: msg };
     if (msg.method === 'tools/call') return this.handleToolCall(msg, traceContext);
@@ -126,16 +131,22 @@ export class McpJsonRpcGate {
     }
     // Any other server->client request/notification (elicitation/create, notifications/*, ...):
     // scan params so non-notification methods cannot bypass the Ring-3 firewall.
+    let current: JsonRpcMessage = msg;
     if (typeof msg.method === 'string' && msg.params !== undefined) {
       const res = this.firewallParams(msg);
       if (res === null) return { type: 'forward', message: msg };
-      return res;
+      if (res.type === 'block') return res;
+      current = res.message as JsonRpcMessage;
     }
-    if (msg.method === undefined && isToolsListResponse(msg)) return this.handleToolsList(msg);
-    if (msg.method === undefined && msg.result !== undefined && this.responseFirewall !== false) {
-      return this.handleResultFirewall(msg, this.responseFirewall);
+    // A `tools/list` reply keeps its dedicated TOFU (rug-pull) check.
+    if (current.method === undefined && isToolsListResponse(current)) return this.handleToolsList(current);
+    // Any message carrying `result` is a tool reply in disguise and passes the Ring-3
+    // firewall whatever `method` is (string, number, null, object, or absent): a
+    // non-string `method` must never become a firewall bypass.
+    if (current.result !== undefined && this.responseFirewall !== false) {
+      return this.handleResultFirewall(current, this.responseFirewall);
     }
-    return { type: 'forward', message: msg };
+    return { type: 'forward', message: current };
   }
 
   attachStdioStreams(streams: {
