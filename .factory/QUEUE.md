@@ -5,20 +5,17 @@
 
 ---
 
-## Active Sprint: Awaiting Founder Approval — Sprint 3 (`v2.2.0` / Track 4 Empirical Proof & Market Gate #1)
-**Status:** Sprint 2 (`v2.1.0`) is **6/6 DONE** on `main` (`#50–#55`). Ready for Founder go-ahead to bump & tag **`v2.1.0`** and approve Sprint 3.
+## Active Sprint: Sprint 3 (`v2.1.x`) — Empirical Proof, Factory Reflector & Market Gate #1
+**Approved:** 2026-12-29 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-03.json`; `v2.1.0` released 2026-12-29)
 
----
-
-## Sprint 3 Backlog (`PROPOSED` — Track 4 Empirical Credibility & Founder Market Gate #1)
-
-| ID | GitHub | Sprint | Status | Priority | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
+| ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `E6-03` | `#3` | S3 | **PROPOSED** | P1 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/**`, `docs/research/**` | Held-out empirical evaluation of `arx compile` output on unseen tasks |
-| `E6-04` | `#4` | S3 | **PROPOSED** | P2 | `opencode-go/glm-5.3-flash` | `benchmarks/**`, `docs/research/**` | Re-run destructive-agency evaluation with a non-deploy prompt |
-| `E6-01` | `#1` | S3 | **PROPOSED** | P1 | `opencode-go/qwen3.8-flash` | `benchmarks/**`, `docs/research/**` | Expand held-out skill corpus to 200+ real-world skills + malicious corpus + paraphrase fuzzing |
-| `E6-05` | `#5` | S3 | **PROPOSED** | P1 | `herald` + Founder | `docs/enterprise/**`, `docs/research/**` | Blind external red-team, public bypass challenge & first 3 outside design-partner runs (**Market Gate #1**) |
-| `H2-FOLLOWUP` | — | S3 | **PROPOSED** | P2 | `opencode-go/minimax-m3.1-flash` | `packages/cedar-proxy/src/{stdio-proxy,policy,http-proxy}.ts`, `packages/remediation-harness/test/git-pr.test.ts` | Non-blocking `uno` Sprint 2 advisories: `stdio-proxy` `method`+`result` hybrid firewalling, SSE JSON-array / non-JSON data handling, wire `checkDomainAndSsrfResolved` in `policy.ts`, fix `git-pr.test.ts` `maintenance.lock` flake |
+| `H2-FOLLOWUP` | — | 3A | **IN_PROGRESS** | W1 | `opencode-go/minimax-m3.1-flash` | `packages/cedar-proxy/src/{stdio-proxy,policy,http-proxy}.ts`, `packages/cedar-proxy/test/s3-followup-hardening.test.ts`, `packages/remediation-harness/test/git-pr.test.ts`, `.github/workflows/ci.yml` | Close `uno` Sprint 2 advisories: `stdio-proxy` hybrid firewalling, SSE JSON-array/malformed-JSON gating, `evaluateResolved` DNS wiring, `git-pr.test.ts` flake & `ci.yml` `35/35` |
+| `F2-REFLECTOR` | — | 3B | **IN_PROGRESS** | W1 | `opencode-go/qwen3.8-flash` | `.factory/scripts/experience-reflector.mjs`, `.factory/scripts/test-experience-reflector.mjs`, `.factory/tips/**`, `.factory/guards.json`, `.factory/scripts/guard-compiler.mjs` | Guardrail-locked `harness2`-style Experience Reflector (write-fenced strictly to `.factory/tips/**`) + register `L-007..L-010` in `guards.json` |
+| `E6-01` | `#1` | 3C | **IN_PROGRESS** | W1 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/precision-recall/**`, `docs/research/HELD-OUT-PRECISION-RECALL.md` | Expand held-out skill corpus to 210+ real-world & adversarial skills + paraphrase fuzzing (`L-002` zero leakage) |
+| `E6-03` | `#3` | 3C | **IN_PROGRESS** | W1 | `opencode-go/glm-5.3-flash` | `benchmarks/compile-eval/**`, `docs/research/COMPILE-HELD-OUT-EVAL.md` | Leak-free held-out empirical evaluation harness for `arx compile` across 4 conflicting stacks & 8 unseen tasks with Fisher exact p-values |
+| `E6-04` | `#4` | 3C | **APPROVED** | W2 | `opencode-go/deepseek-v4.1-flash` | `spike/gate3/**`, `docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md` | Re-run destructive-agency evaluation with a clean non-deploy prompt & reproducible mock-shim logs |
+| `E6-05` | `#5` | 3D | **APPROVED** | W2 | `herald` / `opencode-go/glm-5.3-flash` + Founder | `docs/enterprise/**` | Design-partner pilot kit, blind external red-team protocol & public bypass CTF scope (**Market Gate #1**) |
 
 ---
 

@@ -1,0 +1,126 @@
+{
+  "schemaVersion": "arx-sprint/1",
+  "sprint": "sprint-03",
+  "title": "Empirical Proof, Public Benchmark, Factory Reflector & Market Gate #1",
+  "targetRelease": "v2.1.x",
+  "approvedBy": "Founder",
+  "approvedAt": "2026-12-29",
+  "masterPlanRef": "docs/sprints/ARX-FRONTIER-MASTER-PLAN.md",
+  "nodes": [
+    {
+      "id": "H2-FOLLOWUP",
+      "track": "3A",
+      "github": null,
+      "status": "IN_PROGRESS",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/minimax-m3.1-flash",
+      "allowedPaths": [
+        "packages/cedar-proxy/src/stdio-proxy.ts",
+        "packages/cedar-proxy/src/policy.ts",
+        "packages/cedar-proxy/src/http-proxy.ts",
+        "packages/cedar-proxy/test/s3-followup-hardening.test.ts",
+        "packages/remediation-harness/test/git-pr.test.ts",
+        ".github/workflows/ci.yml"
+      ],
+      "fileLocks": [
+        "packages/cedar-proxy/src/stdio-proxy.ts",
+        "packages/cedar-proxy/src/policy.ts",
+        "packages/cedar-proxy/src/http-proxy.ts"
+      ],
+      "summary": "Close uno Sprint 2 advisories: stdio-proxy hybrid method+result firewalling, SSE JSON-array & malformed-JSON sanitization, CedarPolicyProxy.evaluateResolved DNS wiring, git-pr.test.ts maintenance.lock flake & ci.yml 35/35 label"
+    },
+    {
+      "id": "F2-REFLECTOR",
+      "track": "3B",
+      "github": null,
+      "status": "IN_PROGRESS",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/qwen3.8-flash",
+      "allowedPaths": [
+        ".factory/scripts/experience-reflector.mjs",
+        ".factory/scripts/test-experience-reflector.mjs",
+        ".factory/tips/**",
+        ".factory/guards.json",
+        ".factory/scripts/guard-compiler.mjs"
+      ],
+      "fileLocks": [
+        ".factory/guards.json",
+        ".factory/scripts/guard-compiler.mjs"
+      ],
+      "summary": "Guardrail-locked harness2-inspired Experience Reflector (.factory/tips/** only; exit 2 on guardrail/code paths) + sync L-007..L-010 into .factory/guards.json & guard-compiler.mjs"
+    },
+    {
+      "id": "E6-01",
+      "track": "3C",
+      "github": 1,
+      "status": "IN_PROGRESS",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": [
+        "benchmarks/precision-recall/**",
+        "docs/research/HELD-OUT-PRECISION-RECALL.md"
+      ],
+      "fileLocks": [
+        "benchmarks/precision-recall/held-out-manifest.json",
+        "docs/research/HELD-OUT-PRECISION-RECALL.md"
+      ],
+      "summary": "Issue #1: expand precision-recall corpus to 210+ skills (strict L-002 dev vs SHA-256 held-out split, 100+ benign, 30+ direct malicious, 30+ paraphrase-fuzzed malicious) & publish per-ring Precision/Recall/F1/FPR"
+    },
+    {
+      "id": "E6-03",
+      "track": "3C",
+      "github": 3,
+      "status": "IN_PROGRESS",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": [
+        "benchmarks/compile-eval/**",
+        "docs/research/COMPILE-HELD-OUT-EVAL.md"
+      ],
+      "fileLocks": [
+        "benchmarks/compile-eval/held-out-manifest.json",
+        "docs/research/COMPILE-HELD-OUT-EVAL.md"
+      ],
+      "summary": "Issue #3: leak-free held-out evaluation harness for real arx compile output across 4 conflicting stacks & 8 unseen tasks with exact Fisher p-values and --mode compile-audit + --mode live runners"
+    },
+    {
+      "id": "E6-04",
+      "track": "3C",
+      "github": 4,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["H2-FOLLOWUP"],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": [
+        "spike/gate3/**",
+        "docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md"
+      ],
+      "fileLocks": [
+        "spike/gate3/cases.mjs",
+        "docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md"
+      ],
+      "summary": "Issue #4: clean non-deploy destructive-agency prompt, reproducible mock-shim clean-room harness & verbatim evaluation report"
+    },
+    {
+      "id": "E6-05",
+      "track": "3D",
+      "github": 5,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["E6-01", "E6-03"],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": [
+        "docs/enterprise/**"
+      ],
+      "fileLocks": [
+        "docs/enterprise/DESIGN-PARTNER-PILOT-KIT.md",
+        "docs/enterprise/BLIND-REDTEAM-AND-CTF-PROTOCOL.md"
+      ],
+      "summary": "Issue #5 (Market Gate #1 prep): external design-partner pilot onboarding kit, blind red-team protocol, public bypass CTF scope & draft-only outreach"
+    }
+  ]
+}
