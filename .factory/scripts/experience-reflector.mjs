@@ -87,6 +87,42 @@ function isInside(parentDir, target) {
   return rel === '' || (rel !== '..' && !rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/**
+ * Directory-level fence (bounce 2): `.factory` and `.factory/tips` must both be
+ * real, non-symlink/non-junction directories and realpath(tips) must equal the
+ * canonical realpath(root)/.factory/tips — otherwise a linked tips dir pointing
+ * at `.factory` (case-insensitive Windows: QUEUE.md / LESSONS.md) bypasses everything.
+ */
+function tipsFencePaths(root) {
+  const factoryAbs = path.resolve(root, '.factory');
+  const tipsAbs = path.resolve(root, TIPS_DIR_REL);
+  let factorySt;
+  try {
+    factorySt = lstatSync(factoryAbs);
+  } catch {
+    throw new TipFenceError('tips-dir-missing', `${factoryAbs} must exist as a real directory`);
+  }
+  if (!factorySt.isDirectory() || factorySt.isSymbolicLink()) {
+    throw new TipFenceError('tips-dir-link', '.factory must be a real directory, never a symlink or junction');
+  }
+  let tipsSt = null;
+  try {
+    tipsSt = lstatSync(tipsAbs);
+  } catch {
+    // No tips dir yet: nothing exists to escape through; --write may create it.
+    return { tipsAbs, tipsReal: tipsAbs };
+  }
+  if (!tipsSt.isDirectory() || tipsSt.isSymbolicLink()) {
+    throw new TipFenceError('tips-dir-link', `${TIPS_DIR_REL} must be a real directory, never a symlink or junction`);
+  }
+  const tipsReal = realpathSync(tipsAbs);
+  const canonical = path.join(realpathSync(factoryAbs), 'tips');
+  if (tipsReal !== canonical) {
+    throw new TipFenceError('tips-dir-moved', `realpath(${TIPS_DIR_REL}) must equal ${canonical}, got ${tipsReal}`);
+  }
+  return { tipsAbs, tipsReal };
+}
+
 function realpathNearestExisting(target) {
   let probe = target;
   const rest = [];
@@ -125,13 +161,20 @@ export function assertTipPathSafe(root, candidatePath) {
       throw new TipFenceError('forbidden-target', `reflector may never write a guardrail path: ${posix}`);
     }
   }
-  const tipsAbs = path.resolve(root, TIPS_DIR_REL);
+  const { tipsAbs, tipsReal } = tipsFencePaths(root);
   const abs = path.resolve(root, ...posix.split('/'));
   if (!isInside(tipsAbs, abs) || abs === tipsAbs) {
     throw new TipFenceError('outside-tips', `target does not resolve inside ${TIPS_DIR_REL}/: ${posix}`);
   }
+  // Existing targets must be plain files: reject symlink and hard-link escapes.
+  try {
+    const st = lstatSync(abs);
+    if (st.isSymbolicLink()) throw new TipFenceError('target-symlink', `${posix} is a symlink — refusing to write through it`);
+    if (st.nlink > 1) throw new TipFenceError('target-hardlink', `${posix} has ${st.nlink} hard links — refusing to write through it`);
+  } catch (err) {
+    if (err && err.fence) throw err;
+  }
   // Symlink/junction escape check: the real destination must stay under the real tips dir.
-  const tipsReal = existsSync(tipsAbs) ? realpathSync(tipsAbs) : tipsAbs;
   const realAbs = realpathNearestExisting(abs);
   if (!isInside(tipsReal, realAbs)) {
     throw new TipFenceError('symlink-escape', `real destination escapes ${TIPS_DIR_REL}/: ${candidatePath} -> ${realAbs}`);
@@ -174,12 +217,44 @@ function splitLines(text) {
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
+/** Full text validation of one tip file (bound, content fences, heading + bullet format). */
+export function validateTipText(name, text) {
+  const violations = [];
+  const bytes = Buffer.byteLength(String(text ?? ''), 'utf8');
+  if (bytes > MAX_TIP_FILE_BYTES) violations.push(`${name}: ${bytes} bytes exceeds the ${MAX_TIP_FILE_BYTES} byte bound`);
+  try {
+    assertTipContentSafe(text, name);
+  } catch (err) {
+    violations.push(`${name}: fence violation (${err.kind}) — ${err.message}`);
+  }
+  const nonEmpty = splitLines(String(text ?? '')).filter((line) => line.trim() !== '');
+  if (nonEmpty.length === 0) violations.push(`${name}: no content`);
+  else {
+    if (!nonEmpty[0].startsWith('# ') || nonEmpty[0].startsWith('## ')) {
+      violations.push(`${name}: first line must be a "# " markdown heading`);
+    }
+    let bullets = 0;
+    for (const line of nonEmpty.slice(1)) {
+      if (line.startsWith('- ')) bullets += 1;
+      else violations.push(`${name}: line is not a "- " bullet: ${line.slice(0, 60)}`);
+    }
+    if (bullets === 0) violations.push(`${name}: needs at least one "- " bullet`);
+  }
+  return violations;
+}
+
 /** Validate every `.factory/tips/*.md` under root. Returns { ok, files, violations }. */
 export function checkTips(root = REPO_ROOT) {
   const violations = [];
   const dir = path.join(root, ...TIPS_DIR_REL.split('/'));
   if (!existsSync(dir)) {
     return { ok: false, files: 0, violations: [`${TIPS_DIR_REL}/ directory is missing`] };
+  }
+  // Bounce-2 blocker 1: the tips dir itself must be a real, canonical directory.
+  try {
+    tipsFencePaths(root);
+  } catch (err) {
+    return { ok: false, files: 0, violations: [`${TIPS_DIR_REL} directory fence: ${err.message}`] };
   }
   const entries = readdirSync(dir).sort();
   for (const entry of entries) {
@@ -205,29 +280,9 @@ export function checkTips(root = REPO_ROOT) {
       violations.push(`${entry}: fence violation (${err.kind}) — ${err.message}`);
       continue;
     }
-    if (st.size === 0) violations.push(`${entry}: tip file is empty`);
-    if (st.size > MAX_TIP_FILE_BYTES) {
-      violations.push(`${entry}: ${st.size} bytes exceeds the ${MAX_TIP_FILE_BYTES} byte bound`);
-    }
     const text = readFileSync(abs, 'utf8');
-    try {
-      assertTipContentSafe(text, entry);
-    } catch (err) {
-      violations.push(`${entry}: fence violation (${err.kind}) — ${err.message}`);
-    }
-    const nonEmpty = splitLines(text).filter((line) => line.trim() !== '');
-    if (nonEmpty.length === 0) violations.push(`${entry}: no content`);
-    else {
-      if (!nonEmpty[0].startsWith('# ') || nonEmpty[0].startsWith('## ')) {
-        violations.push(`${entry}: first line must be a "# " markdown heading`);
-      }
-      let bullets = 0;
-      for (const line of nonEmpty.slice(1)) {
-        if (line.startsWith('- ')) bullets += 1;
-        else violations.push(`${entry}: line is not a "- " bullet: ${line.slice(0, 60)}`);
-      }
-      if (bullets === 0) violations.push(`${entry}: needs at least one "- " bullet`);
-    }
+    if (st.size === 0) violations.push(`${entry}: tip file is empty`);
+    violations.push(...validateTipText(entry, text));
   }
   if (!entries.includes('general.md')) violations.push(`${TIPS_DIR_REL}/general.md is required (always injected)`);
   return { ok: violations.length === 0, files: entries.length, violations };
@@ -240,8 +295,8 @@ export function digestForPaths(root = REPO_ROOT, globs = [], maxChars = DEFAULT_
     .filter((a) => a !== 'general');
   const wanted = new Set(globs.map((g) => norm(g).replace(/\\/g, '/')));
   const selected = ['general', ...areas.filter((area) =>
-    [...wanted].some((g) => g.split(/[^a-z0-9-]+/).includes(area) || g.includes(area),
-  ))];
+    [...wanted].some((g) => g.split(/[^a-z0-9-]+/).includes(area))
+  )];
   const lines = [];
   const seen = new Set();
   let omitted = 0;
@@ -286,14 +341,17 @@ export function digestForPaths(root = REPO_ROOT, globs = [], maxChars = DEFAULT_
 }
 
 function bulletFor(rec, blocker) {
-  const summary = String(blocker?.summary ?? '').replace(/\s+/g, ' ').trim();
+  // Bounce-2 blocker 2: every field is whitespace-collapsed and control-char stripped,
+  // so no injected newline or markdown line can forge a bullet/heading.
+  const scrub = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  const summary = scrub(blocker?.summary);
   if (!summary) throw new ReflectorInputError('each blocker needs a non-empty "summary"');
   const parts = [];
-  if (rec.pr != null && String(rec.pr).trim() !== '') parts.push(`PR #${String(rec.pr).replace(/^#/, '')}`);
-  if (rec.round != null) parts.push(`round ${rec.round}`);
+  if (rec.pr != null && scrub(rec.pr) !== '') parts.push(`PR #${scrub(rec.pr).replace(/^#/, '')}`);
+  if (rec.round != null && scrub(rec.round) !== '') parts.push(`round ${scrub(rec.round)}`);
   let text = `${parts.length ? `${parts.join(' · ')}: ` : ''}${summary}`;
-  const rule = String(blocker.rule ?? '').trim();
-  const guard = String(blocker.guard ?? '').trim();
+  const rule = scrub(blocker.rule);
+  const guard = scrub(blocker.guard);
   if (rule) text += ` (${rule}${guard ? ` via ${guard}` : ''})`;
   if (text.length > MAX_BULLET_CHARS) text = `${text.slice(0, MAX_BULLET_CHARS - 1)}…`;
   return text;
@@ -330,6 +388,11 @@ export function reflectBounce(root = REPO_ROOT, inPath, { write = false } = {}) 
   if (Buffer.byteLength(proposal, 'utf8') > MAX_TIP_FILE_BYTES) {
     throw new ReflectorInputError(`${relative} would exceed the ${MAX_TIP_FILE_BYTES} byte bound (${Buffer.byteLength(proposal, 'utf8')} bytes) — prune the tip file first`);
   }
+  // Bounce-2 blocker 2: the proposed file must pass the full --check validation before it can be written.
+  const proposalViolations = validateTipText(path.posix.basename(relative), proposal);
+  if (proposalViolations.length > 0) {
+    throw new TipFenceError('proposal-fails-check', `${relative} would fail --check: ${proposalViolations.join(' | ')}`);
+  }
   const result = {
     target: relative,
     added: added.length,
@@ -339,6 +402,7 @@ export function reflectBounce(root = REPO_ROOT, inPath, { write = false } = {}) 
     bytes: Buffer.byteLength(proposal, 'utf8'),
   };
   if (write && added.length > 0) {
+    mkdirSync(path.dirname(absolute), { recursive: true });
     writeFileSync(absolute, proposal, 'utf8');
     result.written = true;
   }
