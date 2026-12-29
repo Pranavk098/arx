@@ -476,7 +476,9 @@ async function relayUpstream(
     }
   }
   const messages = Array.isArray(parsed) ? parsed : [parsed];
-  const gated = messages.map((m) => gateServerMessage(m, gate, upstream)).filter((m) => m !== null);
+  const gated = messages
+    .map((m) => (Array.isArray(parsed) ? gateJsonValue(m, gate, upstream, 1) : gateServerMessage(m, gate, upstream)))
+    .filter((m) => m !== null);
   if (gated.length === 0) {
     res.writeHead(202).end();
     return;
@@ -505,6 +507,26 @@ function gateServerMessage(msg: unknown, gate: McpJsonRpcGate, upstream: Upstrea
       .catch(() => undefined);
   }
   return null;
+}
+
+/** Max nesting depth of a gated JSON value; deeper arrays are dropped fail-closed. */
+const MAX_GATED_JSON_DEPTH = 4;
+
+/**
+ * Gates one JSON value that arrived inside an array (SSE `data:` frame or JSON body).
+ * Nested arrays are gated recursively, so `[[reply]]` cannot hide a tool reply or a
+ * `sampling/createMessage` request from the Ring-3 firewall. Non-object elements
+ * (strings, numbers, `null`) are dropped fail-closed, and an array whose elements are
+ * all dropped is dropped itself. Returns `null` when nothing should reach the client.
+ */
+function gateJsonValue(value: unknown, gate: McpJsonRpcGate, upstream: UpstreamTarget, depth: number): unknown {
+  if (Array.isArray(value)) {
+    if (depth > MAX_GATED_JSON_DEPTH) return null; // absurd nesting: fail closed
+    const gated = value.map((el) => gateJsonValue(el, gate, upstream, depth + 1)).filter((v) => v !== null);
+    return gated.length === 0 ? null : gated;
+  }
+  if (value === null || typeof value !== 'object') return null; // non-object element: drop
+  return gateServerMessage(value, gate, upstream);
 }
 
 /**
@@ -595,8 +617,9 @@ function rebuildEvent(preamble: string[], dataLines: string[]): string {
  * - Outside `server/discover` streams (`discover === undefined`): comments (`:...`),
  *   `id`-only / `retry` / `event` frames, and empty `data:` frames are preserved in
  *   rebuilt form (preserving legacy `2025-*` keep-alives and `Last-Event-ID` resume points).
- *   A JSON-array payload is gated element by element, and a payload that is not valid JSON
- *   is inspected as text by the Ring-3 firewall (benign legacy text stays byte-identical).
+ *   A JSON-array payload is gated element by element (nested arrays included), and a payload
+ *   that is not valid JSON is inspected as text by the Ring-3 firewall (benign legacy text
+ *   stays byte-identical).
  * - On `server/discover` streams (`discover !== undefined`): comments and empty data
  *   events are ignored; pure notifications/server requests (string `method` with neither
  *   `result` nor `error`) pass through the normal Ring-3 gate; any message carrying
@@ -681,9 +704,10 @@ function handleSseEvent(
     return handleUnparsedSsePayload(payload, data, legacyPreamble, gate);
   }
   if (Array.isArray(msg)) {
-    // JSON-array payload: gate EVERY element. Wrapping a tool reply (or a
-    // `sampling/createMessage` request) in `[...]` must not bypass the Ring-3 firewall.
-    const gated = msg.map((el) => gateServerMessage(el, gate, upstream)).filter((m) => m !== null);
+    // JSON-array payload: gate EVERY element, recursively. Wrapping a tool reply (or a
+    // `sampling/createMessage` request) in `[...]` — or in `[[...]]` — must not bypass the
+    // Ring-3 firewall.
+    const gated = msg.map((el) => gateJsonValue(el, gate, upstream, 1)).filter((m) => m !== null);
     if (gated.length === 0) return null;
     return rebuildEvent(legacyPreamble, [JSON.stringify(gated)]);
   }

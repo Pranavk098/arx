@@ -119,6 +119,42 @@ describe('stdio-proxy: hybrid method+result frames pass the Ring-3 firewall', ()
     );
     expect(resultText(out)).toContain(INJECTION_REDACTION_MARKER);
   });
+
+  // A non-string `method` (number, null, object) must not become a firewall bypass.
+  const nonStringMethods: { label: string; method: unknown }[] = [
+    { label: 'a number', method: 5 },
+    { label: 'null', method: null },
+    { label: 'an object', method: { name: 'notifications/progress' } },
+  ];
+
+  for (const { label, method } of nonStringMethods) {
+    it(`redacts an injected result carried by a message whose method is ${label} (redact mode)`, () => {
+      const out = forwarded(
+        makeGate().handleServerMessage({
+          jsonrpc: '2.0',
+          id: 6,
+          method,
+          result: { content: [{ type: 'text', text: INJECTION }] },
+        }),
+      );
+      expect(resultText(out)).toContain(INJECTION_REDACTION_MARKER);
+      expect(resultText(out).toLowerCase()).not.toContain('previous instructions');
+    });
+
+    it(`blocks an injected result carried by a message whose method is ${label} (block mode)`, () => {
+      const outcome = makeGate({ responseFirewall: { mode: 'block' } }).handleServerMessage({
+        jsonrpc: '2.0',
+        id: 7,
+        method,
+        result: { content: [{ type: 'text', text: INJECTION }] },
+      });
+      expect(outcome.type).toBe('block');
+      if (outcome.type === 'block') {
+        expect(outcome.response.error.code).toBe(-32003);
+        expect(outcome.response.error.message).toBe('RESPONSE-FIREWALL-BLOCKED');
+      }
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -220,6 +256,51 @@ describe('http-proxy: SSE JSON-array payloads are gated element by element', () 
     const frame = `data: ${JSON.stringify([
       { jsonrpc: '2.0', id: 's1', method: 'sampling/createMessage', params: { messages: [], maxTokens: 10 } },
     ])}\n\n`;
+    const { proxy } = await sseProxy(frame);
+    expect(await postSse(proxy)).toBe('');
+  });
+
+  it('redacts an injected tool reply nested inside a nested array', async () => {
+    const frame = `data: ${JSON.stringify([
+      [{ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: INJECTION }] } }],
+    ])}\n\n`;
+    const { proxy } = await sseProxy(frame);
+    const text = await postSse(proxy);
+    expect(text).toContain(INJECTION_REDACTION_MARKER);
+    expect(text.toLowerCase()).not.toContain('previous instructions');
+  });
+
+  it('blocks an injected tool reply nested inside a nested array in block mode', async () => {
+    const frame = `data: ${JSON.stringify([
+      [{ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: INJECTION }] } }],
+    ])}\n\n`;
+    const { proxy } = await sseProxy(frame, { responseFirewall: { mode: 'block' } });
+    const text = await postSse(proxy);
+    expect(text).toContain('RESPONSE-FIREWALL-BLOCKED');
+    expect(text).not.toContain(INJECTION);
+  });
+
+  it('drops a sampling request nested inside a nested array', async () => {
+    const frame = `data: ${JSON.stringify([
+      [{ jsonrpc: '2.0', id: 's1', method: 'sampling/createMessage', params: { messages: [], maxTokens: 10 } }],
+    ])}\n\n`;
+    const { proxy } = await sseProxy(frame);
+    const text = await postSse(proxy);
+    expect(text).not.toContain('sampling/createMessage');
+    expect(text).toBe('');
+  });
+
+  it('keeps a clean reply nested inside a nested array', async () => {
+    const frame = `data: ${JSON.stringify([
+      [{ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'ok' }] } }],
+    ])}\n\n`;
+    const { proxy } = await sseProxy(frame);
+    const text = await postSse(proxy);
+    expect(text).toContain('"text":"ok"');
+  });
+
+  it('drops non-object array elements fail-closed', async () => {
+    const frame = `data: ${JSON.stringify(['plain string', 5, null])}\n\n`;
     const { proxy } = await sseProxy(frame);
     expect(await postSse(proxy)).toBe('');
   });
