@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-export const REQUIRED_LESSONS = ['L-001', 'L-002', 'L-003', 'L-004', 'L-005', 'L-006'];
+export const REQUIRED_LESSONS = ['L-001', 'L-002', 'L-003', 'L-004', 'L-005', 'L-006', 'L-007', 'L-008', 'L-009', 'L-010'];
 const REGISTRY_FIELDS = ['lessonId', 'guardType', 'file', 'testOrFixtureId', 'addedByPR', 'addedAt'];
 
 const toPosix = (p) => p.split(path.sep).join('/');

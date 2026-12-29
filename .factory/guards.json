@@ -56,6 +56,30 @@
       "testOrFixtureId": "selftest:heavy-model-requires-founderApproval",
       "addedByPR": "H1-FACTORY-LOCK",
       "addedAt": "2026-12-19"
+    },
+    {
+      "lessonId": "L-008",
+      "guardType": "tip-fence-no-bot-mentions",
+      "file": ".factory/scripts/experience-reflector.mjs",
+      "testOrFixtureId": "--check:tip-content-fence",
+      "addedByPR": "F2-REFLECTOR",
+      "addedAt": "2026-12-29"
+    },
+    {
+      "lessonId": "L-009",
+      "guardType": "anti-vacuous-mutation-corpus",
+      "file": "benchmarks/watchman/v5-corpus.mjs",
+      "testOrFixtureId": "watchman-v5-corpus:harmless-twins",
+      "addedByPR": "F2-REFLECTOR",
+      "addedAt": "2026-12-29"
+    },
+    {
+      "lessonId": "L-010",
+      "guardType": "legacy-wire-parity-strict-framing",
+      "file": "packages/cedar-proxy/test/mcp-2026-oauth.test.ts",
+      "testOrFixtureId": "mcp-2026-oauth:legacy-frame-parity",
+      "addedByPR": "F2-REFLECTOR",
+      "addedAt": "2026-12-29"
     }
   ]
 }
