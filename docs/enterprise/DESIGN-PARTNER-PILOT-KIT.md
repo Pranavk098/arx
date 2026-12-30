@@ -58,6 +58,7 @@ arx scan --discover --json --markdown
 # discoveryRoots in arx.yaml. Explicit paths always win:  arx scan path/to/skill --json
 
 # Step 3 — Ring 1 scan of your agent/MCP *code* repo (WF-* findings, SARIF out)
+mkdir -p .arx
 arx scan --code . --json --sarif .arx/code-gate.sarif     # respects .arxignore
 
 # Step 4 — supply-chain pinning (rug-pull lockfile), commit the lock
