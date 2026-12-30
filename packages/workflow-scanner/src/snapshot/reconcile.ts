@@ -143,25 +143,35 @@ export interface ReconcileSnapshotsInput {
 }
 
 /**
- * Validates a snapshot against the full IR contract — `AssetSnapshotSchema` also
- * recomputes `snapshotDigest` over the payload, so forged digests and tampered
- * payloads with stale digests are rejected fail-closed here.
+ * Snapshots this module already contract-validated (its own build/reconcile outputs).
  *
- * Snapshots this module already validated (its own build/reconcile outputs) are
- * trusted on re-entry: validation is O(N) digest recomputation and dominates the
- * reconcile rehearsal budget, and any forged or tampered snapshot is a new object
- * that therefore gets fully validated every time.
+ * A blind skip would let a caller mutate a validated snapshot in place (e.g.
+ * `snap.assets.pop()` or overwriting `snapshotDigest`) and reuse it unvalidated, so
+ * every snapshot is deep-frozen before it is marked here and the skip additionally
+ * requires `Object.isFrozen`: a frozen, already-validated object cannot change, while
+ * any hand-crafted, forged or tampered snapshot is unfrozen and therefore always
+ * fully re-validated.
  */
 const validatedSnapshots = new WeakSet<object>();
 
+/** Recursively freezes plain data so no in-place mutation can invalidate a cached validation. */
+function deepFreeze(value: unknown): void {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return;
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    deepFreeze((value as Record<string, unknown>)[key]);
+  }
+  Object.freeze(value);
+}
+
 function parseSnapshot(snapshot: AssetSnapshot): AssetSnapshot {
   const parsed = AssetSnapshotSchema.parse(snapshot);
+  deepFreeze(parsed);
   validatedSnapshots.add(parsed);
   return parsed;
 }
 
 function parseValidSnapshot(snapshot: AssetSnapshot, role: 'previous' | 'current'): void {
-  if (validatedSnapshots.has(snapshot)) return;
+  if (validatedSnapshots.has(snapshot) && Object.isFrozen(snapshot)) return;
   try {
     parseSnapshot(snapshot);
   } catch (err) {
@@ -261,7 +271,7 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   }
   for (const [assetId, confirmedTombstone] of prevConfirmedMap) {
     if (currentActiveMap.has(assetId)) continue; // resurrection: handled via previousConfirmedDeletion above
-    tombstones.push(confirmedTombstone);
+    tombstones.push({ ...confirmedTombstone }); // copy: previous tombstones are frozen, and rename detection may set reappearedAs below
   }
 
   // Rename detection: brand-new assets sharing a tombstoned contentId. Never auto-merges —

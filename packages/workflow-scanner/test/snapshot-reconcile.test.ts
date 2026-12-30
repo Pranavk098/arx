@@ -273,3 +273,31 @@ describe('reconcileSnapshots validates both previous and current snapshots', () 
     expectExit10(() => reconcileSnapshots({ current: chained, previous: s1 }));
   });
 });
+
+describe('snapshots returned by build/reconcile are immutable (in-place mutation hole closed)', () => {
+  const mk = (ids: string[]) => ids.map((id) => raw(`github:acme/${id}#deploy`, { id }, `raw-${id}`));
+
+  it('removing an asset in place on a built snapshot is rejected and never silently succeeds', () => {
+    const s1 = build(DAY(0), mk(['a1', 'a2']));
+    expect(Object.isFrozen(s1)).toBe(true);
+    expect(() => s1.assets.pop()).toThrow(TypeError);
+    expect(s1.assets).toHaveLength(2);
+    // the pristine (still fully validated) snapshot reconciles cleanly
+    const s2 = reconcileSnapshots({ current: build(DAY(1), mk(['a1', 'a2'])), previous: s1 });
+    expect(s2.tombstones).toHaveLength(0);
+  });
+
+  it('overwriting snapshotDigest in place on a built snapshot is rejected', () => {
+    const s1 = build(DAY(0), mk(['a1']));
+    const forged = sha256Hex('in-place-forgery');
+    expect(() => { s1.snapshotDigest = forged; }).toThrow(TypeError);
+    expect(s1.snapshotDigest).not.toBe(forged);
+  });
+
+  it('a reconcile output is equally frozen against in-place mutation', () => {
+    const s1 = build(DAY(0), mk(['a1']));
+    const s2 = reconcileSnapshots({ current: build(DAY(1), mk(['a1'])), previous: s1 });
+    expect(Object.isFrozen(s2)).toBe(true);
+    expect(() => s2.tombstones.pop()).toThrow(TypeError);
+  });
+});
