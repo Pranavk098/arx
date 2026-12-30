@@ -1,0 +1,63 @@
+name: Feature / Sprint / ADR proposal
+description: Propose a capability, sprint scope item, or architecture decision record
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        One proposal per issue. Ground it in evidence (user report, benchmark
+        number, failure mode) and state the acceptance check that proves it is done.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Proposal kind
+      options:
+        - Product capability
+        - Sprint scope item
+        - ADR (architecture decision)
+        - Guardrail / factory improvement
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What gap or failure mode exists today? Cite issues, benchmarks, or logs.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: >-
+        What should happen? For ADR proposals, sketch Context / Decision /
+        Consequences per docs/adr/0000-template.md.
+    validations:
+      required: true
+  - type: textarea
+    id: allowed-paths
+    attributes:
+      label: Expected ALLOWED_PATHS
+      description: Files/directories this work would touch (feeds verify-pr.mjs scope gate).
+      placeholder: packages/cedar-proxy/**, docs/adr/0005-*.md
+    validations:
+      required: true
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Invariants & guardrails impact
+      description: >-
+        Does it touch packages/ir (I-1), add dependencies, or import external
+        SDKs (I-2)? Which L-0xx lessons apply?
+      placeholder: e.g. No IR change; zero new deps; L-003 wording rules apply.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance check
+      description: The exact command or test whose green output closes this issue.
+      placeholder: e.g. `npm test -- cedar-proxy` passes with a new keep-alive regression suite.
+    validations:
+      required: true

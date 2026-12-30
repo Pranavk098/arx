@@ -1,0 +1,44 @@
+# Dependabot — weekly, grouped, capped PRs (Solo-Founder SDLC Phase 1)
+# $0 tier: GitHub Free supports Dependabot version + security updates for
+# public repos; grouped updates keep the review load near zero for a solo founder.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      dev-tooling:
+        patterns:
+          - "typescript"
+          - "tsx"
+          - "vitest"
+          - "@types/node"
+      runtime-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
