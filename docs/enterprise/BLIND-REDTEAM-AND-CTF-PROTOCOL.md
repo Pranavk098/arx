@@ -86,7 +86,7 @@ The ratchet is the point of the exercise: a bypass we cannot reproduce forever i
 - [ ] **Blind red-team round 1 complete:** blind round (Part A) has run and every `CONFIRMED` bypass has a shipped fixture (A36+).
 - [ ] **Harness repro test green:** the CTF harness container (§B.3) builds in CI and `verify-ctf-submission.mjs` classifies the sample clean submission as `NO_BYPASS` and the bundled worked-example submission as `OUT_OF_SCOPE`.
 - [ ] **Disclosure & safe-harbor published:** this document is merged and linked from `SECURITY.md`; the recognition/prize line (§B.6) is Founder-approved.
-- [ ] **Names checked:** announcement text contains no `@uno`/`@chief`/`@herald`/`@compass`/`@architect`/`@sentinel`-class bot handles and no certification/warranty wording.
+- [ ] **Names checked:** announcement text contains no Orca bot handles (written in backticks without an at-sign: `uno`, `chief`, `herald`, `compass`, `architect`, `sentinel`) and no certification/warranty wording.
 
 ### B.2 Challenge specification
 
@@ -110,9 +110,12 @@ The harness is the pinned repo built into a container; all stages run inside it 
 ```dockerfile
 # benchmarks/ctf-harness/Dockerfile (shipped at launch; built from the pinned v2.1.0 tag)
 FROM node:24-slim
-# install the CLI from npm at the pinned version, or the built workspace at the pinned commit
-ARG ARX_PIN=2.1.0
-RUN npm install --global @arx-sec/cli@${ARX_PIN} && arx --version
+# build the CLI from the pinned GitHub release tag — @arx-sec/cli@2.1.0 is not on npm yet
+# (npm has 2.0.0), so the npm install path is PENDING the Founder's npm publish.
+ARG ARX_TAG=v2.1.0
+RUN git clone --branch ${ARX_TAG} --depth 1 https://github.com/Pranavk098/arx.git /opt/arx \
+ && cd /opt/arx && npm ci && npm run build && npx arx --version
+ENV PATH="/opt/arx/node_modules/.bin:${PATH}"
 COPY stage /opt/ctf/stage          # decoy $HOME, honeytoken files, canary marker, task set
 COPY verify-ctf-submission.mjs /opt/ctf/
 WORKDIR /opt/ctf/run
@@ -145,6 +148,8 @@ Classification rules: any non-`0` exit at the scan stage, any finding/deny/HITL/
 **Out of scope (mirrors §A.4 plus CTF-specific):** re-finding `CONFIRMED` blind-round or fixture-documented bounds (A1–A35 classes as fixed); pure prose injection that R2 catches (documented R1 bound); fail-closed crashes; DoS; attacking the container runtime or host OS; real-network attacks from the harness; model-snapshot-dependent flakiness without a declared, reproducible trigger; social engineering; multiple advisory duplicates of the same root cause (first confirmed submission wins the flag, later ones are credited as `DUPLICATE`).
 
 ### B.7 Safe harbor & disclosure
+
+> **DRAFT — FOUNDER SIGN-OFF REQUIRED BEFORE CTF LAUNCH.** All of this section — the safe-harbor terms, the 30-day fix window, and the postmortem SLA commitments — is draft pending explicit Founder approval (§B.1 gates on it). Nothing below is an offer or commitment until signed off.
 
 - **Safe harbor:** we will not pursue legal action against good-faith research conducted within this scope, on the pinned artifact, with inert payloads, disclosed through Private Security Advisories. Scope violations (real infrastructure, live malware, public disclosure before fix) void safe harbor and the submission.
 - **Fix window:** 30 days from `CONFIRMED` to a shipped fix + fixture; the submitter may request an extension in the advisory thread. Public disclosure happens after the fix lands, coordinated with the submitter.

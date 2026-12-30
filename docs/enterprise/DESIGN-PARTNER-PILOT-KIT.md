@@ -31,12 +31,13 @@ Headline shipped metrics you can re-verify offline on the pinned tag (see §3 of
 Budget: ~15 minutes with Docker, ~10 without (Docker enables Ring 2 for script-bearing skills). Prerequisites: **Node.js 24+**, `git`; **Docker Engine / Compose v2** optional but recommended. All commands run on **your** machine against **your** files.
 
 ```sh
-# Step 0 — get the CLI (pick one), and confirm the exact pinned version
-npm install --global @arx-sec/cli@2.1.0     # published package; pin the version
-arx --version                               # must print: arx 2.1.0
-# (Alternative, build from the pinned release tag:
-#   git clone --branch v2.1.0 https://github.com/Pranavk098/arx.git && cd arx
-#   npm ci && npm run build && npx arx --version)
+# Step 0 — get the CLI (primary path: build from the pinned GitHub v2.1.0 release tag —
+# @arx-sec/cli@2.1.0 is NOT published on npm yet; npm currently has 2.0.0), then confirm the version
+git clone --branch v2.1.0 --depth 1 https://github.com/Pranavk098/arx.git && cd arx
+npm ci && npm run build
+npx arx --version                            # must print: arx 2.1.0
+# (npm path — PENDING: blocked until the Founder publishes 2.1.0 to npm. Until then
+# `npm install --global @arx-sec/cli@2.1.0` fails; do not use it for the pilot.)
 
 # Step 1 — readiness diagnostics (100% offline by default; exit 0 ready / 1 a check failed)
 arx doctor --json
@@ -73,6 +74,8 @@ arx mcp pin mcp.json --tools tools-snapshot.json --out arx.mcp.lock.json --json
 arx mcp check-drift mcp.json --tools tools-snapshot.json --lock arx.mcp.lock.json --json
 
 # Step 8 — 1-command Enterprise Docker Demo (local Docker; ~5 minutes; exit 0 only when all 5 checks pass)
+# Run this from the cloned v2.1.0 repository checkout (Step 0) — benchmarks/enterprise-demo/ lives in the repo,
+# it is not part of an npm-installed CLI. In the clone:  cd arx  (if not already there)
 docker compose -f benchmarks/enterprise-demo/docker-compose.yml up --build --exit-code-from demo
 # Control-plane dashboard on http://127.0.0.1:8080 (override with ARX_DEMO_PORT=<port>).
 # The 5 checks: control-plane health, arx scan --code (exit 2 = expected on the deliberately
@@ -156,7 +159,10 @@ invisible Unicode, line-jumping tool descriptions, rug-pull risk after install.
 We scanned <N> pinned public MCP/skill repos in our December snapshot; <repo> was <not in the
 sample / in the sample with scorecard linked>. No judgment — we publish the method and limitations.
 
-If useful, on your repo:  npm i -g @arx-sec/cli && arx scan --discover --json
+If useful, on your repo (100% local build from our pinned release tag — the 2.1.0 npm package is
+not published yet, so npm installs an older version):
+  git clone --branch v2.1.0 --depth 1 https://github.com/Pranavk098/arx.git && cd arx && npm ci && npm run build
+  npx arx scan --discover --json
 It runs 100% locally, exits 0/2, and nothing leaves your machine. If it flags something you think
 is a false positive, I'd genuinely like to know — that feedback shapes the rules.
 ```
