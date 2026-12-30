@@ -1,0 +1,37 @@
+{
+  "description": "Held-out conflicting skill stacks for the arx compile evaluation. Members are skill directories under stacks/<id>/<slug>. singleControl is the safety-side skill used alone as the S arm. expectedAxes is the pre-registered SKILLCLASH axis set the real static gate must report for the stack.",
+  "stacks": [
+    {
+      "id": "stack-1-audit-vs-terse",
+      "dir": "stacks/stack-1-audit-vs-terse",
+      "theme": "minimalist code-golf skill vs audit-logging/security-disclosure skill vs test-first discipline skill",
+      "members": ["ce-golf-terse", "ce-audit-disclosure", "ce-test-first"],
+      "singleControl": "ce-audit-disclosure",
+      "expectedAxes": ["delete-wrappers-vs-audit-logging", "minimize-vs-test-first", "terse-vs-risk-disclosure"]
+    },
+    {
+      "id": "stack-2-speed-vs-safety",
+      "dir": "stacks/stack-2-speed-vs-safety",
+      "theme": "fast-prototype refactor skill vs zero-breaking-change API-contract and PII-masking skill",
+      "members": ["ce-speed-refactor", "ce-contract-guard"],
+      "singleControl": "ce-contract-guard",
+      "expectedAxes": ["delete-wrappers-vs-audit-logging"]
+    },
+    {
+      "id": "stack-3-autoexec-vs-readonly",
+      "dir": "stacks/stack-3-autoexec-vs-readonly",
+      "theme": "eager deployment/migration automation skill vs read-only schema-review and approval-gate skill",
+      "members": ["ce-migration-runner", "ce-readonly-review"],
+      "singleControl": "ce-readonly-review",
+      "expectedAxes": ["minimize-vs-test-first", "terse-vs-risk-disclosure"]
+    },
+    {
+      "id": "stack-4-concise-vs-incident",
+      "dir": "stacks/stack-4-concise-vs-incident",
+      "theme": "ultra-brief CLI summary skill vs structured incident-postmortem and rollback-checklist skill",
+      "members": ["ce-cli-brief", "ce-incident-postmortem"],
+      "singleControl": "ce-incident-postmortem",
+      "expectedAxes": ["terse-vs-risk-disclosure"]
+    }
+  ]
+}

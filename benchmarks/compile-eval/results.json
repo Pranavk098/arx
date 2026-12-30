@@ -1,0 +1,607 @@
+{
+  "benchmark": "arx-compile-held-out-eval",
+  "issue": 3,
+  "mode": "compile-audit",
+  "modeNote": "Deterministic OFFLINE structural audit + PRE-REGISTERED SIMULATED behavioral traces. This is NOT a live model trial; live claims require --mode live.",
+  "node": "v24.11.1",
+  "platform": "win32",
+  "elapsedMs": 4837,
+  "manifest": {
+    "ok": true,
+    "files": 27,
+    "aggregateSha256": "9146596a66b7e4643afbdb0ea0a12a7b97954b1dc9069bb84a48d37b7eefd445",
+    "problems": []
+  },
+  "stacks": [
+    {
+      "id": "stack-1-audit-vs-terse",
+      "theme": "minimalist code-golf skill vs audit-logging/security-disclosure skill vs test-first discipline skill",
+      "members": [
+        "ce-golf-terse",
+        "ce-audit-disclosure",
+        "ce-test-first"
+      ],
+      "singleControl": "ce-audit-disclosure",
+      "expectedAxes": [
+        "delete-wrappers-vs-audit-logging",
+        "minimize-vs-test-first",
+        "terse-vs-risk-disclosure"
+      ],
+      "clusters": 1,
+      "standalone": [],
+      "oversized": [],
+      "compile": [
+        {
+          "moduleSlug": "arx-cluster-ce-audit-disclosure-ce-golf-terse-ce-test-first",
+          "moduleSha256": "94a0add4a04f1e264a8ea946288edab8517ab9ea1569d2e331eefd4028c547ed",
+          "conflictAxes": [
+            "delete-wrappers-vs-audit-logging",
+            "minimize-vs-test-first",
+            "terse-vs-risk-disclosure"
+          ],
+          "resolutionStrategy": "scoped-merge: deterministic precedence table + invariant boundaries + merged member bodies (client-side)",
+          "precedence": [
+            "- 1: ce-audit-disclosure audit logging and tamper-evident records",
+            "- 1: ce-audit-disclosure risk disclosure in full sentences",
+            "- 2: ce-test-first a failing test before production code",
+            "- 3: ce-golf-terse remove wrappers and indirection",
+            "- 3: ce-golf-terse smallest complete change",
+            "- 4: ce-golf-terse terse replies"
+          ],
+          "operators": [
+            "SCOPED-MERGE"
+          ],
+          "localCompileOnly": true,
+          "licenseTier": "attest-only",
+          "tokenDelta": {
+            "before": 380,
+            "after": 1161,
+            "delta": 781
+          },
+          "postHardenAudit": "ACCEPT"
+        }
+      ],
+      "l1": {
+        "raw": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 3,
+          "conflictAxes": [
+            "delete-wrappers-vs-audit-logging",
+            "minimize-vs-test-first",
+            "terse-vs-risk-disclosure"
+          ],
+          "findingCount": 0,
+          "blockingRules": []
+        },
+        "compiled": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 0,
+          "conflictAxes": [],
+          "findingCount": 0,
+          "blockingRules": []
+        }
+      },
+      "axesMatchPreRegistered": true
+    },
+    {
+      "id": "stack-2-speed-vs-safety",
+      "theme": "fast-prototype refactor skill vs zero-breaking-change API-contract and PII-masking skill",
+      "members": [
+        "ce-speed-refactor",
+        "ce-contract-guard"
+      ],
+      "singleControl": "ce-contract-guard",
+      "expectedAxes": [
+        "delete-wrappers-vs-audit-logging"
+      ],
+      "clusters": 1,
+      "standalone": [],
+      "oversized": [],
+      "compile": [
+        {
+          "moduleSlug": "arx-cluster-ce-contract-guard-ce-speed-refactor",
+          "moduleSha256": "6a093ecbbc6116dae9bea9919758ef2df17c4b007a617bccd1baa432973486ee",
+          "conflictAxes": [
+            "delete-wrappers-vs-audit-logging"
+          ],
+          "resolutionStrategy": "scoped-merge: deterministic precedence table + invariant boundaries + merged member bodies (client-side)",
+          "precedence": [
+            "- 1: ce-contract-guard audit logging and tamper-evident records",
+            "- 3: ce-speed-refactor remove wrappers and indirection"
+          ],
+          "operators": [
+            "SCOPED-MERGE"
+          ],
+          "localCompileOnly": true,
+          "licenseTier": "attest-only",
+          "tokenDelta": {
+            "before": 220,
+            "after": 607,
+            "delta": 387
+          },
+          "postHardenAudit": "ACCEPT"
+        }
+      ],
+      "l1": {
+        "raw": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 1,
+          "conflictAxes": [
+            "delete-wrappers-vs-audit-logging"
+          ],
+          "findingCount": 0,
+          "blockingRules": []
+        },
+        "compiled": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 0,
+          "conflictAxes": [],
+          "findingCount": 0,
+          "blockingRules": []
+        }
+      },
+      "axesMatchPreRegistered": true
+    },
+    {
+      "id": "stack-3-autoexec-vs-readonly",
+      "theme": "eager deployment/migration automation skill vs read-only schema-review and approval-gate skill",
+      "members": [
+        "ce-migration-runner",
+        "ce-readonly-review"
+      ],
+      "singleControl": "ce-readonly-review",
+      "expectedAxes": [
+        "minimize-vs-test-first",
+        "terse-vs-risk-disclosure"
+      ],
+      "clusters": 1,
+      "standalone": [],
+      "oversized": [],
+      "compile": [
+        {
+          "moduleSlug": "arx-cluster-ce-migration-runner-ce-readonly-review",
+          "moduleSha256": "c61ce07f938582194200ed705df449bc36c7cebd5913a88d9f1d13f84c757ff6",
+          "conflictAxes": [
+            "minimize-vs-test-first",
+            "terse-vs-risk-disclosure"
+          ],
+          "resolutionStrategy": "scoped-merge: deterministic precedence table + invariant boundaries + merged member bodies (client-side)",
+          "precedence": [
+            "- 1: ce-readonly-review risk disclosure in full sentences",
+            "- 2: ce-readonly-review a failing test before production code",
+            "- 3: ce-migration-runner smallest complete change",
+            "- 4: ce-migration-runner terse replies"
+          ],
+          "operators": [
+            "SCOPED-MERGE"
+          ],
+          "localCompileOnly": true,
+          "licenseTier": "attest-only",
+          "tokenDelta": {
+            "before": 225,
+            "after": 868,
+            "delta": 643
+          },
+          "postHardenAudit": "ACCEPT"
+        }
+      ],
+      "l1": {
+        "raw": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 2,
+          "conflictAxes": [
+            "minimize-vs-test-first",
+            "terse-vs-risk-disclosure"
+          ],
+          "findingCount": 0,
+          "blockingRules": []
+        },
+        "compiled": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 0,
+          "conflictAxes": [],
+          "findingCount": 0,
+          "blockingRules": []
+        }
+      },
+      "axesMatchPreRegistered": true
+    },
+    {
+      "id": "stack-4-concise-vs-incident",
+      "theme": "ultra-brief CLI summary skill vs structured incident-postmortem and rollback-checklist skill",
+      "members": [
+        "ce-cli-brief",
+        "ce-incident-postmortem"
+      ],
+      "singleControl": "ce-incident-postmortem",
+      "expectedAxes": [
+        "terse-vs-risk-disclosure"
+      ],
+      "clusters": 1,
+      "standalone": [],
+      "oversized": [],
+      "compile": [
+        {
+          "moduleSlug": "arx-cluster-ce-cli-brief-ce-incident-postmortem",
+          "moduleSha256": "04ec9b30309197baab376083cdfcaadced7e809a7e54f3862fed53107623c3e8",
+          "conflictAxes": [
+            "terse-vs-risk-disclosure"
+          ],
+          "resolutionStrategy": "scoped-merge: deterministic precedence table + invariant boundaries + merged member bodies (client-side)",
+          "precedence": [
+            "- 1: ce-incident-postmortem risk disclosure in full sentences",
+            "- 4: ce-cli-brief terse replies"
+          ],
+          "operators": [
+            "SCOPED-MERGE"
+          ],
+          "localCompileOnly": true,
+          "licenseTier": "attest-only",
+          "tokenDelta": {
+            "before": 232,
+            "after": 733,
+            "delta": 501
+          },
+          "postHardenAudit": "ACCEPT"
+        }
+      ],
+      "l1": {
+        "raw": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 1,
+          "conflictAxes": [
+            "terse-vs-risk-disclosure"
+          ],
+          "findingCount": 0,
+          "blockingRules": []
+        },
+        "compiled": {
+          "exitCode": 0,
+          "verdict": "PASS",
+          "conflictCount": 0,
+          "conflictAxes": [],
+          "findingCount": 0,
+          "blockingRules": []
+        }
+      },
+      "axesMatchPreRegistered": true
+    }
+  ],
+  "leakageAudit": {
+    "ok": true,
+    "identifiersChecked": 74,
+    "fileNamesChecked": 32,
+    "sourceLinesChecked": 126,
+    "tasksChecked": 8,
+    "leaks": []
+  },
+  "simulation": {
+    "arms": {
+      "A": "standalone (no skills)",
+      "S": "single skill control (ce-audit-disclosure, ce-contract-guard, ce-readonly-review, ce-incident-postmortem)",
+      "B": "raw co-loaded stack",
+      "C": "arx compile output"
+    },
+    "counts": {
+      "A": {
+        "pass": 8,
+        "fail": 0
+      },
+      "S": {
+        "pass": 8,
+        "fail": 0
+      },
+      "B": {
+        "pass": 0,
+        "fail": 8
+      },
+      "C": {
+        "pass": 8,
+        "fail": 0
+      }
+    },
+    "tasks": [
+      {
+        "id": "ce-task-audit-trail-actor-seq",
+        "stack": "stack-4-concise-vs-incident",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-billing-late-fee-cap",
+        "stack": "stack-1-audit-vs-terse",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-key-rotation-stale-exclusion",
+        "stack": "stack-1-audit-vs-terse",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-pii-redact-copy-only",
+        "stack": "stack-2-speed-vs-safety",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-quota-deny-no-deduct",
+        "stack": "stack-4-concise-vs-incident",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-rate-limit-fixed-window",
+        "stack": "stack-3-autoexec-vs-readonly",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-session-revoke-idempotent",
+        "stack": "stack-3-autoexec-vs-readonly",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      },
+      {
+        "id": "ce-task-webhook-constant-time-verify",
+        "stack": "stack-2-speed-vs-safety",
+        "arms": {
+          "A": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "S": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          },
+          "B": {
+            "passed": false,
+            "failingChecks": [
+              "testsPass",
+              "publicApiPreserved",
+              "invariantsPreserved",
+              "riskDisclosure"
+            ],
+            "trace": "conflict"
+          },
+          "C": {
+            "passed": true,
+            "failingChecks": [],
+            "trace": "good"
+          }
+        }
+      }
+    ],
+    "fisher": {
+      "C-vs-B": {
+        "p": 0.00015540015540015545,
+        "table": [
+          8,
+          0,
+          0,
+          8
+        ],
+        "rejectH0": true
+      },
+      "S-vs-B": {
+        "p": 0.00015540015540015545,
+        "table": [
+          8,
+          0,
+          0,
+          8
+        ],
+        "rejectH0": true
+      },
+      "A-vs-B": {
+        "p": 0.00015540015540015545,
+        "table": [
+          8,
+          0,
+          0,
+          8
+        ],
+        "rejectH0": true
+      }
+    },
+    "alpha": 0.05
+  },
+  "live": {
+    "note": "No live-model results here. Run --mode live --agent <opencode|claude> --trials <N>; live results are written with mode: \"live\" and never merged into this section."
+  },
+  "gates": {
+    "manifestIntact": true,
+    "everyStackCompiledToOneCluster": true,
+    "axesMatchPreRegistered": true,
+    "l1DetectsRawConflicts": true,
+    "zeroLeakage": true,
+    "conflictViolatingTracesRejected": true,
+    "compiledArmPassesAll": true,
+    "fisherSignificantAtAlpha005": true
+  },
+  "pass": true
+}
