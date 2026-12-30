@@ -38,9 +38,9 @@
     "release:smoke": "node scripts/release-smoke.mjs"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "tsx": "^4.23.15",
-    "typescript": "~5.7.3",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "~7.1.2",
     "vitest": "^5.1.2"
   }
 }

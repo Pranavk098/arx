@@ -33,7 +33,7 @@
     "@arx-sec/hardener": "2.1.0",
     "@arx-sec/ir": "2.1.0",
     "@arx-sec/static-gate": "2.1.0",
-    "typescript": "~5.7.3",
+    "typescript": "~7.1.2",
     "zod": "^4.6.7"
   },
   "engines": {

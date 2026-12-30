@@ -32,7 +32,7 @@
     "@arx-sec/control-registry": "2.1.0",
     "@arx-sec/ir": "2.1.0",
     "@arx-sec/verifier-kernel": "2.1.0",
-    "typescript": "~5.7.3"
+    "typescript": "~7.1.2"
   },
   "engines": {
     "node": ">=24"
