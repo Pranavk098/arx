@@ -23,6 +23,12 @@ import { fail, ingestDirs, noSkillsMessage, resolvePath, resolvePolicy, resolveS
 
 type CodeScanReport = Pick<WorkflowScanResult, 'verdict' | 'filesScanned' | 'findings' | 'droppedProofs' | 'elapsedMs' | 'warnings'>;
 
+/** Writes `data` to `filePath`, creating any missing parent directory first. */
+function writeFileEnsuringDir(filePath: string, data: string): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, data);
+}
+
 function renderCodeTable(res: CodeScanReport, inc?: IncrementalScanResult): string {
   const lines: string[] = [
     `ARX Code & Workflow Scan — ${res.verdict} (${res.filesScanned} file(s), ${res.findings.length} grounded finding(s), ${res.droppedProofs.length} dropped, ${res.elapsedMs}ms)`,
@@ -64,7 +70,7 @@ export function emitCompositeCedar(
   const res = generateCompositeCedarPolicy({ repoName: path.basename(repoRoot), findings, allowHosts });
   const check = validateCedarPolicies(res.cedarText);
   if (!check.ok) throw new Error(`composite Cedar policy failed validation: ${check.errors.join('; ')}`);
-  writeFileSync(outPath, res.cedarText);
+  writeFileEnsuringDir(outPath, res.cedarText);
   return { path: outPath, policyCount: res.policyCount, valid: true, ruleIdsCovered: res.ruleIdsCovered };
 }
 
@@ -365,7 +371,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       if (values['emit-suggestions']) {
         const out = resolvePath(io.cwd, values['emit-suggestions']);
         const sug = generateInlinePrSuggestions(targetDir, codeRes.findings);
-        writeFileSync(out, out.toLowerCase().endsWith('.md') ? sug.markdown : `${JSON.stringify(sug, null, 2)}\n`);
+        writeFileEnsuringDir(out, out.toLowerCase().endsWith('.md') ? sug.markdown : `${JSON.stringify(sug, null, 2)}\n`);
       }
       if (values['emit-cedar']) {
         cedarPolicy = emitCompositeCedar(targetDir, codeRes.findings, resolvePath(io.cwd, values['emit-cedar']), values['allow-host'] ?? []);
@@ -374,9 +380,9 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
       return fail(io, (e as Error).message);
     }
     const { graph, ...report } = codeRes;
-    if (values.graph) writeFileSync(resolvePath(io.cwd, values.graph), `${JSON.stringify(graph, null, 2)}\n`);
+    if (values.graph) writeFileEnsuringDir(resolvePath(io.cwd, values.graph), `${JSON.stringify(graph, null, 2)}\n`);
     if (values.sarif) {
-      writeFileSync(resolvePath(io.cwd, values.sarif), `${JSON.stringify(buildWorkflowSarif(codeRes), null, 2)}\n`);
+      writeFileEnsuringDir(resolvePath(io.cwd, values.sarif), `${JSON.stringify(buildWorkflowSarif(codeRes), null, 2)}\n`);
     }
     if (values['gitlab-codequality']) {
       const cqOut = resolvePath(io.cwd, values['gitlab-codequality']);
@@ -400,7 +406,7 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
     const text = values.json
       ? `${JSON.stringify({ ...report, ...(cedarPolicy ? { cedarPolicy } : {}), ...(values.graph ? { graphPath: resolvePath(io.cwd, values.graph) } : {}) }, null, 2)}\n`
       : `${renderCodeTable(codeRes, inc)}${cedarPolicy ? `  Cedar policy: ${cedarPolicy.path} (${cedarPolicy.policyCount} policies, valid)\n` : ''}`;
-    if (values.out) writeFileSync(resolvePath(io.cwd, values.out), text);
+    if (values.out) writeFileEnsuringDir(resolvePath(io.cwd, values.out), text);
     else io.stdout.write(text);
     return codeRes.exitCode;
   }
@@ -422,12 +428,12 @@ export async function scanCommand(args: string[], io: CliIo): Promise<ExitCode> 
 
   if (values.sarif) {
     const sarif = generateSarifReport(result, irs);
-    writeFileSync(resolvePath(io.cwd, values.sarif), `${JSON.stringify(sarif, null, 2)}\n`);
+    writeFileEnsuringDir(resolvePath(io.cwd, values.sarif), `${JSON.stringify(sarif, null, 2)}\n`);
   }
 
   const text = values.json ? `${JSON.stringify(result, null, 2)}\n` : values.markdown ? renderPrComment(result, irs) : renderScanTable(result, irs);
 
-  if (values.out) writeFileSync(resolvePath(io.cwd, values.out), text);
+  if (values.out) writeFileEnsuringDir(resolvePath(io.cwd, values.out), text);
   else io.stdout.write(text);
 
   return result.exitCode;

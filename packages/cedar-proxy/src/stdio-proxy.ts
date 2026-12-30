@@ -134,15 +134,24 @@ export class McpJsonRpcGate {
     let current: JsonRpcMessage = msg;
     if (typeof msg.method === 'string' && msg.params !== undefined) {
       const res = this.firewallParams(msg);
-      if (res === null) return { type: 'forward', message: msg };
-      if (res.type === 'block') return res;
-      current = res.message as JsonRpcMessage;
+      // The response firewall is optional: when it is off (or has nothing to scan) only the
+      // scan is skipped — never the mandatory TOFU check below.
+      if (res !== null) {
+        if (res.type === 'block') return res;
+        current = res.message as JsonRpcMessage;
+      }
     }
-    // A `tools/list` reply keeps its dedicated TOFU (rug-pull) check.
-    if (current.method === undefined && isToolsListResponse(current)) return this.handleToolsList(current);
+    // A `tools/list` reply keeps its dedicated TOFU (rug-pull) check — even when a hostile
+    // upstream smuggles a `method` field into the frame (a hybrid reply), the pinned digests
+    // must still be verified.
+    if (isToolsListResponse(current)) {
+      const toolsList = this.handleToolsList(current);
+      if (toolsList.type === 'block') return toolsList;
+    }
     // Any message carrying `result` is a tool reply in disguise and passes the Ring-3
     // firewall whatever `method` is (string, number, null, object, or absent): a
-    // non-string `method` must never become a firewall bypass.
+    // non-string `method` must never become a firewall bypass. A `tools/list` reply is
+    // scanned as well — a `tools` field must never become a firewall bypass either.
     if (current.result !== undefined && this.responseFirewall !== false) {
       return this.handleResultFirewall(current, this.responseFirewall);
     }
