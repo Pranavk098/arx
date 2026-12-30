@@ -5,3 +5,7 @@ export * from './eval-task.js';
 export * from './delta-scorecard.js';
 export * from './hardening-patch.js';
 export * from './attestation-bundle.js';
+export * from './asset-snapshot.js';
+export * from './scope-decision.js';
+export * from './population-manifest.js';
+export * from './observation-record.js';

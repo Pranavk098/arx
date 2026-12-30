@@ -47,7 +47,7 @@ export const FORBIDDEN_MODULE_RE = /^(?:@aws-sdk\/|@google-cloud\/|@azure\/|@ope
 const SOURCE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.json', '.md', '.rego', '.yaml', '.yml']);
 const CODE_EXT = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx']);
 const TEST_FILE_RE = /\.(test|spec)\.[cm]?[jt]sx?$/;
-const IR_CONTRACT_NAMES = 'CapabilityIR|PolicyPack|EvalTask|DeltaScorecard|HardeningPatch|AttestationBundle';
+const IR_CONTRACT_NAMES = 'CapabilityIR|PolicyPack|EvalTask|DeltaScorecard|HardeningPatch|AttestationBundle|AssetSnapshot|ScopeDecision|PopulationManifest|ObservationRecord';
 const IR_REDEFINITION_RE = new RegExp(
   `\\b(?:(?:const|let|var)\\s+(?:${IR_CONTRACT_NAMES})Schema\\s*=|(?:interface|type)\\s+(?:${IR_CONTRACT_NAMES})\\b\\s*[={<])`,
 );
