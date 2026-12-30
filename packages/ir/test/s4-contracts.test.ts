@@ -171,7 +171,7 @@ const humanConfirmation = {
   signature: {
     algorithm: 'ed25519' as const,
     keyId: H('4'),
-    signatureBase64: 'aHVtYW4',
+    signatureBase64: 'aHVtYW4=',
     signedAt: NOW,
     action: 'arx.scope.human-confirmation.v1' as const,
   },
@@ -286,7 +286,7 @@ const manifestBody = {
     active: 2,
     missing: 1,
     confirmedDeleted: 1,
-    denominator: 3,
+    denominatorAssets: 3,
     inScope: 1,
     outOfScope: 1,
     unknown: 1,
@@ -303,6 +303,22 @@ const manifestBody = {
 };
 
 const manifest = { manifestDigest: scopeDigest('manifest', manifestBody), ...manifestBody };
+
+const decisionA2 = makeDecision(keyA, 'IN_SCOPE', 'MATCHED_APPLICABLE', { requirementId: 'req-access' });
+const decisionB2 = makeDecision(keyB, 'IN_SCOPE', 'MATCHED_APPLICABLE', { requirementId: 'req-access' });
+const decisionC2 = makeDecision(keyC, 'UNKNOWN', 'ASSET_MISSING', { requirementId: 'req-access' });
+const multiRequirementDecisions = [
+  decisionA,
+  decisionB,
+  decisionC,
+  decisionA2,
+  decisionB2,
+  decisionC2,
+].sort((a, b) => {
+  const ka = `${a.assetId}\u0000${a.requirementId}`;
+  const kb = `${b.assetId}\u0000${b.requirementId}`;
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+});
 
 function resealManifest(m: Record<string, any>): Record<string, any> {
   const digests = {
@@ -496,11 +512,115 @@ describe('ScopeDecision & SignedWaiver', () => {
     });
     expect(issues(ScopeDecisionSchema.safeParse(wrongDigest))).toMatch(/ruleTableDigest must match/);
   });
+
+  it('N1: rejects a valid waiver record that is expired or contradictory relative to decidedAt/evaluatedAt', () => {
+    const expired = resealDecision({
+      ...decisionB,
+      waiver: {
+        waiverId: 'waiver-b',
+        status: 'valid',
+        record: { ...waiver, issuedAt: '2026-01-01T00:00:00Z', expiresAt: '2026-02-01T00:00:00Z' },
+      },
+    });
+    expect(issues(ScopeDecisionSchema.safeParse(expired))).toMatch(/must not expire at or before decidedAt/);
+
+    const expiredAtEvaluation = resealDecision({ ...decisionB, evaluatedAt: '2027-07-01T00:00:00Z' });
+    expect(issues(ScopeDecisionSchema.safeParse(expiredAtEvaluation))).toMatch(/must not expire at or before evaluatedAt/);
+
+    const issuedAfterDecision = resealDecision({
+      ...decisionB,
+      waiver: {
+        waiverId: 'waiver-b',
+        status: 'valid',
+        record: { ...waiver, issuedAt: '2026-12-30T00:00:00Z', expiresAt: '2027-01-30T00:00:00Z' },
+      },
+    });
+    expect(issues(ScopeDecisionSchema.safeParse(issuedAfterDecision))).toMatch(/must not be issued after decidedAt/);
+
+    const validEvaluation = resealDecision({ ...decisionB, evaluatedAt: '2027-01-01T00:00:00Z' });
+    expect(issues(ScopeDecisionSchema.safeParse(validEvaluation))).toBe('');
+  });
+
+  it('N2: rejects non-canonical base64 signature strings', () => {
+    for (const bad of ['!!!not base64!!!', 'abc', 'ab=c', 'a b c d', 'YWJj=']) {
+      const r = ScopeDecisionSchema.safeParse(
+        resealDecision({ ...decisionB, exclusionSignature: { ...exclusionSignature, signatureBase64: bad } }),
+      );
+      expect(r.success).toBe(false);
+    }
+    const badWaiverSig = SignedWaiverSchema.safeParse({
+      ...waiver,
+      signature: { ...waiver.signature, signatureBase64: '!!!not base64!!!' },
+    });
+    expect(badWaiverSig.success).toBe(false);
+  });
 });
 
 describe('PopulationManifest', () => {
   it('accepts a valid manifest with D = S ⊎ O ⊎ U and zero unsigned exclusions', () => {
     expect(issues(PopulationManifestSchema.safeParse(manifest))).toBe('');
+  });
+
+  it('accepts a multi-requirement manifest (3 assets × 2 requirements) with per-requirement S_r ⊎ O_r ⊎ U_r = D', () => {
+    const multi = resealManifest({
+      ...manifest,
+      scopeDecisions: multiRequirementDecisions,
+      counts: {
+        ...manifest.counts,
+        denominatorAssets: 3,
+        inScope: 3,
+        outOfScope: 1,
+        unknown: 2,
+      },
+      scopeCompleteness: (3 + 1) / 6,
+    });
+    expect(issues(PopulationManifestSchema.safeParse(multi))).toBe('');
+  });
+
+  it('rejects a multi-requirement manifest where requirement 2 omits one asset from D', () => {
+    const missingAccessC = multiRequirementDecisions.filter(
+      (d) => !(d.assetId === aid(keyC) && d.requirementId === 'req-access'),
+    );
+    const broken = resealManifest({
+      ...manifest,
+      scopeDecisions: missingAccessC,
+      counts: {
+        ...manifest.counts,
+        denominatorAssets: 3,
+        inScope: 3,
+        outOfScope: 1,
+        unknown: 1,
+      },
+      scopeCompleteness: (3 + 1) / 5,
+    });
+    const r = PopulationManifestSchema.safeParse(broken);
+    expect(r.success).toBe(false);
+    expect(issues(r)).toMatch(/requirement "req-access" partitions must cover D exactly once|must belong to exactly one/);
+  });
+
+  it('rejects duplicate (assetId, requirementId) scope decisions', () => {
+    const duplicate = resealDecision({ ...decisionA });
+    const decisions = [...multiRequirementDecisions, duplicate].sort((a, b) => {
+      const ka = `${a.assetId}\u0000${a.requirementId}`;
+      const kb = `${b.assetId}\u0000${b.requirementId}`;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    const r = PopulationManifestSchema.safeParse(
+      resealManifest({
+        ...manifest,
+        scopeDecisions: decisions,
+        counts: {
+          ...manifest.counts,
+          denominatorAssets: 3,
+          inScope: 4,
+          outOfScope: 1,
+          unknown: 2,
+        },
+        scopeCompleteness: (4 + 1) / 7,
+      }),
+    );
+    expect(r.success).toBe(false);
+    expect(issues(r)).toMatch(/strictly ascending and unique by \(assetId, requirementId\)|more than one IN_SCOPE partition entry/);
   });
 
   it('rejects tampered counts, scopeCompleteness, digests and manifestDigest', () => {
@@ -586,6 +706,19 @@ describe('ObservationRecord', () => {
       provenance: { ...observationBody.provenance, kind: 'external-validator' },
     });
     expect(issues(ObservationRecordSchema.safeParse(external))).toMatch(/third-party-observation/);
+  });
+
+  it('N3: rejects arx-generated provenance kinds claiming third-party provenance', () => {
+    for (const kind of ['arx-static', 'arx-behavioral', 'arx-runtime'] as const) {
+      const r = ObservationRecordSchema.safeParse(
+        resealObservation({
+          ...observationBody,
+          provenance: { ...observationBody.provenance, kind, claim: 'third-party-observation' },
+        }),
+      );
+      expect(r.success).toBe(false);
+      expect(issues(r)).toMatch(/cannot claim third-party-observation/);
+    }
   });
 
   it('never allows UNKNOWN applicability to collapse to PASS', () => {

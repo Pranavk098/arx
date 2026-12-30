@@ -102,6 +102,9 @@ export const ObservationRecordSchema = z
     if (o.provenance.kind === 'external-validator' && o.provenance.claim !== 'third-party-observation') {
       issue(['provenance', 'claim'], 'external-validator provenance must declare third-party-observation');
     }
+    if (o.provenance.kind !== 'external-validator' && o.provenance.claim === 'third-party-observation') {
+      issue(['provenance', 'claim'], 'arx-generated provenance kinds cannot claim third-party-observation');
+    }
     if (o.value === 'EXCEPTION' && (o.exception === null || o.supersedesObservationId === null)) {
       issue(
         ['exception'],

@@ -38,11 +38,13 @@ export const ScopeReasonCodeSchema = z.enum([
   'ASSET_MISSING',
 ]);
 
+const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 export const Ed25519SignatureSchema = z
   .object({
     algorithm: z.literal('ed25519'),
     keyId: Sha256HexSchema,
-    signatureBase64: z.string().min(1),
+    signatureBase64: z.string().min(1).regex(CANONICAL_BASE64_RE, 'expected canonical base64'),
     signedAt: IsoDateTimeSchema,
   })
   .strict();
@@ -121,6 +123,7 @@ export const ScopeDecisionSchema = z
       })
       .strict(),
     decidedAt: IsoDateTimeSchema,
+    evaluatedAt: IsoDateTimeSchema.optional(),
     waiver: ScopeDecisionWaiverSchema.nullable(),
     exclusionSignature: Ed25519SignatureSchema.extend({
       action: z.literal('arx.scope.exclusion.v1'),
@@ -151,19 +154,43 @@ export const ScopeDecisionSchema = z
       issue(['decisionId'], 'decisionId does not match canonical decision content');
     }
 
+    const validWaiver = d.waiver?.status === 'valid';
     if (d.value === 'OUT_OF_SCOPE') {
       if (d.exclusionSignature === null) {
         issue(['exclusionSignature'], 'OUT_OF_SCOPE requires a signed exclusion signature (zero unsigned exclusions)');
       }
-      const validWaiver = d.waiver?.status === 'valid';
       if (!validWaiver && d.humanConfirmation === null) {
         issue(['waiver'], 'OUT_OF_SCOPE requires a valid signed waiver or human confirmation');
       }
-      if (validWaiver && d.waiver?.record === undefined) {
+    } else if (d.exclusionSignature !== null) {
+      issue(['exclusionSignature'], 'exclusionSignature is permitted only for OUT_OF_SCOPE decisions');
+    }
+
+    if (validWaiver) {
+      if (d.waiver?.record === undefined) {
         issue(['waiver', 'record'], 'a valid waiver must carry its SignedWaiver record');
-      }
-      if (validWaiver && d.waiver?.record !== undefined) {
+      } else {
         const record = d.waiver.record;
+        const issued = Date.parse(record.issuedAt);
+        const expires = Date.parse(record.expiresAt);
+        if (!(expires > issued)) {
+          issue(['waiver', 'record', 'expiresAt'], 'valid waiver record must not expire before it is issued');
+        }
+        if (!(expires > Date.parse(d.decidedAt))) {
+          issue(['waiver', 'record', 'expiresAt'], 'valid waiver record must not expire at or before decidedAt');
+        }
+        if (issued > Date.parse(d.decidedAt)) {
+          issue(['waiver', 'record', 'issuedAt'], 'valid waiver record must not be issued after decidedAt');
+        }
+        if (d.evaluatedAt !== undefined) {
+          const evaluated = Date.parse(d.evaluatedAt);
+          if (!(expires > evaluated)) {
+            issue(['waiver', 'record', 'expiresAt'], 'valid waiver record must not expire at or before evaluatedAt');
+          }
+          if (issued > evaluated) {
+            issue(['waiver', 'record', 'issuedAt'], 'valid waiver record must not be issued after evaluatedAt');
+          }
+        }
         if (record.ruleTableDigest !== d.ruleTable.digest) {
           issue(['waiver', 'record', 'ruleTableDigest'], 'waiver ruleTableDigest must match decision ruleTable digest');
         }
@@ -173,10 +200,6 @@ export const ScopeDecisionSchema = z
         if (!record.requirementIds.includes(d.requirementId)) {
           issue(['waiver', 'record', 'requirementIds'], 'waiver requirementIds must include the decision requirementId');
         }
-      }
-    } else {
-      if (d.exclusionSignature !== null) {
-        issue(['exclusionSignature'], 'exclusionSignature is permitted only for OUT_OF_SCOPE decisions');
       }
     }
   });

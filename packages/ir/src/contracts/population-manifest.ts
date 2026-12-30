@@ -1,8 +1,11 @@
 /**
  * Contract 9/10 — PopulationManifest v0.1 (ADR-0007, I-4).
- * Canonical full-snapshot population ledger. `D = active ∪ missing` and
- * `D = S ⊎ O ⊎ U` (pairwise disjoint, exact cardinality), with zero unsigned exclusions,
- * recomputed counts/digests, and the fixed empirical-evidence disclaimer.
+ * Canonical full-snapshot population ledger. `D = active ∪ missing` (`denominatorAssets`);
+ * for every distinct requirementId, `D = S_r ⊎ O_r ⊎ U_r` (pairwise disjoint, exact
+ * cardinality), while `counts.inScope/outOfScope/unknown` roll up per-decision totals
+ * across all requirements (`inScope + outOfScope + unknown === scopeDecisions.length ===
+ * denominatorAssets × requirementCount`), with zero unsigned exclusions, recomputed
+ * counts/digests, and the fixed empirical-evidence disclaimer.
  */
 import { z } from 'zod';
 import {
@@ -68,7 +71,7 @@ export const ManifestCountsSchema = z
     active: CountSchema,
     missing: CountSchema,
     confirmedDeleted: CountSchema,
-    denominator: CountSchema,
+    denominatorAssets: CountSchema,
     inScope: CountSchema,
     outOfScope: CountSchema,
     unknown: CountSchema,
@@ -164,11 +167,11 @@ export const PopulationManifestSchema = z
     const missingCount = m.assets.filter((a) => a.status === 'missing').length;
     if (rawCounts.active !== activeCount) issue(['counts', 'active'], 'active must match assets with status active');
     if (rawCounts.missing !== missingCount) issue(['counts', 'missing'], 'missing must match assets with status missing');
-    if (rawCounts.denominator !== m.assets.length) {
-      issue(['counts', 'denominator'], 'denominator must equal assets.length (D = active ∪ missing)');
+    if (rawCounts.denominatorAssets !== m.assets.length) {
+      issue(['counts', 'denominatorAssets'], 'denominatorAssets must equal assets.length (D = active ∪ missing)');
     }
-    if (rawCounts.denominator !== rawCounts.active + rawCounts.missing) {
-      issue(['counts', 'denominator'], 'denominator must equal active + missing');
+    if (rawCounts.denominatorAssets !== rawCounts.active + rawCounts.missing) {
+      issue(['counts', 'denominatorAssets'], 'denominatorAssets must equal active + missing');
     }
 
     const confirmedDeleted = m.tombstoneRegister.filter((t) => t.status === 'confirmed_deleted');
@@ -191,13 +194,19 @@ export const PopulationManifestSchema = z
       }
     }
 
-    const inScopeIds = new Set<string>();
-    const outOfScopeIds = new Set<string>();
-    const unknownIds = new Set<string>();
+    type RequirementPartition = {
+      inScopeIds: Set<string>;
+      outOfScopeIds: Set<string>;
+      unknownIds: Set<string>;
+      inScope: number;
+      outOfScope: number;
+      unknown: number;
+      total: number;
+    };
+    const perRequirement = new Map<string, RequirementPartition>();
     let inScopeDecisions = 0;
     let outOfScopeDecisions = 0;
     let unknownDecisions = 0;
-    const perRequirement = new Map<string, { inScope: number; outOfScope: number; unknown: number; total: number }>();
 
     for (let i = 0; i < m.scopeDecisions.length; i += 1) {
       const d = m.scopeDecisions[i] as (typeof m.scopeDecisions)[number];
@@ -207,53 +216,82 @@ export const PopulationManifestSchema = z
       if (d.snapshotDigest !== m.snapshotDigest) {
         issue(['scopeDecisions', i, 'snapshotDigest'], 'scope decision snapshotDigest must match manifest snapshotDigest');
       }
-      const group = perRequirement.get(d.requirementId) ?? { inScope: 0, outOfScope: 0, unknown: 0, total: 0 };
+      let group = perRequirement.get(d.requirementId);
+      if (group === undefined) {
+        group = {
+          inScopeIds: new Set<string>(),
+          outOfScopeIds: new Set<string>(),
+          unknownIds: new Set<string>(),
+          inScope: 0,
+          outOfScope: 0,
+          unknown: 0,
+          total: 0,
+        };
+        perRequirement.set(d.requirementId, group);
+      }
       group.total += 1;
       if (d.value === 'IN_SCOPE') {
         inScopeDecisions += 1;
         group.inScope += 1;
-        if (inScopeIds.has(d.assetId)) {
-          issue(['scopeDecisions', i, 'assetId'], 'asset appears in more than one IN_SCOPE partition entry');
+        if (group.inScopeIds.has(d.assetId)) {
+          issue(
+            ['scopeDecisions', i, 'assetId'],
+            `asset appears in more than one IN_SCOPE partition entry for requirement "${d.requirementId}"`,
+          );
         }
-        inScopeIds.add(d.assetId);
+        group.inScopeIds.add(d.assetId);
       } else if (d.value === 'OUT_OF_SCOPE') {
         outOfScopeDecisions += 1;
         group.outOfScope += 1;
-        if (outOfScopeIds.has(d.assetId)) {
-          issue(['scopeDecisions', i, 'assetId'], 'asset appears in more than one OUT_OF_SCOPE partition entry');
+        if (group.outOfScopeIds.has(d.assetId)) {
+          issue(
+            ['scopeDecisions', i, 'assetId'],
+            `asset appears in more than one OUT_OF_SCOPE partition entry for requirement "${d.requirementId}"`,
+          );
         }
-        outOfScopeIds.add(d.assetId);
+        group.outOfScopeIds.add(d.assetId);
       } else {
         unknownDecisions += 1;
         group.unknown += 1;
-        if (unknownIds.has(d.assetId)) {
-          issue(['scopeDecisions', i, 'assetId'], 'asset appears in more than one UNKNOWN partition entry');
+        if (group.unknownIds.has(d.assetId)) {
+          issue(
+            ['scopeDecisions', i, 'assetId'],
+            `asset appears in more than one UNKNOWN partition entry for requirement "${d.requirementId}"`,
+          );
         }
-        unknownIds.add(d.assetId);
+        group.unknownIds.add(d.assetId);
       }
-      perRequirement.set(d.requirementId, group);
     }
 
+    if (assetIds.size > 0 && perRequirement.size === 0) {
+      issue(['scopeDecisions'], 'assets in D require at least one requirement scope decision');
+    }
     for (const [requirementId, group] of perRequirement) {
-      if (group.inScope + group.outOfScope + group.unknown !== rawCounts.denominator || group.total !== rawCounts.denominator) {
+      if (
+        group.total !== rawCounts.denominatorAssets ||
+        group.inScope + group.outOfScope + group.unknown !== rawCounts.denominatorAssets
+      ) {
         issue(
           ['scopeDecisions'],
-          `requirement "${requirementId}" partitions must cover D exactly once (S ⊎ O ⊎ U = denominator)`,
+          `requirement "${requirementId}" partitions must cover D exactly once (S ⊎ O ⊎ U = denominatorAssets)`,
         );
       }
-    }
-
-    for (const id of assetIds) {
-      const inPartition = Number(inScopeIds.has(id)) + Number(outOfScopeIds.has(id)) + Number(unknownIds.has(id));
-      if (inPartition !== 1) {
-        issue(['scopeDecisions'], `asset ${id} must belong to exactly one of IN_SCOPE, OUT_OF_SCOPE, UNKNOWN`);
+      for (const id of assetIds) {
+        const inPartition =
+          Number(group.inScopeIds.has(id)) + Number(group.outOfScopeIds.has(id)) + Number(group.unknownIds.has(id));
+        if (inPartition !== 1) {
+          issue(
+            ['scopeDecisions'],
+            `asset ${id} must belong to exactly one of IN_SCOPE, OUT_OF_SCOPE, UNKNOWN for requirement "${requirementId}"`,
+          );
+        }
       }
-    }
-    if (
-      inScopeIds.size + outOfScopeIds.size + unknownIds.size !==
-      new Set([...inScopeIds, ...outOfScopeIds, ...unknownIds]).size
-    ) {
-      issue(['scopeDecisions'], 'S, O, U partitions must be pairwise disjoint');
+      if (
+        group.inScopeIds.size + group.outOfScopeIds.size + group.unknownIds.size !==
+        new Set([...group.inScopeIds, ...group.outOfScopeIds, ...group.unknownIds]).size
+      ) {
+        issue(['scopeDecisions'], `S, O, U partitions must be pairwise disjoint for requirement "${requirementId}"`);
+      }
     }
 
     if (rawCounts.inScope !== inScopeDecisions) issue(['counts', 'inScope'], 'inScope must match IN_SCOPE decisions');
@@ -261,8 +299,14 @@ export const PopulationManifestSchema = z
       issue(['counts', 'outOfScope'], 'outOfScope must match OUT_OF_SCOPE decisions');
     }
     if (rawCounts.unknown !== unknownDecisions) issue(['counts', 'unknown'], 'unknown must match UNKNOWN decisions');
-    if (rawCounts.denominator !== rawCounts.inScope + rawCounts.outOfScope + rawCounts.unknown) {
-      issue(['counts', 'denominator'], 'D = S ⊎ O ⊎ U: denominator must equal inScope + outOfScope + unknown');
+    if (rawCounts.inScope + rawCounts.outOfScope + rawCounts.unknown !== m.scopeDecisions.length) {
+      issue(['counts'], 'inScope + outOfScope + unknown must equal scopeDecisions.length');
+    }
+    if (m.scopeDecisions.length !== rawCounts.denominatorAssets * perRequirement.size) {
+      issue(
+        ['scopeDecisions'],
+        'scopeDecisions.length must equal denominatorAssets × requirementCount (every asset decided once per requirement)',
+      );
     }
 
     const unsigned = m.scopeDecisions.filter((d) => d.value === 'OUT_OF_SCOPE' && d.exclusionSignature === null).length;
@@ -271,9 +315,14 @@ export const PopulationManifestSchema = z
     }
 
     const expectedCompleteness =
-      rawCounts.denominator === 0 ? 1 : (rawCounts.inScope + rawCounts.outOfScope) / rawCounts.denominator;
+      m.scopeDecisions.length === 0
+        ? 1
+        : (rawCounts.inScope + rawCounts.outOfScope) / m.scopeDecisions.length;
     if (m.scopeCompleteness !== expectedCompleteness) {
-      issue(['scopeCompleteness'], 'scopeCompleteness must equal (inScope + outOfScope) / denominator (or 1 when D = 0)');
+      issue(
+        ['scopeCompleteness'],
+        'scopeCompleteness must equal (inScope + outOfScope) / scopeDecisions.length (or 1 when there are no decisions)',
+      );
     }
 
     if (m.digests.assets !== scopeDigest('assets', m.assets)) {
