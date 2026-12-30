@@ -195,6 +195,19 @@ describe('exclusion and human-confirmation signing', () => {
     const noRole = storeWith(entryFor(reviewerKeys.publicKeyPem, reviewerKeys.keyId, ['approver']));
     expect(verifyHumanConfirmation(payload, confirmation, noRole, { now: NOW })).toBe(false);
   });
+
+  it('rejects a future-dated confirmedAt beyond the skew window even when signedAt is in bounds', () => {
+    const store = storeWith(entryFor(reviewerKeys.publicKeyPem, reviewerKeys.keyId, ['reviewer']));
+    const oneYear = new Date(Date.parse(NOW) + 365 * 24 * 60 * 60 * 1000).toISOString();
+    const farPayload = { ...confirmationPayload(), confirmedAt: oneYear };
+    const farConfirmation = signHumanConfirmation(farPayload, reviewerKeys.privateKeyPem, { signedAt: NOW });
+    expect(verifyHumanConfirmation(farPayload, farConfirmation, store, { now: NOW })).toBe(false);
+    // within skew on both timestamps still verifies
+    const within = new Date(Date.parse(NOW) + MAX_FUTURE_SKEW_MS - 1000).toISOString();
+    const okPayload = { ...confirmationPayload(), confirmedAt: within };
+    const ok = signHumanConfirmation(okPayload, reviewerKeys.privateKeyPem, { signedAt: within });
+    expect(verifyHumanConfirmation(okPayload, ok, store, { now: NOW })).toBe(true);
+  });
 });
 
 describe('rule table signing', () => {

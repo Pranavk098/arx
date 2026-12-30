@@ -404,6 +404,10 @@ export function evaluateApplicability(input: EvaluateApplicabilityInput): ScopeD
   // 8. Pure rule evaluation outcomes.
   if (hasApplicable && hasNotApplicable) return emit('UNKNOWN', 'CONFLICTING_RULES', trace, ruleOpts);
   if (hasApplicable) return emit('IN_SCOPE', 'MATCHED_APPLICABLE', trace, ruleOpts);
+  // Strong Kleene: an UNKNOWN sibling rule could resolve to a TRUE conflict, so excluding here would fail open (L-021).
+  if (hasNotApplicable && hasUnknown) {
+    return emit('UNKNOWN', hasConflictFact ? 'FACT_CONFLICT' : 'MISSING_FACTS', trace, ruleOpts);
+  }
   if (hasNotApplicable) {
     const confirmation = input.humanConfirmation ?? null;
     const confirmationPayload = {

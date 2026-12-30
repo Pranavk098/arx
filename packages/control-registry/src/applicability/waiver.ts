@@ -279,6 +279,9 @@ export function verifyHumanConfirmation(
   const parsedConfirmation = HumanConfirmationSchema.safeParse(confirmation);
   if (!parsedPayload.success || !parsedConfirmation.success) return false;
   if (canonicalJson(parsedConfirmation.data.payload) !== canonicalJson(parsedPayload.data)) return false;
+  // Same future-skew bound as signature.signedAt: a confirmation cannot be dated ahead of `now`.
+  const confirmedAtMs = Date.parse(parsedPayload.data.confirmedAt);
+  if (!Number.isFinite(confirmedAtMs) || confirmedAtMs - Date.parse(opts.now) > MAX_FUTURE_SKEW_MS) return false;
   return verifySignature(
     signedBytes('humanConfirmation', parsedPayload.data),
     parsedConfirmation.data.signature,

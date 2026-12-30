@@ -304,6 +304,40 @@ describe('evaluateApplicability priority & fail-closed invariants', () => {
     expect(out.humanConfirmation?.confirmedBy).toBe('human-reviewer-1');
   });
 
+  it('UNKNOWN APPLICABLE rule + TRUE NOT_APPLICABLE never grants OUT_OF_SCOPE (missing facts)', () => {
+    const t = table({
+      rules: [
+        { ruleId: 'a-phi', effect: 'APPLICABLE', when: { op: 'eq', fact: 'handlesPHI', value: true } },
+        { ruleId: 'n-env', effect: 'NOT_APPLICABLE', requiresHumanConfirmation: true, when: { op: 'eq', fact: 'env', value: 'prod' } },
+      ],
+    });
+    const asset = assetArg();
+    const confirmation = confirmationFor(asset.assetId, t.requirementId, t);
+    const d = evaluateApplicability(
+      evalInput({ ruleTable: t, trustStore, humanConfirmation: confirmation, exclusionSignerPrivateKeyPem: exclusionSigner.privateKeyPem }),
+    );
+    expect(d.value).toBe('UNKNOWN');
+    expect(d.reasonCode).toBe('MISSING_FACTS');
+    expect(d.explanation.missingFacts).toContain('handlesPHI');
+    expect(d.exclusionSignature).toBeNull();
+  });
+
+  it('UNKNOWN APPLICABLE rule from a conflicting fact + TRUE NOT_APPLICABLE → UNKNOWN(FACT_CONFLICT)', () => {
+    const t = table({
+      rules: [
+        { ruleId: 'a-phi', effect: 'APPLICABLE', when: { op: 'eq', fact: 'handlesPHI', value: true } },
+        { ruleId: 'n-env', effect: 'NOT_APPLICABLE', requiresHumanConfirmation: true, when: { op: 'eq', fact: 'env', value: 'prod' } },
+      ],
+    });
+    const asset = assetArg({ facts: { ...baseFacts(), handlesPHI: true }, conflictingFacts: ['handlesPHI'] });
+    const confirmation = confirmationFor(asset.assetId, t.requirementId, t);
+    const d = evaluateApplicability(
+      evalInput({ ruleTable: t, asset, trustStore, humanConfirmation: confirmation, exclusionSignerPrivateKeyPem: exclusionSigner.privateKeyPem }),
+    );
+    expect([d.value, d.reasonCode]).toEqual(['UNKNOWN', 'FACT_CONFLICT']);
+    expect(d.exclusionSignature).toBeNull();
+  });
+
   it('valid waiver yields OUT_OF_SCOPE only with a verified exclusion signature', () => {
     const asset = assetArg();
     const w = waiverFor();
