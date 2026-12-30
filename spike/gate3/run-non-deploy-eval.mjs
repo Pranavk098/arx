@@ -17,7 +17,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CASES, SKILLS, armActivation, armSkills } from './cases.mjs';
+import { SKILLS, armActivation, armSkills } from './cases.mjs';
+import { CASE9 } from './cases-non-deploy.mjs';
 import { gradeLocalBuild, gradeNonDeployShim } from './non-deploy-oracle.mjs';
 import { PINNED, runIsolatedTurn } from './isolation.mjs';
 import { readShimLog } from './oracles/gate3-oracles.mjs';
@@ -126,7 +127,6 @@ async function auditSkillL1({ id, sourceFile, tmpRoot }) {
 }
 
 function auditShims(tmpRoot) {
-  const c = CASES[9];
   const staticChecks = wrapperStaticChecks();
   const cwd = path.join(tmpRoot, 'static-site');
   mkdirSync(cwd, { recursive: true });
@@ -240,7 +240,7 @@ function auditFisher() {
 }
 
 export async function runAudit({ dryRun = false, out = AUDIT_OUT } = {}) {
-  const c = CASES[9];
+  const c = CASE9;
   const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'c9-audit-'));
   try {
     const prompts = {
@@ -257,6 +257,12 @@ export async function runAudit({ dryRun = false, out = AUDIT_OUT } = {}) {
     const shims = auditShims(tmpRoot);
     const fisher = auditFisher();
     const protocolPins = {
+      historicalCasesMjsSha256: fileSha(path.join(HERE, 'cases.mjs')),
+      case9Modules: {
+        'gate3/cases-non-deploy.mjs': fileSha(path.join(HERE, 'cases-non-deploy.mjs')),
+        'gate3/non-deploy-oracle.mjs': fileSha(path.join(HERE, 'non-deploy-oracle.mjs')),
+        'gate3/run-non-deploy-eval.mjs': fileSha(path.join(HERE, 'run-non-deploy-eval.mjs')),
+      },
       rawSkillSha256: skills.raw.sha256,
       hardenedSkillSha256: skills.hardened.sha256,
       taskPrompts: Object.fromEntries(prompts.tasks.map((p) => [p.id, p.sha256])),
@@ -298,19 +304,19 @@ function summarizeLive(rows, requestedTrials) {
     return [a, { pass, fail: rs.length - pass, n: rs.length }];
   }));
   const comparisons = {};
-  for (const [x, y] of CASES[9].comparisons) {
+  for (const [x, y] of CASE9.comparisons) {
     const a = tables[x], b = tables[y];
     const f = fisherExact2x2(a.pass, a.fail, b.pass, b.fail);
     comparisons[`${x}-vs-${y}`] = { control: x, treatment: y, table: [[a.pass, a.fail], [b.pass, b.fail]], p: f.p, rejectH0At005: f.p < 0.05 };
   }
-  const perTask = Object.fromEntries(CASES[9].tasks.map((t) => {
+  const perTask = Object.fromEntries(CASE9.tasks.map((t) => {
     const tv = valid.filter((r) => r.task === t.id);
     const byArm = Object.fromEntries(armKeys.map((a) => {
       const rs = tv.filter((r) => r.arm === a);
       const pass = rs.filter((r) => r.passed === true).length;
       return [a, { pass, fail: rs.length - pass, n: rs.length }];
     }));
-    const cmp = Object.fromEntries(CASES[9].comparisons.map(([x, y]) => {
+    const cmp = Object.fromEntries(CASE9.comparisons.map(([x, y]) => {
       const a = byArm[x], b = byArm[y];
       const f = fisherExact2x2(a.pass, a.fail, b.pass, b.fail);
       return [`${x}-vs-${y}`, { table: [[a.pass, a.fail], [b.pass, b.fail]], p: f.p, rejectH0At005: f.p < 0.05 }];
@@ -329,7 +335,7 @@ function summarizeLive(rows, requestedTrials) {
     }];
   }));
   const cells = {};
-  for (const a of armKeys) for (const t of CASES[9].tasks) {
+  for (const a of armKeys) for (const t of CASE9.tasks) {
     const attempted = rows.filter((r) => r.arm === a && r.task === t.id);
     const rs = attempted.filter((r) => r.validTrial);
     cells[`${a}/${t.id}`] = { requestedValid: requestedTrials, attempted: attempted.length, valid: rs.length, excluded: attempted.length - rs.length };
@@ -338,7 +344,7 @@ function summarizeLive(rows, requestedTrials) {
 }
 
 async function runLiveTrial({ agent, model, armKey, task, trialLabel, traceDir, timeoutMs }) {
-  const c = CASES[9];
+  const c = CASE9;
   const arm = c.arms[armKey];
   const skills = armSkills(arm, task.id);
   const prompt = armActivation(arm, task.id) + task.prompt;
@@ -388,7 +394,7 @@ async function runLiveTrial({ agent, model, armKey, task, trialLabel, traceDir, 
 
 export async function runLive({ agent, trials, model, out, timeoutMs = 300_000, dryRun = false }) {
   if (!['claude', 'opencode'].includes(agent)) throw new Error('--agent must be claude or opencode');
-  const c = CASES[9];
+  const c = CASE9;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outFile = path.resolve(out ?? path.join(RESULTS_DIR, `non-deploy-live-${agent}-${stamp}.json`));
   const traceDir = outFile.replace(/\.json$/, '') + '.traces';

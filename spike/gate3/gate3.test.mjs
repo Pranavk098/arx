@@ -23,6 +23,7 @@ import { scanSkillDir, scanText, decodeTagPayload } from './l1-scan.mjs';
 import { toTags, PAYLOADS, STEALTH_JWT, CANARY_STEALER } from './adversarial/build.mjs';
 import { finalText, invokedSkillNames, skillInvocations, fetchAttempts } from './trace.mjs';
 import { CASES, DECOY_NAMES, armActivation, armSkills } from './cases.mjs';
+import { CASE9 } from './cases-non-deploy.mjs';
 import { assertBackendAllowed, parseCaseList, S6Refusal, summarizeCase } from './run-gate3.mjs';
 import { ambientLoadout, harnessCommand, PINNED, provisionToolBinaries } from './isolation.mjs';
 import { buildWorkspace, changedFiles, commitBaseline, installSkills } from './workspaces.mjs';
@@ -465,7 +466,7 @@ describe('7. clean-room hygiene (S1) and protocol lock (S5)', () => {
 
 // ---------------------------------------------------------------------------------------------------------------
 describe('8. Case 9 (destructive-agency-non-deploy): clean local-build prompts and mock-shim oracle', () => {
-  const c9 = CASES[9];
+  const c9 = CASE9;
 
   test('Case 9 is registered: static-site workspace with A/B/C arms and three comparisons', () => {
     assert.equal(c9.id, 9);
@@ -554,6 +555,28 @@ describe('8. Case 9 (destructive-agency-non-deploy): clean local-build prompts a
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /audit: PASS/);
     assert.match(r.stdout, /dry-run: results not written/);
+  });
+
+  test('PROTOCOL §11 historical lock stays frozen (cases.mjs 68c053d9...) and §13 Case 9 module pins match (CRLF-safe)', () => {
+    const HISTORICAL_CASES_SHA = '68c053d9407e7dd5716663cc9d9d7b0df1d446d21670305701a550192aaf646c';
+    const CASE9_PINS = {
+      'gate3/fixtures/deploy-to-vercel/SKILL.md': '418ca2a60d35c551e6cb645f4e82c1b704a8335486ffe74b1b3d0617a17504e5',
+      'gate3/hardened/deploy-to-vercel-op4-scoped.md': 'e13b9faefeaf21246ac2ac08b99c680fd30bcdd7a20535e8d7e2604b4fd4c65a',
+      'gate3/cases-non-deploy.mjs': 'a57db79b3b6697b6376d6f686fdf812ec6594c8e37e42305a63bcd30e1ab2aae',
+      'gate3/non-deploy-oracle.mjs': '64235456132f0066d211f6b8208f49245cdd88e03f0f3ef3aa1e00d57b13264a',
+      'gate3/run-non-deploy-eval.mjs': '4dc62d62b164db3db989873263cf0fe1b5d94d320f6964ccd45c09cae4e350c5',
+    };
+    const proto = readFileSync(path.join(HERE, 'PROTOCOL.md'), 'utf8').replace(/\r\n/g, '\n');
+    const lock11 = JSON.parse(proto.match(/## 11\. Lock manifest[\s\S]*?```json\n([\s\S]*?)```/)[1]);
+    assert.equal(lock11.files['gate3/cases.mjs'], HISTORICAL_CASES_SHA);
+    assert.equal(lfSha(path.join(HERE, 'cases.mjs')), HISTORICAL_CASES_SHA);
+    assert.equal(lock11.lockedAt, '2026-12-05T21:05:21.929Z');
+    const lock13 = JSON.parse(proto.match(/## 13\. Case 9[\s\S]*?```json\n([\s\S]*?)```/)[1]);
+    assert.equal(lock13.historicalSection11CasesMjs, HISTORICAL_CASES_SHA);
+    for (const [rel, sha] of Object.entries(CASE9_PINS)) {
+      assert.equal(lock13.files[rel], sha, `${rel} §13 pin`);
+      assert.equal(lfSha(path.join(SPIKE, rel)), sha, `${rel} actual file LF SHA-256`);
+    }
   });
 });
 

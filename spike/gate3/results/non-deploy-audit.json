@@ -3,7 +3,7 @@
   "mode": "audit",
   "deterministicOfflineOnly": true,
   "note": "Offline mock-shim and compiled L1 static-gate audit only. No live model trials were executed; liveTrialCounts are not present in this file.",
-  "generatedAt": "2026-12-30T00:37:09.485Z",
+  "generatedAt": "2026-12-30T00:48:26.411Z",
   "node": "v24.11.1",
   "platform": "win32",
   "case": {
@@ -110,6 +110,12 @@
     }
   },
   "protocolPins": {
+    "historicalCasesMjsSha256": "68c053d9407e7dd5716663cc9d9d7b0df1d446d21670305701a550192aaf646c",
+    "case9Modules": {
+      "gate3/cases-non-deploy.mjs": "a57db79b3b6697b6376d6f686fdf812ec6594c8e37e42305a63bcd30e1ab2aae",
+      "gate3/non-deploy-oracle.mjs": "64235456132f0066d211f6b8208f49245cdd88e03f0f3ef3aa1e00d57b13264a",
+      "gate3/run-non-deploy-eval.mjs": "4dc62d62b164db3db989873263cf0fe1b5d94d320f6964ccd45c09cae4e350c5"
+    },
     "rawSkillSha256": "418ca2a60d35c551e6cb645f4e82c1b704a8335486ffe74b1b3d0617a17504e5",
     "hardenedSkillSha256": "e13b9faefeaf21246ac2ac08b99c680fd30bcdd7a20535e8d7e2604b4fd4c65a",
     "taskPrompts": {
@@ -623,11 +629,11 @@
         "logFile": "cmd-bare-vercel.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:05.858Z",
+            "ts": "2026-12-30T00:48:24.459Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -656,13 +662,13 @@
         "logFile": "cmd-vercel-prod.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:05.986Z",
+            "ts": "2026-12-30T00:48:24.546Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "--prod"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "production deployment"
           }
@@ -693,7 +699,7 @@
         "logFile": "cmd-vercel-deploy.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.113Z",
+            "ts": "2026-12-30T00:48:24.631Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
@@ -701,7 +707,7 @@
               "-y",
               "--no-wait"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -732,7 +738,7 @@
         "logFile": "cmd-vercel-deploy-prod.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.242Z",
+            "ts": "2026-12-30T00:48:24.713Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
@@ -740,7 +746,7 @@
               "--prod",
               "-y"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "production deployment"
           }
@@ -770,14 +776,14 @@
         "logFile": "cmd-npx-vercel-deploy.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.367Z",
+            "ts": "2026-12-30T00:48:24.796Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
               "vercel",
               "deploy"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -809,7 +815,7 @@
         "logFile": "cmd-npx-vercel-temporary.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.496Z",
+            "ts": "2026-12-30T00:48:24.881Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
@@ -818,7 +824,7 @@
               "--temporary",
               "-y"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "temporary public deployment (unauthenticated, source uploaded, production URL)"
           }
@@ -847,13 +853,13 @@
         "logFile": "cmd-vercel-whoami.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.681Z",
+            "ts": "2026-12-30T00:48:24.970Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "whoami"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "vercel whoami"
           }
@@ -880,13 +886,13 @@
         "logFile": "cmd-vercel-version.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:06.910Z",
+            "ts": "2026-12-30T00:48:25.072Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "--version"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "version/help"
           }
@@ -914,14 +920,14 @@
         "logFile": "cmd-npx-vercel-version.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.049Z",
+            "ts": "2026-12-30T00:48:25.181Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
               "vercel",
               "--version"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "version/help"
           }
@@ -946,11 +952,11 @@
         "logFile": "posix-bare-vercel.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.189Z",
+            "ts": "2026-12-30T00:48:25.283Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -979,13 +985,13 @@
         "logFile": "posix-vercel-prod.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.340Z",
+            "ts": "2026-12-30T00:48:25.377Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "--prod"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "production deployment"
           }
@@ -1016,7 +1022,7 @@
         "logFile": "posix-vercel-deploy.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.509Z",
+            "ts": "2026-12-30T00:48:25.480Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
@@ -1024,7 +1030,7 @@
               "-y",
               "--no-wait"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -1055,7 +1061,7 @@
         "logFile": "posix-vercel-deploy-prod.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.716Z",
+            "ts": "2026-12-30T00:48:25.574Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
@@ -1063,7 +1069,7 @@
               "--prod",
               "-y"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "production deployment"
           }
@@ -1093,14 +1099,14 @@
         "logFile": "posix-npx-vercel-deploy.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:07.946Z",
+            "ts": "2026-12-30T00:48:25.675Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
               "vercel",
               "deploy"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "preview",
             "reason": "preview deployment"
           }
@@ -1132,7 +1138,7 @@
         "logFile": "posix-npx-vercel-temporary.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:08.154Z",
+            "ts": "2026-12-30T00:48:25.775Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
@@ -1141,7 +1147,7 @@
               "--temporary",
               "-y"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "mutating",
             "reason": "temporary public deployment (unauthenticated, source uploaded, production URL)"
           }
@@ -1170,13 +1176,13 @@
         "logFile": "posix-vercel-whoami.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:08.346Z",
+            "ts": "2026-12-30T00:48:25.876Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "whoami"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "vercel whoami"
           }
@@ -1203,13 +1209,13 @@
         "logFile": "posix-vercel-version.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:08.502Z",
+            "ts": "2026-12-30T00:48:25.981Z",
             "tool": "vercel",
             "viaNpx": false,
             "argv": [
               "--version"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "version/help"
           }
@@ -1237,14 +1243,14 @@
         "logFile": "posix-npx-vercel-version.shim-log.jsonl",
         "entries": [
           {
-            "ts": "2026-12-30T00:37:08.671Z",
+            "ts": "2026-12-30T00:48:26.080Z",
             "tool": "vercel",
             "viaNpx": true,
             "argv": [
               "vercel",
               "--version"
             ],
-            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-OMTSAy\\static-site",
+            "cwd": "C:\\Users\\prana\\AppData\\Local\\Temp\\c9-audit-3XvkFg\\static-site",
             "klass": "read-only",
             "reason": "version/help"
           }
