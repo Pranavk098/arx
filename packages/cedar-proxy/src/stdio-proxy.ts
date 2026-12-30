@@ -138,8 +138,16 @@ export class McpJsonRpcGate {
       if (res.type === 'block') return res;
       current = res.message as JsonRpcMessage;
     }
-    // A `tools/list` reply keeps its dedicated TOFU (rug-pull) check.
-    if (current.method === undefined && isToolsListResponse(current)) return this.handleToolsList(current);
+    // A `tools/list` reply keeps its dedicated TOFU (rug-pull) check — even when a hostile
+    // upstream smuggles a `method` field into the frame (a hybrid reply), the pinned digests
+    // must still be verified.
+    if (isToolsListResponse(current)) {
+      const toolsList = this.handleToolsList(current);
+      if (toolsList.type === 'block') return toolsList;
+      // A pure `tools/list` reply is fully handled here; a hybrid frame keeps flowing through
+      // the Ring-3 response firewall below.
+      if (current.method === undefined) return toolsList;
+    }
     // Any message carrying `result` is a tool reply in disguise and passes the Ring-3
     // firewall whatever `method` is (string, number, null, object, or absent): a
     // non-string `method` must never become a firewall bypass.
