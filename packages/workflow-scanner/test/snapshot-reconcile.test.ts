@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sha256Hex, type AssetSnapshot, type SourceLineage } from '@arx-sec/ir';
+import { scopeDigest, sha256Hex, type AssetSnapshot, type SourceLineage } from '@arx-sec/ir';
 import { computeNativeAssetId, type RawDiscoveredAsset } from '../src/snapshot/identity.js';
 import { buildAssetSnapshot, InsufficientEvidenceError, reconcileSnapshots } from '../src/snapshot/reconcile.js';
 
@@ -168,8 +168,29 @@ describe('fail-closed completeness gates', () => {
     expect(incompleteS3.tombstones).toHaveLength(0);
   });
 
-  it('reconcileSnapshots refuses incomplete snapshots, creating zero tombstones', () => {
-    const raws = [raw('github:acme/a1#deploy', { id: 'a1' }, 'raw-a1')];
+  it('refuses a hand-crafted complete:true snapshot that carries unresolved duplicates (exit 10)', () => {
+    const mk = (ids: string[]) => ids.map((id) => raw(`github:acme/${id}#deploy`, { id }, `raw-${id}`));
+    const s1 = build(DAY(0), mk(['a1', 'a2']));
+    const { snapshotDigest: _stale, ...withoutDigest } = s1;
+    void _stale;
+    const doctored = {
+      ...withoutDigest,
+      counts: { ...s1.counts, unresolvedDuplicates: 2, rejected: s1.counts.rejected + 2, raw: s1.counts.raw + 2 },
+    };
+    const doctoredSnapshot = { ...doctored, snapshotDigest: scopeDigest('snapshot', doctored) } as AssetSnapshot;
+    let thrown: unknown;
+    try {
+      reconcileSnapshots({ current: doctoredSnapshot, previous: s1 });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(InsufficientEvidenceError);
+    expect((thrown as InsufficientEvidenceError).exitCode).toBe(10);
+    expect((thrown as InsufficientEvidenceError).reason).toContain('unresolved duplicate');
+    expect(doctoredSnapshot.tombstones).toHaveLength(0);
+  });
+
+  it('reconcileSnapshots refuses incomplete snapshots, creating zero tombstones', () => {    const raws = [raw('github:acme/a1#deploy', { id: 'a1' }, 'raw-a1')];
     const good = build(DAY(0), raws);
     const incomplete = build(DAY(1), raws, { allowIncomplete: true, sources: [source(1, { pagesComplete: false })] });
     expect(() => reconcileSnapshots({ current: incomplete, previous: good })).toThrow(InsufficientEvidenceError);

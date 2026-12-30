@@ -200,6 +200,12 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   if (!current.complete) {
     throw new InsufficientEvidenceError(`current snapshot is incomplete: ${current.incompleteReason ?? 'unknown reason'}`);
   }
+  if (current.counts.unresolvedDuplicates > 0) {
+    // Even a hand-crafted complete:true snapshot carrying unresolved duplicates is
+    // ambiguity in D: refuse outright so no present-but-conflicting asset can ever be
+    // tombstoned or silently dropped from the denominator.
+    throw new InsufficientEvidenceError(`current snapshot carries ${current.counts.unresolvedDuplicates} unresolved duplicate records (same assetId with differing contentId); refusing to reconcile and creating zero tombstones`);
+  }
   if (current.sources.some((s) => !s.pagesComplete)) {
     throw new InsufficientEvidenceError('current snapshot has a source with pagesComplete: false');
   }
@@ -213,6 +219,9 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   if (previous !== null && previous.tenant !== current.tenant) {
     throw new InsufficientEvidenceError(`previous snapshot tenant "${previous.tenant}" does not match current tenant "${current.tenant}"`);
   }
+  if (previous !== null && current.snapshotDigest === previous.snapshotDigest) {
+    throw new InsufficientEvidenceError(`current and previous snapshots share snapshotDigest ${current.snapshotDigest} — self-reconcile or replayed snapshot refused`);
+  }
   if (previous !== null) {
     const prevMs = Date.parse(previous.observedAt);
     const curMs = Date.parse(current.observedAt);
@@ -225,6 +234,16 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   }
 
   if (previous === null) {
+    // A snapshot that is already in canonical first-snapshot shape is returned as-is:
+    // it was contract-validated above, and re-digesting + re-parsing identical content
+    // would double the O(N) validation cost on every initial build.
+    const alreadyFirst =
+      current.previousSnapshotDigest === null &&
+      current.tombstones.length === 0 &&
+      current.renameCandidates.length === 0 &&
+      current.counts.missing === 0 &&
+      current.counts.confirmedDeleted === 0;
+    if (alreadyFirst) return current;
     const first = { ...current, previousSnapshotDigest: null, tombstones: [] as Tombstone[], renameCandidates: [] as RenameCandidate[] };
     first.counts = countsFor(current.counts, first.assets, first.tombstones);
     return parseSnapshot(reDigest(first));
