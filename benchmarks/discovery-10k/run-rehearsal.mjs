@@ -13,8 +13,12 @@
  *      D = S_r ⊎ O_r ⊎ U_r; unsignedExclusions === 0)
  *   4. 2-snapshot tombstone confirmation + resurrections + 10 rename candidates surfaced
  *   5. incomplete snapshot aborts with exit code 10 and zero tombstones
- *   6. bit-identical snapshotDigest and manifestDigest across shuffled input order
- *   7. 10k rehearsal wall-time < 2000ms and 10k/1k < 12x linear scaling
+ *   6. planted-conflict snapshot (2 conflicting pairs -> 4 rejected records) fails closed:
+ *      precision >= 99.5%, unresolved duplicate rate < 0.1%, complete === false with the
+ *      conflicting assetIds in incompleteReason, and reconcileSnapshots aborts with exit
+ *      code 10 creating zero tombstones
+ *   7. bit-identical snapshotDigest and manifestDigest across shuffled input order
+ *   8. 10k rehearsal wall-time < 2000ms and 10k/1k < 12x linear scaling
  * Exits 0 only when every gate passes, 1 otherwise.
  */
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,6 +40,7 @@ const {
   EXTRACTOR,
   SOURCE_DEFS,
   TENANT,
+  buildConflictingSnapshot2Raw,
   buildIncompleteSnapshot2Raw,
   buildShuffledSnapshot2Raw,
   buildSnapshotRaw,
@@ -190,6 +195,30 @@ function runRehearsalFlow(basePerSource) {
   }
   const abortsMs = performance.now() - tAbort;
 
+  const tConflict = performance.now();
+  const conflictRaw = buildConflictingSnapshot2Raw();
+  const conflictSnapshot = buildAssetSnapshot({
+    tenant: TENANT,
+    observedAt: conflictRaw.observedAt,
+    extractor: EXTRACTOR,
+    sources: conflictRaw.sources,
+    rawAssets: conflictRaw.rawAssets,
+    allowIncompleteSnapshot: true,
+  });
+  let conflictBuildError = null;
+  try {
+    buildAssetSnapshot({ tenant: TENANT, observedAt: conflictRaw.observedAt, extractor: EXTRACTOR, sources: conflictRaw.sources, rawAssets: conflictRaw.rawAssets });
+  } catch (err) {
+    conflictBuildError = err;
+  }
+  let conflictReconcileError = null;
+  try {
+    reconcileSnapshots({ current: conflictSnapshot, previous: snapshots[0] });
+  } catch (err) {
+    conflictReconcileError = err;
+  }
+  const conflictsMs = performance.now() - tConflict;
+
   return {
     snapshots,
     shuffledSnapshot,
@@ -198,7 +227,10 @@ function runRehearsalFlow(basePerSource) {
     incompleteSnapshot,
     abortError,
     buildAbortError,
-    timings: { buildsMs, rehearsalMs, manifestsMs, abortsMs, fullFlowMs: performance.now() - tBuild },
+    conflictSnapshot,
+    conflictBuildError,
+    conflictReconcileError,
+    timings: { buildsMs, rehearsalMs, manifestsMs, abortsMs, conflictsMs, fullFlowMs: performance.now() - tBuild },
   };
 }
 
@@ -241,6 +273,30 @@ function evaluateGates(full, baseline) {
     full.incompleteSnapshot.complete === false &&
     full.incompleteSnapshot.tombstones.length === 0;
   gates.push({ gate: 'incomplete snapshot aborts with exit 10, zero tombstones', pass: abortOk, detail: full.abortError ? `reason: ${full.abortError.reason}` : 'NO ABORT — reconciliation did not throw' });
+
+  const cs = full.conflictSnapshot;
+  const conflictIds = [ANOMALIES.conflicts.from, ANOMALIES.conflicts.to].map((i) =>
+    computeNativeAssetId({ tenant: TENANT, sourceType: 'git-repo', sourceAccount: 'acme', nativeId: `github:acme/repo-${i}#workflow-deploy` }),
+  );
+  const conflictPrecision = (cs.counts.raw - cs.counts.rejected) / cs.counts.raw;
+  const conflictUnresolvedRate = cs.counts.unresolvedDuplicates / cs.counts.raw;
+  const conflictBuildAborts = full.conflictBuildError instanceof InsufficientEvidenceError && full.conflictBuildError.exitCode === 10;
+  const conflictReconcileAborts = full.conflictReconcileError instanceof InsufficientEvidenceError && full.conflictReconcileError.exitCode === 10;
+  const conflictOk =
+    conflictPrecision >= 0.995 &&
+    conflictUnresolvedRate < 0.001 &&
+    cs.counts.unresolvedDuplicates === 4 &&
+    cs.counts.rejected === 4 &&
+    cs.complete === false &&
+    conflictIds.every((id) => cs.incompleteReason?.includes(id) ?? false) &&
+    cs.tombstones.length === 0 &&
+    conflictBuildAborts &&
+    conflictReconcileAborts;
+  gates.push({
+    gate: 'planted-conflict snapshot fails closed (exit 10, zero tombstones)',
+    pass: conflictOk,
+    detail: `2 conflicting pairs -> ${cs.counts.rejected} rejected records; precision ${(conflictPrecision * 100).toFixed(3)}%, unresolved duplicate rate ${(conflictUnresolvedRate * 100).toFixed(4)}%; complete: ${cs.complete} with conflicting assetIds listed in incompleteReason; default build ${conflictBuildAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, reconcile ${conflictReconcileAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, tombstones ${cs.tombstones.length}`,
+  });
 
   const digestOk =
     full.shuffledSnapshot.snapshotDigest === s2.snapshotDigest &&
@@ -302,6 +358,7 @@ async function main() {
       rehearsalMs: Number(full.timings.rehearsalMs.toFixed(1)),
       manifestsMs: Number(full.timings.manifestsMs.toFixed(1)),
       abortsMs: Number(full.timings.abortsMs.toFixed(1)),
+      conflictsMs: Number(full.timings.conflictsMs.toFixed(1)),
       fullFlowMs: Number(full.timings.fullFlowMs.toFixed(1)),
     },
     snapshotDigest: full.snapshots[1].snapshotDigest,

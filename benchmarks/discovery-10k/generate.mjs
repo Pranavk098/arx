@@ -2,7 +2,9 @@
  * Deterministic 10,000-asset discovery fixture generator (Sprint 4 Wave 2B rehearsal).
  * 4 sources x 2,500 assets plus planted anomalies: identical duplicates, conflicting
  * duplicate pairs, renames, deletions, resurrections, one empty-page source, an
- * incomplete-snapshot variant and a seeded shuffled copy of snapshot 2.
+ * incomplete-snapshot variant and a seeded shuffled copy of snapshot 2. Conflicting
+ * duplicate pairs are opt-in (`buildConflictingSnapshot2Raw`) so the main rehearsal
+ * chain runs on conflict-free snapshots while the planted-conflict variant fails closed.
  * Pure Node.js, no dependencies, fully deterministic across runs and machines.
  */
 import { createHash } from 'node:crypto';
@@ -103,6 +105,7 @@ function record(nativeKey, subject, digestSeed, observedAt, sourceQuery) {
 export function buildSnapshotRaw(snapshotNumber, opts = {}) {
   const basePerSource = opts.basePerSource ?? BASE_PER_SOURCE;
   const withAnomalies = opts.anomalies ?? true;
+  const withConflicts = opts.conflicts ?? false;
   const observedAt = isoDay(snapshotNumber);
   const rawAssets = [];
   const reportedPerSource = SOURCE_DEFS.map(() => 0);
@@ -133,7 +136,7 @@ export function buildSnapshotRaw(snapshotNumber, opts = {}) {
     if (inRange(i, ANOMALIES.duplicates)) {
       push(mkNativeKey(false), contentSubject(i), `raw-${i}-dupe`);
     }
-    if (inRange(i, ANOMALIES.conflicts)) {
+    if (withConflicts && inRange(i, ANOMALIES.conflicts)) {
       push(mkNativeKey(false), contentSubject(i, 'conflict'), `raw-${i}-conflict`);
     }
   }
@@ -174,6 +177,11 @@ export function buildSnapshotRaw(snapshotNumber, opts = {}) {
 export function buildShuffledSnapshot2Raw(seed = 20260202) {
   const s2 = buildSnapshotRaw(2);
   return { ...s2, rawAssets: seededShuffle(s2.rawAssets, seed) };
+}
+
+/** Snapshot 2 with planted conflicting duplicates: 2 assetIds x 2 differing contentIds = 4 rejected records. */
+export function buildConflictingSnapshot2Raw() {
+  return buildSnapshotRaw(2, { conflicts: true });
 }
 
 /** Snapshot 2 with one source's pagination left incomplete (fail-closed abort scenario). */

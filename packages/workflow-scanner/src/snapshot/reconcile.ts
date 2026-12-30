@@ -104,6 +104,11 @@ function countsFor(
 export function buildAssetSnapshot(input: BuildAssetSnapshotInput): AssetSnapshot {
   const dedup = deduplicateRawAssets(input.rawAssets, input.tenant);
   const issues = completenessIssues(input.sources, input.rawAssets.length);
+  // Conflicting records (same assetId, differing contentId) are ambiguity in D (L-021):
+  // the snapshot must be incomplete so reconciliation can never tombstone them away.
+  if (dedup.conflicts.length > 0) {
+    issues.push(`conflicting duplicate records (same assetId, differing contentId) for assetId(s): ${dedup.conflicts.map((c) => c.assetId).join(', ')}`);
+  }
   const complete = issues.length === 0;
   if (!complete && !input.allowIncompleteSnapshot) {
     throw new InsufficientEvidenceError(issues.join('; '));
@@ -127,7 +132,7 @@ export function buildAssetSnapshot(input: BuildAssetSnapshotInput): AssetSnapsho
     limitations: [...(input.limitations ?? [])],
   };
   const snapshot: AssetSnapshot = { ...withoutDigest, snapshotDigest: snapshotDigestOf(withoutDigest) };
-  return AssetSnapshotSchema.parse(snapshot);
+  return parseSnapshot(snapshot);
 }
 
 export interface ReconcileSnapshotsInput {
@@ -135,6 +140,34 @@ export interface ReconcileSnapshotsInput {
   previous: AssetSnapshot | null;
   /** Tombstone confirmation window in consecutive complete misses (default 2, minimum 2). */
   confirmAfterFullSnapshots?: number;
+}
+
+/**
+ * Validates a snapshot against the full IR contract — `AssetSnapshotSchema` also
+ * recomputes `snapshotDigest` over the payload, so forged digests and tampered
+ * payloads with stale digests are rejected fail-closed here.
+ *
+ * Snapshots this module already validated (its own build/reconcile outputs) are
+ * trusted on re-entry: validation is O(N) digest recomputation and dominates the
+ * reconcile rehearsal budget, and any forged or tampered snapshot is a new object
+ * that therefore gets fully validated every time.
+ */
+const validatedSnapshots = new WeakSet<object>();
+
+function parseSnapshot(snapshot: AssetSnapshot): AssetSnapshot {
+  const parsed = AssetSnapshotSchema.parse(snapshot);
+  validatedSnapshots.add(parsed);
+  return parsed;
+}
+
+function parseValidSnapshot(snapshot: AssetSnapshot, role: 'previous' | 'current'): void {
+  if (validatedSnapshots.has(snapshot)) return;
+  try {
+    parseSnapshot(snapshot);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message.split('\n')[0] ?? err.message : String(err);
+    throw new InsufficientEvidenceError(`${role} snapshot failed contract validation: ${detail}`);
+  }
 }
 
 /**
@@ -152,6 +185,8 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   if (!Number.isInteger(confirmAfter) || confirmAfter < 2) {
     throw new InsufficientEvidenceError(`confirmAfterFullSnapshots must be an integer >= 2 (received ${String(confirmAfter)})`);
   }
+  parseValidSnapshot(current, 'current');
+  if (previous !== null) parseValidSnapshot(previous, 'previous');
   if (!current.complete) {
     throw new InsufficientEvidenceError(`current snapshot is incomplete: ${current.incompleteReason ?? 'unknown reason'}`);
   }
@@ -168,12 +203,23 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   if (previous !== null && previous.tenant !== current.tenant) {
     throw new InsufficientEvidenceError(`previous snapshot tenant "${previous.tenant}" does not match current tenant "${current.tenant}"`);
   }
+  if (previous !== null) {
+    const prevMs = Date.parse(previous.observedAt);
+    const curMs = Date.parse(current.observedAt);
+    if (!Number.isFinite(prevMs) || !Number.isFinite(curMs) || prevMs >= curMs) {
+      throw new InsufficientEvidenceError(`previous snapshot observedAt (${previous.observedAt}) must be strictly before current observedAt (${current.observedAt})`);
+    }
+    if (current.previousSnapshotDigest !== null && current.previousSnapshotDigest !== previous.snapshotDigest) {
+      throw new InsufficientEvidenceError(`current snapshot previousSnapshotDigest (${current.previousSnapshotDigest}) does not match previous snapshotDigest (${previous.snapshotDigest})`);
+    }
+  }
 
   if (previous === null) {
     const first = { ...current, previousSnapshotDigest: null, tombstones: [] as Tombstone[], renameCandidates: [] as RenameCandidate[] };
     first.counts = countsFor(current.counts, first.assets, first.tombstones);
-    return AssetSnapshotSchema.parse(reDigest(first));
-  }  const prevActiveMap = new Map(previous.assets.map((a) => [a.assetId, a]));
+    return parseSnapshot(reDigest(first));
+  }
+  const prevActiveMap = new Map(previous.assets.map((a) => [a.assetId, a]));
   const prevMissingMap = new Map(previous.tombstones.filter((t) => t.status === 'missing').map((t) => [t.assetId, t]));
   const prevConfirmedMap = new Map(previous.tombstones.filter((t) => t.status === 'confirmed_deleted').map((t) => [t.assetId, t]));
   const currentActiveMap = new Map(current.assets.map((a) => [a.assetId, a]));
@@ -246,7 +292,7 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
 
   const next = { ...current, assets, tombstones, renameCandidates, previousSnapshotDigest: previous.snapshotDigest };
   next.counts = countsFor(current.counts, assets, tombstones);
-  return AssetSnapshotSchema.parse(reDigest(next));
+  return parseSnapshot(reDigest(next));
 }
 
 function reDigest(snapshot: AssetSnapshot): AssetSnapshot {
