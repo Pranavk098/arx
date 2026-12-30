@@ -17,7 +17,7 @@ This is the single SDLC process document. `.factory/FACTORY-V2-ARCHITECTURE.md` 
 | Option | Verdict for ARX | Why |
 | --- | --- | --- |
 | **GitHub Projects v2** | **Adopted** | Free unlimited public-repo projects; Issues are already the bot factory's native work object (PRs, `verify-pr`, CI all hang off them), so boards cost zero sync effort. Table/Board/Roadmap views + Iteration & Status custom fields replace Jira-style planning. |
-| Linear Free | Rejected | 250-issue lifetime cap on the free plan; every factory-generated bug/enhancement issue burns that quota, and issue→PR linkage lives outside the repo the bots operate in. |
+| Linear Free | Rejected | 250-issue cap on **active** (non-archived) issues in the free plan; factory-generated bug/enhancement issues crowd that quota before archiving can keep pace, and issue→PR linkage lives outside the repo the bots operate in. |
 | Jira Free | Rejected | 10-user cap is not the problem — the deep mismatch is a second ticket system with no native tie to GitHub PR checks; bots would maintain two truths. |
 | Trello / Asana | Rejected | Cards detached from commits/PRs reintroduce the dual-entry tax below. |
 
@@ -69,17 +69,20 @@ Architecture choices get an ADR **before** implementation merges (template: `doc
 
 ## Pillar 3 — Source Control, CI/CD & Governance
 
-**Stack: GitHub branch Rulesets + CODEOWNERS + Actions (5 workflows) + Dependabot + private vuln reporting + Release Please (roadmap).**
+**Stack: GitHub branch Rulesets + CODEOWNERS + Actions (7 workflows: `ci`, `codeql`, `scorecard`, `gitleaks`, `docker-control-plane`, `k8s-smoke`, `release`) + Dependabot + private vuln reporting + Release Please (roadmap).**
 
-### Branch Rulesets on `main` — exact 2-minute founder checklist
+### Branch Rulesets on `main` — exact 2-minute founder checklist (solo-maintainer-safe)
 
 `Settings → Rules → Rulesets → New ruleset`, target branch `main`:
 
-1. **Restrict deletions** ✔ · **Require a pull request before merging** ✔
-2. **Require approvals:** 1 (founder) · **Require review from Code Owners** ✔ (works with `.github/CODEOWNERS` locking `packages/ir/`, `.github/`, factory scripts, `SECURITY.md` to `@Pranavk098`)
-3. **Block merge if new changes pushed since approval** ✔ (`rerequire-approved-before-merge` style) — bot PRs get reviewed against the exact diff that was approved
-4. **Require status checks to pass:** `ci` (build + typecheck + tests + guards), `codeql`, `gitleaks` · set them **Required** in branch protection's check list
-5. **Force pushes:** blocked ✔ · **Branch name: `main` only, include administrators** ✔ (rulesets apply to you too — that is the point)
+1. **Restrict deletions** ✔ · **Require a pull request before merging** ✔ with **0 required approvals** — GitHub never counts the author's own review, and every PR here (bot or human) is authored under the single founder account, so requiring 1 approval + Code Owner review (the only owner *is* the author) with no bypass would deadlock every merge. Enforcement comes from checks, not approvals.
+2. **Require status checks to pass**, listed by their exact **check-run names** (Rulesets match check-run names, not workflow names — a required check named `ci`, `codeql` or `gitleaks` never reports and leaves PRs stuck "Expected — waiting"):
+   `verify (ubuntu-latest)` · `verify (windows-latest)` · `deploy-acceptance` · `postgres-live` · `Analyze (javascript-typescript)` · `Analyze (actions)` · `Scan for secrets`
+3. **Block force pushes** ✔ · **Bypass list:** add `@Pranavk098` (Repository Admin) as the sole bypass actor so an emergency fix can still land; bypass is a founder key, never granted to bots.
+4. **Enforce `include administrators`** ✔ (rulesets apply to you too — that is the point; bypass actor above is the single controlled exception).
+5. **Future upgrade path:** once PRs are authored by a separate machine/GitHub-App account or a second maintainer joins, tighten to **1 required approval + Require review from Code Owners** (`.github/CODEOWNERS` locks `packages/ir/`, `.github/`, factory scripts, `SECURITY.md` to `@Pranavk098`) — at that point the reviewer is a different identity than the author, so the rule is satisfiable.
+
+Until then, CODEOWNERS still *requests* owner review on locked paths; the hard gate is the 7 required checks + the `verify-pr` scope gate, and the founder reading the diff is the human gate.
 
 ### CI surface (no new costs; Actions Free = 2,000 min/mo on GitHub Free, unlimited for public repos — ARX is public)
 
@@ -102,7 +105,7 @@ All third-party actions in the new workflows are **pinned to 40-char commit SHAs
 
 ### Merge protocol (the human's only daily job)
 
-PR opened → four gates green (`ci`, `codeql`, `gitleaks`, scope `verify-pr`) → founder reads the diff → approve → merge (squash) → milestone/board card moves itself via `Closes #NN`. Any PR touching a CODEOWNERS-locked path cannot merge without the founder's own approval — enforced by GitHub, not convention.
+PR opened → all 7 required check-runs green (`verify (ubuntu-latest)`, `verify (windows-latest)`, `deploy-acceptance`, `postgres-live`, `Analyze (javascript-typescript)`, `Analyze (actions)`, `Scan for secrets`; the `--quick`/full `verify-pr` gate runs before push) → founder reads the diff → merge (squash) → milestone/board card moves itself via `Closes #NN`. Under the solo ruleset the hard gates are the checks plus the founder reading the diff; CODEOWNERS owner-review enforcement (1 required approval) activates with the second PR author per the upgrade path above.
 
 ---
 
@@ -133,16 +136,16 @@ Bots are cheap to run and cheap to get wrong. The factory's answer is that **no 
 | | ARX product (self-hosted) | Founder's hosted surface (staging/demo/website) |
 | --- | --- | --- |
 | What | 16 packages + `apps/control-plane` running on the customer's own infrastructure | Demo instance, waitlist, docs site, status page |
-| Telemetry | **Zero.** No external cloud/DB/Sentry/Supabase SDKs or telemetry calls in core packages — `ci-guards.mjs` fails PRs that import them | Free hosted tiers allowed: their whole point is showing the product off |
-| Data | Customer's secrets, traces, policies never leave their network (product claim, kept honest by I-2 + zero-SDK check) | Only synthetic/demo data — never real customer data |
+| Telemetry | **Zero.** Core packages import no external cloud/DB/OTel SDKs: `scripts/ci-guards.mjs` `FORBIDDEN_MODULE_RE` fails PRs importing `@aws-sdk/*`, `@google-cloud/*`, `@azure/*`, `@opentelemetry/*`, `pg`, or `dockerode` | Free hosted tiers allowed: their whole point is showing the product off |
+| Data | Customer's secrets, traces, policies never leave their network (product claim, kept honest by I-2 + the zero-SDK check) | Only synthetic/demo data — never real customer data |
 
-Mixing these two is the classic open-core trust failure: a "self-hosted" product that phones home. The guard chain enforces the line in code, not policy prose.
+Mixing these two is the classic open-core trust failure: a "self-hosted" product that phones home. The guard chain enforces the banned-import line in code, not policy prose — with one honest gap: `@sentry/*` and `@supabase/*` are **not yet in `FORBIDDEN_MODULE_RE`**. Keeping them out of `packages/*` is a binding architectural invariant of I-2 (they belong to the founder-hosted column only), and adding both patterns to the regex is tracked as a separate Founder-locked follow-up PR (`scripts/ci-guards.mjs` is CODEOWNERS-locked and outside this document's scope).
 
 ### Founder-hosted stack (all $0 at current scale, each with its free-tier number)
 
 | Need | Tool | Free tier limit | Escape hatch when outgrown |
 | --- | --- | --- | --- |
-| APM / metrics / logs for demo + site | **Grafana Cloud Free** (OTLP ingest) | 10k metrics series, 50GB logs/traces, 2 hosts | Self-host Grafana on same box as demo (already runs containers) |
+| APM / metrics / logs for demo + site | **Grafana Cloud Free** (OTLP ingest) | Up to 3 users, 10k active metric series, 50 GB logs/traces/profiles per month, 14-day retention | Self-host Grafana on same box as demo (already runs containers) |
 | Error tracking | **Sentry Developer Free** | 5k errors/mo, 1 member | Self-host Sentry; founder-side only — the product never bundles an error SDK (I-2) |
 | Uptime + status page | **Better Stack Free** | 10 HTTP monitors + public status page | Move monitors into self-hosted health checks |
 | Demo/waitlist DB (future) | **Supabase Free Postgres** | 500MB DB, pausable — note the **7-day inactivity pause** on free projects | ARX `pg-wire` talks to plain Postgres directly, so swapping to self-hosted Postgres is a DSN change, not a rewrite — the reason Supabase is safe to adopt here despite I-2 |
@@ -151,7 +154,7 @@ Mixing these two is the classic open-core trust failure: a "self-hosted" product
 ### Incident management (solo scale)
 
 1. **Detection:** `gitleaks`/`codeql`/Dependabot alerts on the repo; Better Stack pings for the hosted demo; Sentry digests for site errors.
-2. **Triage:** one private issue template path (`bug_report.yml`) or private vuln report; severity by blast radius: *product trust* (I-1/I-2 violation, secret leak) > *pipeline* (CI broken, bot loop) > *surface* (demo down).
+2. **Triage:** security vulnerabilities and secret leaks go **exclusively** through GitHub Private Vulnerability Reporting per `SECURITY.md` — issue forms are public, so they are never a sensitive-report path; `bug_report.yml` is for non-sensitive bugs only. Severity by blast radius: *product trust* (I-1/I-2 violation, secret leak) > *pipeline* (CI broken, bot loop) > *surface* (demo down).
 3. **Containment defaults:** secret leaked → rotate immediately, then history-scrub and record in ADR; runaway bot → `budget-guard` cap down + pause dispatches; vuln reported → `SECURITY.md` disclosure timeline.
 4. **Post-incident:** every incident ends in (a) a `LESSONS.md` entry and (b) if recurring-risk, a new guard in `guards.json` compiled to a check — incidents that only produce prose are unmanaged incidents.
 
