@@ -658,8 +658,9 @@ describe('JSON Schema export & legacy contract freeze', () => {
 
   it('keeps all six legacy schema files byte-identical', () => {
     for (const [name, sha] of legacy) {
-      const buf = readFileSync(path.join(REPO_ROOT, 'packages', 'ir', 'schemas', `${name}.schema.json`));
-      expect(createHash('sha256').update(buf).digest('hex')).toBe(sha);
+      // L-001: normalize CRLF -> LF before hashing so Windows core.autocrlf checkouts match LF golden hashes.
+      const text = readFileSync(path.join(REPO_ROOT, 'packages', 'ir', 'schemas', `${name}.schema.json`), 'utf8').replace(/\r\n/g, '\n');
+      expect(createHash('sha256').update(text, 'utf8').digest('hex')).toBe(sha);
     }
   });
 
