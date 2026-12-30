@@ -103,3 +103,4 @@ export {
   type InlinePrSuggestionReport,
   type InlinePrUnfixable,
 } from './pr-suggestions.js';
+export * from './snapshot/index.js';
