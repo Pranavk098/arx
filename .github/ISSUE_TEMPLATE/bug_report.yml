@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a reproducible defect in ARX tooling, packages, or CI
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Fill in every section with verifiable facts. Redact secrets; for
+        suspected security vulnerabilities use private reporting via
+        SECURITY.md instead of a public issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Observed behavior, with exact error text where available.
+      placeholder: A clear, factual description of the defect.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Exact commands or a fixture that triggers it on `main`.
+      value: |
+        ```sh
+        # commands
+        ```
+      placeholder: Steps a maintainer can run verbatim.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What the code, spec, or ADR says should happen instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: Output of `git rev-parse HEAD` on the checkout, or release tag.
+      placeholder: e.g. 7d3d470 or v2.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: >-
+        Paste console output; it will be rendered as code automatically.
+        Redact tokens and secrets first.
+      render: shell
+    validations:
+      required: false

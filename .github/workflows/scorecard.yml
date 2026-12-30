@@ -1,0 +1,42 @@
+# OpenSSF Scorecard — supply-chain posture check on main.
+# Results are published to the graph and uploaded as a SARIF analysis;
+# all actions pinned to exact 40-char commit SHAs (never floating tags).
+name: scorecard
+
+on:
+  push:
+    branches: [main]
+  branch_protection_rule:
+  schedule:
+    # Weekly scan: Tuesdays ~05:17 UTC (off-peak minute to avoid cron stampedes)
+    - cron: '17 5 * * 2'
+
+permissions:
+  read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      security-events: write
+      id-token: write # needed for OIDC results attestation
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
+        with:
+          sarif_file: results.sarif

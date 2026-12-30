@@ -1,0 +1,22 @@
+# ARX code ownership — Solo-Founder SDLC Phase 1 (SDLC-P1)
+# Every path below requires review from the founder account before merge.
+# Critical governance, security, IR, and factory scripts are locked to the
+# repo owner only; no bot handles are listed here by design (L-008).
+
+# Default owner for everything not matched below
+* @Pranavk098
+
+# Frozen IR boundary (Invariant I-1) — package schema changes are owner-only
+/packages/ir/ @Pranavk098
+
+# Repository governance, CI, and security workflow definitions
+/.github/ @Pranavk098
+
+# Deterministic CI guard chain (L-004 diff integrity, L-005 budget breaker)
+/scripts/ci-guards.mjs @Pranavk098
+/.factory/scripts/verify-pr.mjs @Pranavk098
+/.factory/scripts/verify-pr.sha256 @Pranavk098
+/.factory/scripts/budget-guard.mjs @Pranavk098
+
+# Vulnerability disclosure policy
+/SECURITY.md @Pranavk098
