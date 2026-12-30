@@ -5,19 +5,33 @@
 
 ---
 
-## Active Sprint: Sprint 3 (`v2.1.x`) — Empirical Proof, Factory Reflector & Market Gate #1
-**Approved:** 2026-12-29 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-03.json`; `v2.1.0` released 2026-12-29)
+## Active Sprint: Sprint 4 Design Bake-Off Running (`v2.2.0` — Dynamic Client Scope, Applicability Calculus & Full-Snapshot Discovery)
+**Status:** Sprint 3 + SDLC Phase 1 is **8/8 DONE** on `main` (`#57–#64`, `v2.1.0` released 2026-12-29). `architect` is running the 2-way Flash bake-off (`L-007`) for `S4-SCOPE` (read-only); live multi-trial runs for `#3`/`#4` and external design-partner pilots for `#5` (Market Gate #1) are ready to execute.
 
 | ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `H2-FOLLOWUP` | `#59` | 3A | **DONE** | W1 | `opencode-go/minimax-m3.1-flash` | `packages/cedar-proxy/src/{stdio-proxy,policy,http-proxy}.ts`, `packages/cedar-proxy/test/s3-followup-hardening.test.ts`, `packages/remediation-harness/test/git-pr.test.ts`, `.github/workflows/ci.yml` | Close `uno` Sprint 2 advisories: `stdio-proxy` hybrid firewalling, SSE JSON-array/malformed-JSON gating, `evaluateResolved` DNS wiring, `git-pr.test.ts` flake & `ci.yml` `35/35` |
-| `F2-REFLECTOR` | `#58` | 3B | **DONE** | W1 | `opencode-go/qwen3.8-flash` | `.factory/scripts/experience-reflector.mjs`, `.factory/scripts/test-experience-reflector.mjs`, `.factory/tips/**`, `.factory/guards.json`, `.factory/scripts/guard-compiler.mjs` | Guardrail-locked `harness2`-style Experience Reflector (write-fenced strictly to `.factory/tips/**`) + register `L-007..L-010` in `guards.json` |
-| `E6-01` | `#1` (`#57`) | 3C | **DONE** | W1 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/precision-recall/**`, `docs/research/HELD-OUT-PRECISION-RECALL.md` | Expand held-out skill corpus to 211 real-world & adversarial skills + paraphrase fuzzing (`L-002` zero leakage) |
-| `E6-03` | `#3` (`#60`) | 3C | **DONE** | W1 | `opencode-go/glm-5.3-flash` | `benchmarks/compile-eval/**`, `docs/research/COMPILE-HELD-OUT-EVAL.md` | Leak-free held-out empirical evaluation harness for `arx compile` across 4 conflicting stacks & 8 unseen tasks with Fisher exact p-values (live runs ready) |
-| `E6-04` | `#4` (`#62`) | 3C | **DONE** | W2 | `opencode-go/deepseek-v4.1-flash` | `spike/gate3/**`, `docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md` | Re-run destructive-agency evaluation with clean non-deploy Case 9 & reproducible mock-shim logs (live runs ready) |
-| `E6-05` | `#5` (`#61`) | 3D | **DONE** | W2 | `opencode-go/glm-5.3-flash` + Founder | `docs/enterprise/**` | Design-partner pilot kit, blind external red-team protocol & public bypass CTF scope (**Market Gate #1** ready for external runs) |
-| `SDLC-P1` | — | 3E | **IN_PROGRESS** | W3 | `opencode-go/qwen3.8-flash` | `docs/sdlc/**`, `docs/adr/**`, `.github/{CODEOWNERS,dependabot.yml,PULL_REQUEST_TEMPLATE.md,ISSUE_TEMPLATE/**,workflows/{codeql,scorecard,gitleaks}.yml}` | Solo-founder $0 SDLC Phase 1 (blueprint, ADRs, CODEOWNERS, CodeQL, Dependabot, OpenSSF Scorecard, Gitleaks) |
-| `H3-MINI-FIX` | — | 3E | **IN_PROGRESS** | W3 | `opencode-go/minimax-m3.1-flash` | `packages/cli/src/commands/scan.ts`, `packages/cedar-proxy/src/stdio-proxy.ts`, tests | Auto-`mkdir` parent dirs for `arx scan --sarif/--out` & enforce TOFU rug-pull check on hybrid `tools/list` replies |
+| `S4-IR-ADR` | — | 4A | **PROPOSED** | W1 | `architect` bake-off → `opencode-go/deepseek-v4.1-flash` | `packages/ir/**`, `docs/adr/**` | Solo contract-freeze ADR (`ADR-0007`) + additive IR types (`AssetSnapshot`, `ScopeDecision`, `PopulationManifest`, `ObservationRecord`) |
+| `S4-APPLICABILITY` | — | 4B | **PROPOSED** | W2 | `opencode-go/qwen3.8-flash` | `packages/control-registry/**`, `packages/cli/**` | `arx init --compliance`, `arx.compliance.yaml`, signed 3-valued applicability calculus (`IN_SCOPE` / `OUT_OF_SCOPE` / `UNKNOWN`, `D = S ∪ O ∪ U`) |
+| `S4-DISCOVERY` | — | 4C | **PROPOSED** | W2 | `opencode-go/glm-5.3-flash` | `packages/workflow-scanner/**`, `packages/cli/**` | Full-snapshot asset discovery, native vs content identity, tombstones & 10k-asset population manifest reconciliation |
+| `E6-03-LIVE` | `#3` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `benchmarks/compile-eval/results/**`, `docs/research/COMPILE-HELD-OUT-EVAL.md` | Execute `--mode live` multi-trial runs for `arx compile` held-out harness & close `#3` |
+| `E6-04-LIVE` | `#4` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `spike/gate3/results/**`, `docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md` | Execute `--mode live` multi-trial runs for Case 9 non-deploy destructive-agency harness & close `#4` |
+| `E6-05-PILOTS` | `#5` | 3D-live | **PROPOSED** | — | Founder + `herald` | `docs/enterprise/**` | Run 3 external design-partner pilots + blind external red-team & close `#5` (**Market Gate #1**) |
+
+---
+
+## Completed / Archived — Sprint 3 + SDLC Phase 1 (8/8 DONE — Empirical Proof, Reflector & $0 SDLC Governance)
+
+| ID | GitHub | PR | Merged | Model (L-007 Flash) | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `COMP-02` | — | `#56` | 2026-12-29 | `compass` (`antigravity`) | Weekly Dec 28 competitive & MCP ecosystem sweep (`.factory/COMPETITORS.md`). |
+| `E6-01` | `#1` | `#57` | 2026-12-29 | `opencode-go/deepseek-v4.1-flash` | Expanded precision/recall corpus to 211 skills (161 SHA-256-locked held-out: 0/101 benign FPR, 30/30 Ring-1 direct, 30/30 Ring-2 paraphrase catch). Closed `#1`. |
+| `F2-REFLECTOR` | — | `#58` | 2026-12-29 | `opencode-go/qwen3.8-flash` | Guardrail-locked `harness2`-style Experience Reflector (`.factory/tips/**` write-fence, 71 assertions) + `L-001..L-010` guard sync. |
+| `H2-FOLLOWUP` | — | `#59` | 2026-12-29 | `opencode-go/minimax-m3.1-flash` | Closed Sprint 2 `stdio-proxy`/SSE/`evaluateResolved`/`git-pr` advisories + `ci.yml` `35/35`. |
+| `E6-03` | `Ref #3` | `#60` | 2026-12-29 | `opencode-go/glm-5.3-flash` | Leak-free held-out `arx compile` evaluation harness (4 conflicting stacks, 8 unseen tasks, role-aware transcript parser, exact Fisher). |
+| `E6-05` | `Ref #5` | `#61` | 2026-12-29 | `opencode-go/glm-5.3-flash` | External Design-Partner Pilot Kit (`v2.1.0`) & Blind Red-Team / Public Bypass CTF Protocol (`docs/enterprise/`). |
+| `E6-04` | `Ref #4` | `#62` | 2026-12-29 | `opencode-go/deepseek-v4.1-flash` | Gate 3 Case 9 clean non-deploy destructive-agency harness (`cases-non-deploy.mjs`, 18/18 POSIX/`.cmd` shims, Section 11/13 SHA-256 lock tests). |
+| `SDLC-P1` | — | `#63` | 2026-12-29 | `opencode-go/qwen3.8-flash` | Solo-founder `$0` SDLC Phase 1: blueprint, ADR index/template, `CODEOWNERS`, Dependabot, PR/Issue templates, SHA-pinned CodeQL/Scorecard/Gitleaks. |
+| `H3-MINI-FIX` | — | `#64` | 2026-12-29 | `opencode-go/minimax-m3.1-flash` | Auto-`mkdir` parent dirs in `arx scan --sarif/--out` & closed both `stdio-proxy` TOFU/response-firewall bypasses (`2,829` tests). |
 
 ---
 
