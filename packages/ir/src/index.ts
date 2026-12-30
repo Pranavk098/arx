@@ -18,3 +18,4 @@ export {
 } from './skill-lock.js';
 export { decodeBlob, estimateTokens } from './text.js';
 export { CONTRACT_SCHEMAS, buildJsonSchemas } from './export-schemas.js';
+export { SCOPE_DOMAINS, scopeDigest } from './scope-digest.js';

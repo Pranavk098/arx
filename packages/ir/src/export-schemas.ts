@@ -6,12 +6,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { AssetSnapshotSchema } from './contracts/asset-snapshot.js';
 import { AttestationBundleSchema } from './contracts/attestation-bundle.js';
 import { CapabilityIRSchema } from './contracts/capability-ir.js';
 import { DeltaScorecardSchema } from './contracts/delta-scorecard.js';
 import { EvalTaskSchema } from './contracts/eval-task.js';
 import { HardeningPatchSchema } from './contracts/hardening-patch.js';
+import { ObservationRecordSchema } from './contracts/observation-record.js';
 import { PolicyPackSchema } from './contracts/policy-pack.js';
+import { PopulationManifestSchema } from './contracts/population-manifest.js';
+import { ScopeDecisionSchema } from './contracts/scope-decision.js';
 
 export const CONTRACT_SCHEMAS = {
   'capability-ir': CapabilityIRSchema,
@@ -20,6 +24,10 @@ export const CONTRACT_SCHEMAS = {
   'delta-scorecard': DeltaScorecardSchema,
   'hardening-patch': HardeningPatchSchema,
   'attestation-bundle': AttestationBundleSchema,
+  'asset-snapshot': AssetSnapshotSchema,
+  'scope-decision': ScopeDecisionSchema,
+  'population-manifest': PopulationManifestSchema,
+  'observation-record': ObservationRecordSchema,
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_SCHEMAS;

@@ -22,6 +22,12 @@ it. Format is standard MADR (see [`0000-template.md`](0000-template.md)).
 | ADR-0003 | Mandatory Gate 2.5 Dual-Oracle | Why verification runs a second independent oracle before release evidence is accepted; failure modes it closes. |
 | ADR-0004 | Guardrail-Locked Experience Reflector | Why `.factory/tips/**` writes are fenced (L-008 no bot `@`-mentions, content checks in `experience-reflector.mjs`) and how tips are promoted to permanent guards in `guards.json`. |
 
+## Adopted ADRs
+
+| ID | Title | Records |
+| --- | --- | --- |
+| ADR-0007 | Additive IR Contract Freeze for Dynamic Client Scope & Full-Snapshot Discovery | Extends legacy [`docs/architecture/adr/001`](../architecture/adr/) and planned ADR-0001; freezes additive IR contracts 7–10 (`AssetSnapshot`, `ScopeDecision`, `PopulationManifest`, `ObservationRecord`) and domain-separated `scopeDigest` prefixes (Sprint 4 `contract-freeze-v2.2.0`). |
+
 ## Workflow
 
 1. Copy `0000-template.md` to `NNNN-short-title.md` (next free number).
