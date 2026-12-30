@@ -5,14 +5,16 @@
 
 ---
 
-## Active Sprint: Sprint 4 Design Bake-Off Running (`v2.2.0` — Dynamic Client Scope, Applicability Calculus & Full-Snapshot Discovery)
-**Status:** Sprint 3 + SDLC Phase 1 is **8/8 DONE** on `main` (`#57–#64`, `v2.1.0` released 2026-12-29). `architect` is running the 2-way Flash bake-off (`L-007`) for `S4-SCOPE` (read-only); live multi-trial runs for `#3`/`#4` and external design-partner pilots for `#5` (Market Gate #1) are ready to execute.
+## Active Sprint: Sprint 4 (`v2.2.0`) — Dynamic Client Scope, 3-Valued Applicability Calculus & Full-Snapshot Discovery
+**Approved:** 2026-12-29 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-04.json` · compiled spec `.factory/specs/S4-SCOPE.md` · Wave 1 solo IR freeze → Wave 2 3-way parallel Flash → Wave 3 CLI & CI gate)
 
 | ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `S4-IR-ADR` | — | 4A | **PROPOSED** | W1 | `architect` bake-off → `opencode-go/deepseek-v4.1-flash` | `packages/ir/**`, `docs/adr/**` | Solo contract-freeze ADR (`ADR-0007`) + additive IR types (`AssetSnapshot`, `ScopeDecision`, `PopulationManifest`, `ObservationRecord`) |
-| `S4-APPLICABILITY` | — | 4B | **PROPOSED** | W2 | `opencode-go/qwen3.8-flash` | `packages/control-registry/**`, `packages/cli/**` | `arx init --compliance`, `arx.compliance.yaml`, signed 3-valued applicability calculus (`IN_SCOPE` / `OUT_OF_SCOPE` / `UNKNOWN`, `D = S ∪ O ∪ U`) |
-| `S4-DISCOVERY` | — | 4C | **PROPOSED** | W2 | `opencode-go/glm-5.3-flash` | `packages/workflow-scanner/**`, `packages/cli/**` | Full-snapshot asset discovery, native vs content identity, tombstones & 10k-asset population manifest reconciliation |
+| `S4-IR-ADR` | — | 4A | **IN_PROGRESS** | W1 | `opencode-go/deepseek-v4.1-flash` | `docs/adr/{0007-*,README.md}`, `packages/ir/**`, `scripts/ci-guards.mjs` | Solo contract-freeze ADR (`ADR-0007`) + 4 additive IR contracts (`AssetSnapshot`, `ScopeDecision`, `PopulationManifest`, `ObservationRecord`) + `scopeDigest` + schemas |
+| `S4-APPLICABILITY` | — | 4B | **APPROVED** | W2 | `opencode-go/qwen3.8-flash` | `packages/control-registry/{package.json,src/applicability/**,src/index.ts,test/{applicability-evaluator,waiver-signing,compliance-profile}.test.ts}` | Kleene 3-valued applicability evaluator, Ed25519 waiver/exclusion signing & `arx.compliance.yaml` parser/validator/renderer |
+| `S4-DISCOVERY` | — | 4C | **APPROVED** | W2 | `opencode-go/glm-5.3-flash` | `packages/workflow-scanner/{src/snapshot/**,src/index.ts,test/snapshot-*.test.ts}`, `benchmarks/discovery-10k/**` | Full-snapshot discovery, dual native/content identity, 2-snapshot tombstone reconciliation, canonical `PopulationManifest` & 10k-asset rehearsal |
+| `S4-CORPUS` | — | 4D | **APPROVED** | W2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/applicability-corpus/**` | Deterministic 2,000-case applicability corpus (`100%` explained, `>=99%` `UNKNOWN` detection, `0` unsigned exclusions, bit-identical replay) |
+| `W3-CLI-GATE` | — | 4E | **APPROVED** | W3 | `opencode-go/glm-5.3-flash` | `packages/cli/**`, `package.json`, `.github/workflows/ci.yml`, `docs/guides/COMPLIANCE-SCOPE.md` | Solo CLI & CI integration: `arx init --compliance`, `arx scope`, `arx snapshot`, npm scripts & CI gates |
 | `E6-03-LIVE` | `#3` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `benchmarks/compile-eval/results/**`, `docs/research/COMPILE-HELD-OUT-EVAL.md` | Execute `--mode live` multi-trial runs for `arx compile` held-out harness & close `#3` |
 | `E6-04-LIVE` | `#4` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `spike/gate3/results/**`, `docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md` | Execute `--mode live` multi-trial runs for Case 9 non-deploy destructive-agency harness & close `#4` |
 | `E6-05-PILOTS` | `#5` | 3D-live | **PROPOSED** | — | Founder + `herald` | `docs/enterprise/**` | Run 3 external design-partner pilots + blind external red-team & close `#5` (**Market Gate #1**) |

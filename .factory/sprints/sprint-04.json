@@ -1,0 +1,125 @@
+{
+  "schemaVersion": "arx-sprint/1",
+  "sprint": "sprint-04",
+  "title": "Dynamic Client Scope, 3-Valued Applicability Calculus & Full-Snapshot Discovery",
+  "targetRelease": "v2.2.0",
+  "approvedBy": "Founder",
+  "approvedAt": "2026-12-29",
+  "masterPlanRef": "docs/sprints/ARX-FRONTIER-MASTER-PLAN.md",
+  "specPath": ".factory/specs/S4-SCOPE.md",
+  "nodes": [
+    {
+      "id": "S4-IR-ADR",
+      "track": "4A",
+      "github": null,
+      "status": "IN_PROGRESS",
+      "wave": 1,
+      "dependsOn": [],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": [
+        "docs/adr/0007-dynamic-scope-ir-contract-freeze.md",
+        "docs/adr/README.md",
+        "packages/ir/src/**",
+        "packages/ir/test/s4-contracts.test.ts",
+        "packages/ir/schemas/**",
+        "scripts/ci-guards.mjs"
+      ],
+      "fileLocks": [
+        "packages/ir/src/contracts/index.ts",
+        "packages/ir/src/index.ts",
+        "packages/ir/src/export-schemas.ts",
+        "scripts/ci-guards.mjs"
+      ],
+      "summary": "Wave 1 solo IR contract-freeze PR: ADR-0007 + 4 additive IR contracts (AssetSnapshot, ScopeDecision, PopulationManifest, ObservationRecord) + scopeDigest + schemas + IR_CONTRACT_NAMES guard"
+    },
+    {
+      "id": "S4-APPLICABILITY",
+      "track": "4B",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["S4-IR-ADR"],
+      "model": "opencode-go/qwen3.8-flash",
+      "allowedPaths": [
+        "packages/control-registry/package.json",
+        "packages/control-registry/src/applicability/**",
+        "packages/control-registry/src/index.ts",
+        "packages/control-registry/test/applicability-evaluator.test.ts",
+        "packages/control-registry/test/waiver-signing.test.ts",
+        "packages/control-registry/test/compliance-profile.test.ts"
+      ],
+      "fileLocks": [
+        "packages/control-registry/package.json",
+        "packages/control-registry/src/index.ts"
+      ],
+      "summary": "Wave 2A: Kleene 3-valued applicability evaluator, Ed25519 waiver/exclusion signing, and arx.compliance.yaml parser/validator/renderer in @arx-sec/control-registry"
+    },
+    {
+      "id": "S4-DISCOVERY",
+      "track": "4C",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["S4-IR-ADR"],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": [
+        "packages/workflow-scanner/src/snapshot/**",
+        "packages/workflow-scanner/src/index.ts",
+        "packages/workflow-scanner/test/snapshot-identity.test.ts",
+        "packages/workflow-scanner/test/snapshot-reconcile.test.ts",
+        "packages/workflow-scanner/test/snapshot-manifest.test.ts",
+        "benchmarks/discovery-10k/**"
+      ],
+      "fileLocks": [
+        "packages/workflow-scanner/src/index.ts"
+      ],
+      "summary": "Wave 2B: full-snapshot discovery, dual native/content identity, 2-snapshot tombstone reconciliation, canonical PopulationManifest builder & 10k-asset rehearsal benchmark"
+    },
+    {
+      "id": "S4-CORPUS",
+      "track": "4D",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 2,
+      "dependsOn": ["S4-IR-ADR"],
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "allowedPaths": [
+        "benchmarks/applicability-corpus/**"
+      ],
+      "fileLocks": [
+        "benchmarks/applicability-corpus/manifest.json"
+      ],
+      "summary": "Wave 2C: deterministic 2,000-case applicability corpus (100% explained, >=99% UNKNOWN detection, 0 unsigned exclusions, bit-identical replay)"
+    },
+    {
+      "id": "W3-CLI-GATE",
+      "track": "4E",
+      "github": null,
+      "status": "APPROVED",
+      "wave": 3,
+      "dependsOn": ["S4-APPLICABILITY", "S4-DISCOVERY", "S4-CORPUS"],
+      "model": "opencode-go/glm-5.3-flash",
+      "allowedPaths": [
+        "packages/cli/src/io.ts",
+        "packages/cli/src/usage.ts",
+        "packages/cli/src/commands/init.ts",
+        "packages/cli/src/commands/scope.ts",
+        "packages/cli/src/commands/snapshot.ts",
+        "packages/cli/src/commands/index.ts",
+        "packages/cli/test/init-compliance.test.ts",
+        "packages/cli/test/scope.test.ts",
+        "packages/cli/test/snapshot.test.ts",
+        "package.json",
+        ".github/workflows/ci.yml",
+        "docs/guides/COMPLIANCE-SCOPE.md"
+      ],
+      "fileLocks": [
+        "packages/cli/src/commands/index.ts",
+        "packages/cli/src/usage.ts",
+        "package.json",
+        ".github/workflows/ci.yml"
+      ],
+      "summary": "Wave 3 solo integration: arx init --compliance, arx scope (validate/evaluate), arx snapshot (build/reconcile), npm scripts, CI gates & COMPLIANCE-SCOPE.md"
+    }
+  ]
+}
