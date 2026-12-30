@@ -28,16 +28,24 @@ Headline shipped metrics you can re-verify offline on the pinned tag (see §3 of
 
 ## 2. 15-Minute Self-Hosted Quickstart (zero source egress)
 
-Budget: ~15 minutes with Docker, ~10 without (Docker enables Ring 2 for script-bearing skills). Prerequisites: **Node.js 24+**, `git`; **Docker Engine / Compose v2** optional but recommended. All commands run on **your** machine against **your** files.
+Budget: ~15 minutes with Docker, ~10 without (Docker enables Ring 2 for script-bearing skills). Prerequisites: **Node.js 24+**, `git`; **Docker Engine / Compose v2** optional but recommended. All commands run on **your** machine against **your** files — Steps 1–7 run from your repo directory; only Step 0 (build) and Step 8 (demo, which needs the repo's `benchmarks/enterprise-demo/`) step into the ARX clone.
 
 ```sh
 # Step 0 — get the CLI (primary path: build from the pinned GitHub v2.1.0 release tag —
-# @arx-sec/cli@2.1.0 is NOT published on npm yet; npm currently has 2.0.0), then confirm the version
+# @arx-sec/cli@2.1.0 is NOT published on npm yet; npm currently has 2.0.0), put it on PATH,
+# then return to YOUR repo. Commands below use <arx-clone> = the cloned checkout directory.
 git clone --branch v2.1.0 --depth 1 https://github.com/Pranavk098/arx.git && cd arx
 npm ci && npm run build
-npx arx --version                            # must print: arx 2.1.0
+(cd packages/cli && npm link)                # puts bare `arx` on your PATH, symlinked to the built CLI
+# No-global fallback (no PATH change): run the built binary directly, e.g.
+#   node "$PWD/packages/cli/dist/bin.js" --version
 # (npm path — PENDING: blocked until the Founder publishes 2.1.0 to npm. Until then
 # `npm install --global @arx-sec/cli@2.1.0` fails; do not use it for the pilot.)
+
+# From here on, work from YOUR repo — NOT the ARX clone — so every command inspects your files:
+cd /path/to/your/repo
+arx --version                                # must print: arx 2.1.0 (a bare `arx` that errors or
+                                             # prints 2.0.0 means npm link did not take — re-run it)
 
 # Step 1 — readiness diagnostics (100% offline by default; exit 0 ready / 1 a check failed)
 arx doctor --json
@@ -74,8 +82,9 @@ arx mcp pin mcp.json --tools tools-snapshot.json --out arx.mcp.lock.json --json
 arx mcp check-drift mcp.json --tools tools-snapshot.json --lock arx.mcp.lock.json --json
 
 # Step 8 — 1-command Enterprise Docker Demo (local Docker; ~5 minutes; exit 0 only when all 5 checks pass)
-# Run this from the cloned v2.1.0 repository checkout (Step 0) — benchmarks/enterprise-demo/ lives in the repo,
-# it is not part of an npm-installed CLI. In the clone:  cd arx  (if not already there)
+# This runs from the cloned v2.1.0 checkout (Step 0) — benchmarks/enterprise-demo/ lives in the repo,
+# it is not part of an npm-installed CLI. Go back into the clone first:
+cd /path/to/arx                              # the v2.1.0 clone from Step 0
 docker compose -f benchmarks/enterprise-demo/docker-compose.yml up --build --exit-code-from demo
 # Control-plane dashboard on http://127.0.0.1:8080 (override with ARX_DEMO_PORT=<port>).
 # The 5 checks: control-plane health, arx scan --code (exit 2 = expected on the deliberately
@@ -162,7 +171,8 @@ sample / in the sample with scorecard linked>. No judgment — we publish the me
 If useful, on your repo (100% local build from our pinned release tag — the 2.1.0 npm package is
 not published yet, so npm installs an older version):
   git clone --branch v2.1.0 --depth 1 https://github.com/Pranavk098/arx.git && cd arx && npm ci && npm run build
-  npx arx scan --discover --json
+Then, from YOUR OWN repo directory (not inside the arx clone):
+  node <arx-clone>/packages/cli/dist/bin.js scan --discover --json     # or bare `arx` after: (cd <arx-clone>/packages/cli && npm link)
 It runs 100% locally, exits 0/2, and nothing leaves your machine. If it flags something you think
 is a false positive, I'd genuinely like to know — that feedback shapes the rules.
 ```
