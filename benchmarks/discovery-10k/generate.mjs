@@ -184,6 +184,15 @@ export function buildConflictingSnapshot2Raw() {
   return buildSnapshotRaw(2, { conflicts: true });
 }
 
+/** Snapshot 2 with 3 records mutated to malformed bare-slug nativeIds: 3 rejected records (L-023). */
+export function buildMalformedSnapshot2Raw() {
+  const s2 = buildSnapshotRaw(2);
+  const rawAssets = s2.rawAssets.map((rec, idx) =>
+    idx < 3 ? { ...rec, nativeKey: { ...rec.nativeKey, nativeId: `bad-${idx + 1}` } } : rec,
+  );
+  return { ...s2, rawAssets };
+}
+
 /** Snapshot 2 with one source's pagination left incomplete (fail-closed abort scenario). */
 export function buildIncompleteSnapshot2Raw() {
   const s2 = buildSnapshotRaw(2);
