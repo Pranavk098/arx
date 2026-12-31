@@ -48,7 +48,7 @@ Step-by-step walkthrough: [`docs/guides/ENTERPRISE-DEMO.md`](docs/guides/ENTERPR
 
 `arx fix` runs the Proof-Carrying Remediation Harness: a read/propose-only LLM proposer emits a patch; the patch must then pass a **100% LLM-free deterministic Verifier Kernel** (`FindingProof` / `RemediationProof` with byte-span grounding) and a **Dual-Oracle Gate 2.5** (independent after-state oracles) in a `Before=FAIL → Patch → After=PASS` pipeline before anything is published. PRs are opened fail-closed (`autoMergeAllowed: false`) — a human merges.
 
-## v2.1.0 shipped evidence — every number reproducible on your machine
+## v2.2.0 shipped evidence — every number reproducible on your machine
 
 All claims below are verified on `main` and re-runnable offline with the exact command shown.
 
@@ -57,7 +57,9 @@ All claims below are verified on `main` and re-runnable offline with the exact c
 | **Watchman v5 adversarial gate** (35 seeded attacks against the real compiled Verifier Kernel, remediation harness, MCP ingest, WORM sinks, Cedar proxy and workflow scanner) | `npm run watchman:verify` | `35/35` attacks blocked · `720/720` structurally distinct sink mutations blocked (`0` false-ACCEPT) and `720/720` matched harmless twins accepted (`0` false-REJECT) · `240/240` forged `FindingProof` payloads rejected · `52/52` replays bit-identical. Details: [`benchmarks/watchman/README.md`](benchmarks/watchman/README.md), prior rounds in [`docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md`](docs/research/WATCHMAN-V3-ADVERSARIAL-EVAL.md). |
 | **211-skill held-out precision/recall corpus** (161 SHA-256-frozen held-out skills: 101 benign, 30 direct-malicious, 30 paraphrased-malicious; manifest-locked, tamper-evident) | `npm run benchmark:precision-recall` | Ring 1 on held-out direct attacks: `30/30` recall, benign hard-fail rate `0/101`. **Honest limitation:** Ring 1 catches `0/30` prose paraphrases — by design it is not a semantic firewall. Ring 2 clean-room eval flags `30/30` triggered paraphrases with `0/24` benign-control false positives. Full protocol and caveats: [`docs/research/HELD-OUT-PRECISION-RECALL.md`](docs/research/HELD-OUT-PRECISION-RECALL.md). |
 | **MCP `2026-07-28` stateless core & OAuth hardening** | `packages/cedar-proxy`, `packages/mcp-ingest` suites | Cedar gating of `server/discover`, `Mcp-Method`/`Mcp-Name` singleton validation, WHATWG SSE framing, and RFC 9207 `iss` / RFC 8707 `aud` token-binding checks, with TOFU rug-pull pinning — backward compatible with legacy `2025-*` MCP clients. |
-| **Zero-telemetry pure Node.js 24 stack** | `npm test` · `npm run ci:guards` | `16` publishable `@arx-sec/*` packages plus the self-hosted `apps/control-plane` (SQLite + a pure-Node `pg-wire` driver for Postgres 16 with `SCRAM-SHA-256-PLUS` channel binding). No cloud SDK, no DB driver dependency, no OpenTelemetry exporter in core packages — the isolation is enforced by `npm run ci:guards`, not by convention. `2,829` passing tests across the workspace. |
+| **Dynamic client scope & 3-valued applicability calculus** (`ADR-0007`, `contract-freeze-v2.2.0`) | `npm run scope:corpus` | `2,000/2,000` explained, schema-valid, and exact-match decisions (`IN_SCOPE` / `OUT_OF_SCOPE` / `UNKNOWN`) · `1,120/1,120` (`100%`) underdetermined detection · `0` unsigned exclusions · bit-identical replay. CLI: `arx init --compliance`, `arx scope validate/evaluate`. |
+| **Full-snapshot discovery & 2-snapshot tombstone reconciliation** | `npm run scope:discovery` | `9/9` gates pass on 10k-asset rehearsal: `100%` clean-chain precision (`99.96%` / `0.0399%` unresolved dupes on planted conflicts), `100%` denominator reconciliation (`D = active ∪ missing`, `D = S_r ⊎ O_r ⊎ U_r`), fail-closed exit `10` (zero tombstones) on incomplete/conflicting/malformed snapshots, bit-identical shuffled replay. CLI: `arx snapshot build/reconcile`. |
+| **Zero-telemetry pure Node.js 24 stack** | `npm test` · `npm run ci:guards` | `16` publishable `@arx-sec/*` packages plus the self-hosted `apps/control-plane` (SQLite + a pure-Node `pg-wire` driver for Postgres 16 with `SCRAM-SHA-256-PLUS` channel binding). No cloud SDK, no DB driver dependency, no OpenTelemetry exporter in core packages — the isolation is enforced by `npm run ci:guards`, not by convention. `2,980` passing tests across the workspace. |
 | **Deployment hardening** | `npm run deploy:verify` | Hardened Kubernetes Helm chart (`values.yaml` + air-gapped `values-airgap.yaml`), AWS/GCP/Azure WORM + KMS Terraform modules, and the air-gap mirroring kit. See [`deploy/airgap/README.md`](deploy/airgap/README.md). |
 | **Public field study** | report + raw JSON | **State of MCP & Agent Skill Security — December 2026:** a reproducible `$0` static-scan snapshot across 50 pinned public MCP server and Agent Skill repositories, with per-project scorecards, commit hashes, exact commands, and limitations — [`docs/research/STATE-OF-MCP-AND-AGENT-SKILL-SECURITY-2026-12.md`](docs/research/STATE-OF-MCP-AND-AGENT-SKILL-SECURITY-2026-12.md). |
 
@@ -70,18 +72,18 @@ All claims below are verified on `main` and re-runnable offline with the exact c
 
 ## Install
 
-Requires Node.js 24+. The `v2.1.0` release tag is the reference build:
+Requires Node.js 24+. The `v2.2.0` release tag is the reference build:
 
 ```sh
-git clone --branch v2.1.0 --depth 1 https://github.com/Pranavk098/arx.git
+git clone --branch v2.2.0 --depth 1 https://github.com/Pranavk098/arx.git
 cd arx
 npm ci
 npm run build
 (cd packages/cli && npm link)
-arx --version        # arx 2.1.0
+arx --version        # arx 2.2.0
 ```
 
-Alternatively `npm install --global @arx-sec/cli` installs the latest npm-published release (`2.0.0` today; the `2.1.0` npm publish is pending). Or run once without installing: `npx @arx-sec/cli scan`.
+Alternatively `npm install --global @arx-sec/cli` installs the latest npm-published release (`2.0.0` today; the `2.2.0` npm publish is pending). Or run once without installing: `npx @arx-sec/cli scan`.
 
 ## Quickstart
 
