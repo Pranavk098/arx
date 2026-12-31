@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "arx.scope.corpus-manifest/1",
+  "seed": "arx-s4-corpus-v1",
+  "totalCases": 2000,
+  "corpusFile": "cases/corpus-2000.json",
+  "corpusSha256": "900610aa86e9637ca008012d3e5a028ecd69d6c7f74c5ac7b8735b7496c52592",
+  "categoryCounts": {
+    "in-scope-direct": 200,
+    "default-fallback": 200,
+    "missing-facts": 250,
+    "fact-conflict": 150,
+    "rule-conflict": 200,
+    "effective-dates": 200,
+    "missing-assets": 150,
+    "signed-exclusions": 250,
+    "unconfirmed-and-unsigned-exclusions": 200,
+    "adversarial-waivers": 200
+  },
+  "expectedOutcomeCounts": {
+    "IN_SCOPE": 600,
+    "OUT_OF_SCOPE": 280,
+    "UNKNOWN": 1120
+  },
+  "underdeterminedCount": 1120
+}
