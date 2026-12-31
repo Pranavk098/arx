@@ -33,6 +33,8 @@
     "benchmark:remediation": "node benchmarks/remediation/run-remediation-bench.mjs --mode replay",
     "watchman:verify": "node benchmarks/watchman/validate-watchman.mjs",
     "benchmark:precision-recall": "node benchmarks/precision-recall/run-eval.mjs",
+    "scope:corpus": "node benchmarks/applicability-corpus/run-corpus.mjs",
+    "scope:discovery": "node benchmarks/discovery-10k/run-rehearsal.mjs",
     "deploy:verify": "node deploy/validate-deploy.mjs",
     "sbom": "node scripts/generate-sbom.mjs --out sbom.cdx.json",
     "release:smoke": "node scripts/release-smoke.mjs"

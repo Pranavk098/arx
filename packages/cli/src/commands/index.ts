@@ -21,7 +21,9 @@ import { mcpCommand } from './mcp.js';
 import { oscalCommand } from './oscal.js';
 import { proxyCommand } from './proxy.js';
 import { scanCommand } from './scan.js';
+import { scopeCommand } from './scope.js';
 import { skillCommand } from './skill.js';
+import { snapshotCommand } from './snapshot.js';
 import { verifyCommand } from './verify.js';
 
 export interface Command {
@@ -48,4 +50,6 @@ export const COMMANDS: Record<string, Command> = {
   fix: { run: fixCommand },
   doctor: { run: doctorCommand },
   proxy: { run: proxyCommand },
+  scope: { run: scopeCommand },
+  snapshot: { run: snapshotCommand },
 };
