@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { RuleTableSchema, generateScopeKeyPair, parseComplianceProfile } from '@arx-sec/control-registry';
 import { sha256Hex } from '@arx-sec/ir';
 import { runCli } from '../src/index.js';
+import { slugify } from '../src/commands/init.js';
 import { cleanupTempDirs, makeIo, tmpDir } from './helpers.js';
 
 afterEach(cleanupTempDirs);
@@ -163,5 +164,26 @@ describe('arx init --compliance (CI-first)', () => {
     expect(code).toBe(0);
     const summary = JSON.parse(out().split('\n').find((l) => l.startsWith('{'))!);
     expect(summary).toMatchObject({ ok: true, profileId: expect.any(String), tenant: 'default-tenant', ruleTable: 'policies/scope-rules.json' });
+  });
+});
+
+// slugify equivalence: the linear two-pointer dash trim must behave exactly like the
+// previous regex trim on normal inputs AND on adversarial dash-heavy inputs. Results-only
+// assertions (no wall-clock timing, L-012).
+describe('slugify dash trimming equivalence', () => {
+  it('trims leading/trailing dashes on multi-thousand-dash inputs', () => {
+    expect(slugify('-'.repeat(5000) + 'acme' + '-'.repeat(5000))).toBe('acme');
+    expect(slugify('-'.repeat(5000))).toBe('');
+    expect(slugify('-'.repeat(5000) + 'acme')).toBe('acme');
+    expect(slugify('acme' + '-'.repeat(5000))).toBe('acme');
+  });
+
+  it('matches the previous regex semantics on normal and mixed inputs', () => {
+    expect(slugify('ACME Space!!')).toBe('acme-space');
+    expect(slugify('acme.prod')).toBe('acme.prod');
+    expect(slugify('acme')).toBe('acme');
+    expect(slugify('--acme--prod--')).toBe('acme--prod');
+    expect(slugify('.acme')).toBe('');
+    expect(slugify('acme---')).toBe('acme');
   });
 });

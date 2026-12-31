@@ -172,8 +172,15 @@ function pinnedDigest(text: string): string {
   return sha256Hex(text.replace(/\r\n/g, '\n'));
 }
 
-function slugify(value: string): string {
-  const slug = value.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+export function slugify(value: string): string {
+  const s = value.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+  // Linear O(N) two-pointer trim of leading/trailing dashes: avoids polynomial
+  // backtracking on long dash runs (CodeQL js/redos).
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === '-') start += 1;
+  while (end > start && s[end - 1] === '-') end -= 1;
+  const slug = s.slice(start, end);
   return /^[a-z0-9]/.test(slug) ? slug : '';
 }
 
