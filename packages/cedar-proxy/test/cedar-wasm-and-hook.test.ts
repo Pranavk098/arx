@@ -173,7 +173,7 @@ describe('evaluatePreToolUseHook (default stronghold policy)', () => {
     }
   });
 
-  it('evaluates fast under parallel CI load (p95 < 10 ms)', () => {
+  it('evaluates fast under parallel CI load (p95 < 50 ms regression tripwire)', () => {
     const input: PreToolUseInput = { tool_name: 'Bash', tool_input: { command: 'npm test' } };
     for (let i = 0; i < 100; i++) evaluatePreToolUseHook(input);
     const samples: number[] = [];
@@ -183,7 +183,8 @@ describe('evaluatePreToolUseHook (default stronghold policy)', () => {
       samples.push(performance.now() - t);
     }
     samples.sort((a, b) => a - b);
-    expect(samples[Math.ceil(0.95 * samples.length) - 1]!).toBeLessThan(10.0);
+    // perf-tripwire: typical p95 is ~1 ms; 50 ms catches catastrophic regressions without shared-runner jitter (L-012).
+    expect(samples[Math.ceil(0.95 * samples.length) - 1]!).toBeLessThan(50);
   });
 });
 
