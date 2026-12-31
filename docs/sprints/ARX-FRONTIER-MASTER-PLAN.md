@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-30  
 **Current Shipped Release:** `v2.2.0` (16 `@arx-sec/*` packages + `apps/control-plane` + `deploy/`, IR frozen at `contract-freeze-v2.2.0`)  
-**GitHub Agile Tracking:** [Milestones](https://github.com/Pranavk098/arx/milestones) · [Open Issues (`#3–#5`, `#83–#101`)](https://github.com/Pranavk098/arx/issues) · [SDLC Blueprint](../sdlc/SOLO-FOUNDER-SDLC-BLUEPRINT.md)  
+**GitHub Agile Tracking:** [Project Board (`#1`)](https://github.com/users/Pranavk098/projects/1) · [Milestones](https://github.com/Pranavk098/arx/milestones) · [Open Issues (`#3–#5`, `#83–#101`)](https://github.com/Pranavk098/arx/issues) · [SDLC Blueprint](../sdlc/SOLO-FOUNDER-SDLC-BLUEPRINT.md)  
 **Permanent Location:** `docs/sprints/ARX-FRONTIER-MASTER-PLAN.md`  
 **Companion Deep-Dive Docs (Git-Tracked):**
 - **Harness Red-Team Audit & Safekeeping:** [`docs/research/HARNESS-ADVERSARIAL-AUDIT-2026-12.md`](../research/HARNESS-ADVERSARIAL-AUDIT-2026-12.md) *(authored by `opencode-go/deepseek-v4-pro`)*
