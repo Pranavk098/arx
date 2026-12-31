@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ import {
   type ProposerDriver,
   type RemediationHarnessResult,
 } from '../src/index.js';
-import { CRED_BLOCK, makeAwsFixture, makeScorecard, NOW, SAFE_BLOCK, signedRegistry, snapshotTree } from './helpers.js';
+import { CRED_BLOCK, isGitLockFile, makeAwsFixture, makeScorecard, NOW, SAFE_BLOCK, signedRegistry, snapshotTree } from './helpers.js';
 
 const registry = signedRegistry();
 let keys: SigningKeyPair;
@@ -251,5 +251,37 @@ describe('publishVerifiedPr: end-to-end local bare + clone', () => {
     expect(md).toContain('human approval');
     expect(md).toContain(out.payload.proofDigestSha256);
     expect(captured!.body).not.toContain('auto_merge');
+  });
+});
+
+describe('snapshotTree', () => {
+  it('excludes transient .git lock files; lock churn does not change the snapshot, real changes still do', () => {
+    const dir = makeAwsFixture();
+    initRepo(dir);
+
+    const before = snapshotTree(dir);
+    expect(Object.keys(before).some((k) => isGitLockFile(k))).toBe(false);
+
+    // Transient lock files a background git process (auto-gc/maintenance) could create mid-walk.
+    writeFileSync(path.join(dir, '.git', 'objects', 'maintenance.lock'), '');
+    mkdirSync(path.join(dir, '.git', 'refs', 'heads'), { recursive: true });
+    writeFileSync(path.join(dir, '.git', 'refs', 'heads', 'main.lock'), '');
+    expect(snapshotTree(dir)).toEqual(before);
+
+    // Lock files appearing, mutating, or disappearing do NOT change the snapshot.
+    writeFileSync(path.join(dir, '.git', 'objects', 'maintenance.lock'), 'mutated\n');
+    expect(snapshotTree(dir)).toEqual(before);
+    writeFileSync(path.join(dir, '.git', 'refs', 'heads', 'main.lock'), 'mutated\n');
+    expect(snapshotTree(dir)).toEqual(before);
+    rmSync(path.join(dir, '.git', 'objects', 'maintenance.lock'));
+    rmSync(path.join(dir, '.git', 'refs', 'heads', 'main.lock'));
+    expect(snapshotTree(dir)).toEqual(before);
+
+    // Real working-tree and .git changes ARE still detected.
+    writeFileSync(path.join(dir, 'SKILL.md'), 'changed\n');
+    const afterWorkingTree = snapshotTree(dir);
+    expect(afterWorkingTree).not.toEqual(before);
+    writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/other\n');
+    expect(snapshotTree(dir)).not.toEqual(afterWorkingTree);
   });
 });

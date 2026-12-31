@@ -37,6 +37,12 @@ export function makeScorecard(irId: string): DeltaScorecard {
   };
 }
 
+/** True for git lock files (e.g. `.git/objects/maintenance.lock`), matched cross-platform. */
+export function isGitLockFile(rel: string): boolean {
+  const p = rel.replace(/\\/g, '/');
+  return /(?:^|\/)\.git\//.test(p) && /\.lock$/.test(p);
+}
+
 /** sha256 of every file under `dir` (path → digest + mtime) — proves the repo was never written. */
 export function snapshotTree(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -44,6 +50,8 @@ export function snapshotTree(dir: string): Record<string, string> {
     for (const name of readdirSync(d).sort()) {
       const full = path.join(d, name);
       const r = rel ? `${rel}/${name}` : name;
+      // Skip before statSync: a concurrent background git process may remove its lock file between readdir and stat, which would crash the walk.
+      if (isGitLockFile(r)) continue;
       const st = statSync(full);
       if (st.isDirectory()) walk(full, r);
       else out[r] = `${sha256Hex(readFileSync(full))}@${st.mtimeMs}`;
