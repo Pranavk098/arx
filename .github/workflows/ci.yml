@@ -37,6 +37,10 @@ jobs:
         run: node benchmarks/watchman/validate-watchman.mjs
       - name: Run frozen held-out precision/recall & paraphrase benchmark
         run: npm run benchmark:precision-recall
+      - name: Run 2,000-case applicability corpus gate
+        run: npm run scope:corpus
+      - name: Run 10k-asset discovery rehearsal gate
+        run: npm run scope:discovery
       - name: Validate Helm, Terraform, and air-gap manifests
         run: node deploy/validate-deploy.mjs
       - name: Run clean-room CLI & CycloneDX SBOM release smoke

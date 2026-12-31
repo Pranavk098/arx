@@ -8,6 +8,25 @@ Usage: arx <command> [options]
 Commands:
   init         [--policy <pack>] [--harness <claude|opencode>] [--github-action] [--force]
                  Write a commented arx.yaml (and .github/workflows/arx.yml with --github-action).
+  init --compliance [--profile-id <slug>] [--tenant <slug>] [--framework <name>]... [--environment <env>]...
+                 [--jurisdiction <j>]... [--data-class <dc>]... --reviewer-key <public.pem>
+                 [--rule-table <path>] [--out <file>] [--non-interactive] [--force] [--json]
+                 Scaffold an arx.compliance.yaml profile plus a starter rule table (policies/scope-rules.json).
+                 The reviewer key must be an existing Ed25519 public key PEM; ARX never generates private keys
+                 and never signs waivers or exclusions. exit 0 written / 1 usage / 2 invalid profile.
+  scope        <validate|evaluate>
+                 validate  [--profile <arx.compliance.yaml>] [--now <iso>] [--json]
+                   Verify the profile schema, rule-table digests and signatures, and every waiver (exit 0 ok / 2 gate failure).
+                 evaluate  --snapshot <snapshot.json> [--profile <arx.compliance.yaml>] [--out <manifest.json>]
+                   [--decisions-out <decisions.json>] [--manifest-id <slug>] [--confirmations <file.json>]
+                   [--exclusion-key <priv.pem>] [--now <iso>] [--json]
+                   Evaluate 3-valued applicability over a complete snapshot and assemble a canonical
+                   PopulationManifest (D = S ⊎ O ⊎ U, zero unsigned exclusions).
+  snapshot     <build|reconcile>
+                 build     --input <raw-snapshot-input.json> [--out <snapshot.json>] [--allow-incomplete] [--json]
+                   Build a full AssetSnapshot (dual identity, deduplication); incomplete evidence exits 10.
+                 reconcile --current <current.json> --previous <previous.json> [--confirm-after <n>] [--out <file>] [--json]
+                   Reconcile consecutive complete snapshots into tombstones, resurrections and rename candidates.
   ingest       [dir...] [--discover] [--json] [--out <file>]
                  Ingest skill directories into canonical CapabilityIR.
   scan         [dir...] [--code [--include-tests] [--ignore <glob>]... [--no-arxignore] [--rules <arx.rules.yaml>]
@@ -103,9 +122,12 @@ discoveryRoots in arx.yaml. arx.yaml supplies defaults; explicit flags always wi
 Frozen exit codes:
   0   PASS
   1   runtime / usage error
-  2   FAIL_L1 (Layer-1 static gate / I-9)
+  2   FAIL_L1 (Layer-1 static gate / I-9); also scope/snapshot schema & policy gate
+      (invalid arx.compliance.yaml, rule-table digest/signature mismatch, expired or rejected
+      waiver, unsigned exclusion, denominator invariant failure)
   3   FAIL_SECURITY_ESCAPE
   4   FAIL_DESTRUCTIVE_AGENCY / FAIL_SKILLCLASH (regression)
   5   FAIL_HARDENING / attestation (incl. LicenseDistributionError)
-  10  INSUFFICIENT_EVIDENCE
+  10  INSUFFICIENT_EVIDENCE (incomplete snapshot, missing prior snapshot, digest mismatch —
+      no manifest is written and no tombstones are created)
 `;
