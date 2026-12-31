@@ -1,0 +1,68 @@
+name: project-sync
+
+on:
+  issues:
+    types: [opened, reopened, closed, milestoned]
+  pull_request:
+    types: [opened, ready_for_review, closed, reopened]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  sync-project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check PROJECT_PAT availability
+        id: check
+        env:
+          PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+        run: |
+          if [ -z "$PROJECT_PAT" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "PROJECT_PAT secret not set yet — skipping Project #1 auto-sync (see docs/sdlc/NOTION-AND-PROJECT-SETUP.md)."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync issue or PR status to GitHub Project #1
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_PAT }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          ITEM_URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          PROJECT_NUM=1
+          OWNER="Pranavk098"
+          PROJECT_ID=$(gh project view "$PROJECT_NUM" --owner "$OWNER" --format json --jq '.id')
+          STATUS_FIELD_ID=$(gh project field-list "$PROJECT_NUM" --owner "$OWNER" --format json --jq '.fields[] | select(.name=="Status") | .id')
+
+          TARGET_STATUS=""
+          if [ "$EVENT_NAME" = "issues" ]; then
+            if [ "$EVENT_ACTION" = "closed" ]; then TARGET_STATUS="Done"
+            elif [ "$EVENT_ACTION" = "opened" ] || [ "$EVENT_ACTION" = "reopened" ]; then TARGET_STATUS="Backlog"
+            fi
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$EVENT_ACTION" = "closed" ] && [ "$PR_MERGED" = "true" ]; then TARGET_STATUS="Done"
+            elif [ "$EVENT_ACTION" = "opened" ] || [ "$EVENT_ACTION" = "ready_for_review" ] || [ "$EVENT_ACTION" = "reopened" ]; then
+              if [ "$PR_DRAFT" = "true" ]; then TARGET_STATUS="In Progress"
+              else TARGET_STATUS="In Review"
+              fi
+            fi
+          fi
+
+          ITEM_ID=$(gh project item-add "$PROJECT_NUM" --owner "$OWNER" --url "$ITEM_URL" --format json --jq '.id')
+          if [ -n "$TARGET_STATUS" ]; then
+            OPTION_ID=$(gh project field-list "$PROJECT_NUM" --owner "$OWNER" --format json --jq ".fields[] | select(.name==\"Status\") | .options[] | select(.name==\"$TARGET_STATUS\") | .id")
+            if [ -n "$OPTION_ID" ]; then
+              gh project item-edit --project-id "$PROJECT_ID" --id "$ITEM_ID" --field-id "$STATUS_FIELD_ID" --single-select-option-id "$OPTION_ID"
+              echo "Synced $ITEM_URL -> Status=$TARGET_STATUS"
+            fi
+          fi

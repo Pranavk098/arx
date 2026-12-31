@@ -1,0 +1,40 @@
+name: notion-sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'README.md'
+      - 'docs/**'
+      - '.factory/QUEUE.md'
+      - '.factory/FACTORY-V2-ARCHITECTURE.md'
+      - '.factory/specs/**'
+      - 'scripts/sync-notion-cockpit.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync-cockpit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Validate Notion Cockpit manifest & Markdown conversion (dry-run)
+        run: node scripts/sync-notion-cockpit.mjs --dry-run
+
+      - name: Sync Git docs to Notion Founder Cockpit
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_ROOT_PAGE_ID: ${{ secrets.NOTION_ROOT_PAGE_ID }}
+        run: |
+          if [ -z "$NOTION_TOKEN" ] || [ -z "$NOTION_ROOT_PAGE_ID" ]; then
+            echo "NOTION_TOKEN or NOTION_ROOT_PAGE_ID secret not set — dry-run verified; live Notion push skipped (see docs/sdlc/NOTION-AND-PROJECT-SETUP.md)."
+            exit 0
+          fi
+          node scripts/sync-notion-cockpit.mjs

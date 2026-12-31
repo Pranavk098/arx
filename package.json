@@ -35,6 +35,8 @@
     "benchmark:precision-recall": "node benchmarks/precision-recall/run-eval.mjs",
     "scope:corpus": "node benchmarks/applicability-corpus/run-corpus.mjs",
     "scope:discovery": "node benchmarks/discovery-10k/run-rehearsal.mjs",
+    "notion:dry-run": "node scripts/sync-notion-cockpit.mjs --dry-run",
+    "notion:sync": "node scripts/sync-notion-cockpit.mjs",
     "deploy:verify": "node deploy/validate-deploy.mjs",
     "sbom": "node scripts/generate-sbom.mjs --out sbom.cdx.json",
     "release:smoke": "node scripts/release-smoke.mjs"
