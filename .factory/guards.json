@@ -80,6 +80,14 @@
       "testOrFixtureId": "describe:SseFramer line endings",
       "addedByPR": "F2-REFLECTOR",
       "addedAt": "2026-12-29"
+    },
+    {
+      "lessonId": "L-012",
+      "guardType": "perf-tripwire-warmup-no-absolute-latency",
+      "file": "packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts",
+      "testOrFixtureId": "it:p95 < 50 ms regression tripwire",
+      "addedByPR": "S4-P95-FLAKE",
+      "addedAt": "2026-12-30"
     }
   ]
 }

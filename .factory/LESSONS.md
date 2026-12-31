@@ -74,3 +74,9 @@
 - **Root Cause:** Applying new-endpoint filtering rules to a shared legacy code path and copying unknown wire lines instead of rebuilding strictly allowlisted protocol fields.
 - **Permanent Rule:** Whenever a spec states legacy behavior is unchanged, assert exact legacy wire-output parity in tests; always parse wire framing per spec (`\n`, `\r\n`, `\r`, split chunks) and emit only strictly allowlisted rebuilt fields.
 - **Automated Guard:** Yes (`packages/cedar-proxy/src/http-proxy.ts` `SseFramer` + `packages/cedar-proxy/test/mcp-2026-oauth.test.ts`).
+
+### L-012 · 2026-12-30 · No Absolute Wall-Clock Budgets in Unit Tests
+- **Trigger:** Main push `ee9f403`, `windows-latest` `npm test` failed `expected 10.357 to be less than 10` in `packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts` `p95` check while Ubuntu and subsequent pushes passed.
+- **Root Cause:** A unit test asserted a tight absolute latency bound (`p95 < 10 ms`) via `performance.now()` with no warm-up loop; shared CI runner scheduling/GC jitter easily crosses tight wall-clock bounds.
+- **Permanent Rule:** Unit tests must not assert tight absolute wall-clock timings; performance checks in unit tests must include a warm-up loop and use a loose regression tripwire (`>= 5x` typical latency with a `// perf-tripwire` comment), while tight budgets belong in advisory benchmark jobs.
+- **Automated Guard:** Yes (`packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts` warm-up + `// perf-tripwire` 50 ms tripwire).
