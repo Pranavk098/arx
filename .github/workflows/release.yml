@@ -60,7 +60,7 @@ jobs:
           echo "sbom=release/arx-sbom.cdx.json" >> "$GITHUB_OUTPUT"
 
       - name: Attest SLSA Build Provenance for CLI tarball and SBOM
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             ${{ steps.pack.outputs.tarball }}
