@@ -19,6 +19,9 @@
  *      code 10 creating zero tombstones
  *   7. bit-identical snapshotDigest and manifestDigest across shuffled input order
  *   8. 10k rehearsal wall-time < 2000ms and 10k/1k < 12x linear scaling
+ *   9. planted-malformed snapshot (3 records with bare-slug nativeIds -> 3 rejected records)
+ *      fails closed: complete === false with rejected in incompleteReason, default build and
+ *      reconcileSnapshots both abort with exit code 10, zero tombstones (L-023)
  * Exits 0 only when every gate passes, 1 otherwise.
  */
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +45,7 @@ const {
   TENANT,
   buildConflictingSnapshot2Raw,
   buildIncompleteSnapshot2Raw,
+  buildMalformedSnapshot2Raw,
   buildShuffledSnapshot2Raw,
   buildSnapshotRaw,
 } = await import(pathToFileURL(path.join(here, 'generate.mjs')).href);
@@ -219,6 +223,30 @@ function runRehearsalFlow(basePerSource) {
   }
   const conflictsMs = performance.now() - tConflict;
 
+  const tMalformed = performance.now();
+  const malformedRaw = buildMalformedSnapshot2Raw();
+  const malformedSnapshot = buildAssetSnapshot({
+    tenant: TENANT,
+    observedAt: malformedRaw.observedAt,
+    extractor: EXTRACTOR,
+    sources: malformedRaw.sources,
+    rawAssets: malformedRaw.rawAssets,
+    allowIncompleteSnapshot: true,
+  });
+  let malformedBuildError = null;
+  try {
+    buildAssetSnapshot({ tenant: TENANT, observedAt: malformedRaw.observedAt, extractor: EXTRACTOR, sources: malformedRaw.sources, rawAssets: malformedRaw.rawAssets });
+  } catch (err) {
+    malformedBuildError = err;
+  }
+  let malformedReconcileError = null;
+  try {
+    reconcileSnapshots({ current: malformedSnapshot, previous: snapshots[0] });
+  } catch (err) {
+    malformedReconcileError = err;
+  }
+  const malformedMs = performance.now() - tMalformed;
+
   return {
     snapshots,
     shuffledSnapshot,
@@ -230,7 +258,10 @@ function runRehearsalFlow(basePerSource) {
     conflictSnapshot,
     conflictBuildError,
     conflictReconcileError,
-    timings: { buildsMs, rehearsalMs, manifestsMs, abortsMs, conflictsMs, fullFlowMs: performance.now() - tBuild },
+    malformedSnapshot,
+    malformedBuildError,
+    malformedReconcileError,
+    timings: { buildsMs, rehearsalMs, manifestsMs, abortsMs, conflictsMs, malformedMs, fullFlowMs: performance.now() - tBuild },
   };
 }
 
@@ -298,6 +329,23 @@ function evaluateGates(full, baseline) {
     detail: `2 conflicting pairs -> ${cs.counts.rejected} rejected records; precision ${(conflictPrecision * 100).toFixed(3)}%, unresolved duplicate rate ${(conflictUnresolvedRate * 100).toFixed(4)}%; complete: ${cs.complete} with conflicting assetIds listed in incompleteReason; default build ${conflictBuildAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, reconcile ${conflictReconcileAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, tombstones ${cs.tombstones.length}`,
   });
 
+  const ms = full.malformedSnapshot;
+  const malformedBuildAborts = full.malformedBuildError instanceof InsufficientEvidenceError && full.malformedBuildError.exitCode === 10;
+  const malformedReconcileAborts = full.malformedReconcileError instanceof InsufficientEvidenceError && full.malformedReconcileError.exitCode === 10;
+  const malformedOk =
+    ms.complete === false &&
+    ms.counts.rejected === 3 &&
+    ms.counts.unresolvedDuplicates === 0 &&
+    ms.tombstones.length === 0 &&
+    (ms.incompleteReason?.includes('rejected') ?? false) &&
+    malformedBuildAborts &&
+    malformedReconcileAborts;
+  gates.push({
+    gate: 'planted-malformed snapshot fails closed (exit 10, zero tombstones)',
+    pass: malformedOk,
+    detail: `3 bare-slug nativeIds -> rejected ${ms.counts.rejected}; complete: ${ms.complete}, incompleteReason "${ms.incompleteReason}"; default build ${malformedBuildAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, reconcile ${malformedReconcileAborts ? 'aborts exit 10' : 'DID NOT ABORT'}, tombstones ${ms.tombstones.length}`,
+  });
+
   const digestOk =
     full.shuffledSnapshot.snapshotDigest === s2.snapshotDigest &&
     full.manifestShuffled.manifestDigest === full.manifest.manifestDigest &&
@@ -359,6 +407,7 @@ async function main() {
       manifestsMs: Number(full.timings.manifestsMs.toFixed(1)),
       abortsMs: Number(full.timings.abortsMs.toFixed(1)),
       conflictsMs: Number(full.timings.conflictsMs.toFixed(1)),
+      malformedMs: Number(full.timings.malformedMs.toFixed(1)),
       fullFlowMs: Number(full.timings.fullFlowMs.toFixed(1)),
     },
     snapshotDigest: full.snapshots[1].snapshotDigest,

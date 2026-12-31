@@ -109,6 +109,13 @@ export function buildAssetSnapshot(input: BuildAssetSnapshotInput): AssetSnapsho
   if (dedup.conflicts.length > 0) {
     issues.push(`conflicting duplicate records (same assetId, differing contentId) for assetId(s): ${dedup.conflicts.map((c) => c.assetId).join(', ')}`);
   }
+  // Malformed or cross-tenant records (L-023): a rejected record means assets that should be
+  // in D may be missing, so the snapshot must be incomplete or reconciliation could tombstone live assets.
+  if (dedup.rejections.length > 0) {
+    issues.push(`rejected ${dedup.rejections.length} malformed or cross-tenant discovery record(s) (first: ${dedup.rejections[0]!.reason})`);
+  } else if (dedup.counts.rejected > 0 && dedup.conflicts.length === 0) {
+    issues.push(`rejected ${dedup.counts.rejected} discovery record(s)`);
+  }
   const complete = issues.length === 0;
   if (!complete && !input.allowIncompleteSnapshot) {
     throw new InsufficientEvidenceError(issues.join('; '));
@@ -206,6 +213,11 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
     // tombstoned or silently dropped from the denominator.
     throw new InsufficientEvidenceError(`current snapshot carries ${current.counts.unresolvedDuplicates} unresolved duplicate records (same assetId with differing contentId); refusing to reconcile and creating zero tombstones`);
   }
+  if (current.counts.rejected > 0) {
+    throw new InsufficientEvidenceError(
+      `current snapshot carries ${current.counts.rejected} rejected discovery record(s); refusing to reconcile and creating zero tombstones`,
+    );
+  }
   if (current.sources.some((s) => !s.pagesComplete)) {
     throw new InsufficientEvidenceError('current snapshot has a source with pagesComplete: false');
   }
@@ -215,6 +227,11 @@ export function reconcileSnapshots(input: ReconcileSnapshotsInput): AssetSnapsho
   }
   if (previous !== null && !previous.complete) {
     throw new InsufficientEvidenceError(`previous snapshot is incomplete: ${previous.incompleteReason ?? 'unknown reason'}`);
+  }
+  if (previous !== null && (previous.counts.rejected > 0 || previous.counts.unresolvedDuplicates > 0)) {
+    throw new InsufficientEvidenceError(
+      `previous snapshot carries ${previous.counts.rejected} rejected and ${previous.counts.unresolvedDuplicates} unresolved duplicate discovery record(s); refusing to reconcile`,
+    );
   }
   if (previous !== null && previous.tenant !== current.tenant) {
     throw new InsufficientEvidenceError(`previous snapshot tenant "${previous.tenant}" does not match current tenant "${current.tenant}"`);

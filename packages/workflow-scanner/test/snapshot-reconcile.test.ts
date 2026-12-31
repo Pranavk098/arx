@@ -190,6 +190,66 @@ describe('fail-closed completeness gates', () => {
     expect(doctoredSnapshot.tombstones).toHaveLength(0);
   });
 
+  it('malformed nativeId records in S2 fail closed and never tombstone live assets (L-023 B2 repro)', () => {
+    const mk = (ids: string[]) => ids.map((id) => raw(`github:acme/${id}#deploy`, { id }, `raw-${id}`));
+    const s1 = build(DAY(0), mk(['a1', 'a2', 'a3']));
+    expect(s1.counts.active).toBe(3);
+    const malformed = [raw('bad', { id: 'a1' }, 'raw-a1'), raw('bad-two', { id: 'a2' }, 'raw-a2'), raw('bad-three', { id: 'a3' }, 'raw-a3')];
+    // default build fails closed
+    expectExit10(() => build(DAY(1), malformed));
+    const s2Incomplete = build(DAY(1), malformed, { allowIncomplete: true });
+    expect(s2Incomplete.complete).toBe(false);
+    expect(s2Incomplete.counts).toMatchObject({ active: 0, rejected: 3, unresolvedDuplicates: 0 });
+    expect(s2Incomplete.tombstones).toHaveLength(0);
+    expect(s2Incomplete.incompleteReason).toContain('rejected 3');
+    // reconciliation refuses outright, creating zero tombstones (assets are never silently deleted)
+    expectExit10(() => reconcileSnapshots({ current: s2Incomplete, previous: s1 }));
+    expect(s1.tombstones).toHaveLength(0);
+    expect(s1.counts.active).toBe(3);
+    const s3Incomplete = build(DAY(2), malformed, { allowIncomplete: true });
+    expectExit10(() => reconcileSnapshots({ current: s3Incomplete, previous: s2Incomplete }));
+  });
+
+  it('cross-tenant rejected records fail closed with zero tombstones (L-023)', () => {
+    const mk = (ids: string[]) => ids.map((id) => raw(`github:acme/${id}#deploy`, { id }, `raw-${id}`));
+    const s1 = build(DAY(0), mk(['a1', 'a2', 'a3']));
+    const foreign = mk(['a1', 'a2', 'a3']).map((r) => ({ ...r, nativeKey: { ...r.nativeKey, tenant: 'globex' } }));
+    expectExit10(() => build(DAY(1), foreign));
+    const s2Incomplete = build(DAY(1), foreign, { allowIncomplete: true });
+    expect(s2Incomplete.complete).toBe(false);
+    expect(s2Incomplete.counts).toMatchObject({ active: 0, rejected: 3, unresolvedDuplicates: 0 });
+    expect(s2Incomplete.incompleteReason).toContain('tenant_mismatch');
+    expect(s2Incomplete.tombstones).toHaveLength(0);
+    expectExit10(() => reconcileSnapshots({ current: s2Incomplete, previous: s1 }));
+    expect(s1.tombstones).toHaveLength(0);
+  });
+
+  it('refuses a hand-crafted complete:true snapshot that carries rejected records (exit 10)', () => {
+    const mk = (ids: string[]) => ids.map((id) => raw(`github:acme/${id}#deploy`, { id }, `raw-${id}`));
+    const s1 = build(DAY(0), mk(['a1', 'a2']));
+    const base = build(DAY(1), mk(['a1', 'a2']));
+    const { snapshotDigest: _stale, ...withoutDigest } = base;
+    void _stale;
+    const doctored = {
+      ...withoutDigest,
+      sources: [source(3)],
+      counts: { ...base.counts, raw: base.counts.raw + 1, rejected: base.counts.rejected + 1, unresolvedDuplicates: 0 },
+    };
+    const doctoredSnapshot = { ...doctored, snapshotDigest: scopeDigest('snapshot', doctored) } as AssetSnapshot;
+    let thrown: unknown;
+    try {
+      reconcileSnapshots({ current: doctoredSnapshot, previous: s1 });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(InsufficientEvidenceError);
+    expect((thrown as InsufficientEvidenceError).exitCode).toBe(10);
+    expect((thrown as InsufficientEvidenceError).reason).toContain('rejected discovery record');
+    expect(doctoredSnapshot.tombstones).toHaveLength(0);
+    // a rejected previous snapshot is refused too
+    expectExit10(() => reconcileSnapshots({ current: build(DAY(2), mk(['a1', 'a2'])), previous: doctoredSnapshot }));
+  });
+
   it('reconcileSnapshots refuses incomplete snapshots, creating zero tombstones', () => {    const raws = [raw('github:acme/a1#deploy', { id: 'a1' }, 'raw-a1')];
     const good = build(DAY(0), raws);
     const incomplete = build(DAY(1), raws, { allowIncomplete: true, sources: [source(1, { pagesComplete: false })] });
