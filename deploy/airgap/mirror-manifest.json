@@ -40,8 +40,8 @@
     },
     {
       "name": "@cedar-policy/cedar-wasm",
-      "version": "4.15.0",
-      "tarball": "cedar-policy-cedar-wasm-4.15.0.tgz",
+      "version": "4.16.0",
+      "tarball": "cedar-policy-cedar-wasm-4.16.0.tgz",
       "requiredBy": "@arx-sec/cedar-proxy"
     },
     {

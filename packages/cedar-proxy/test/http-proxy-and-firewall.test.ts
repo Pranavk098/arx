@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CedarPolicyProxy, cedarEngineVersion, evaluateNativeCedar } from '../src/policy.js';
 import { HashChainedAuditLog } from '../src/audit.js';
@@ -420,7 +422,11 @@ describe('startHttpMcpProxy', () => {
     expect(synth.cedarText).toContain('resource.tool == "delete_repo"');
     expect(synth.cedarText).toContain('"api.example.com"');
     expect(synth.cedarText).toMatch(/forbid\(principal, action, resource\) when \{\s+resource\.path like "\*\/\.ssh\/\*"/);
-    expect(cedarEngineVersion()).toBe('4.15.0');
+    // `./package.json` is hidden by cedar-wasm's exports map, so resolve its entry and read the adjacent manifest.
+    const cedarRequire = createRequire(import.meta.url);
+    const cedarEntry = cedarRequire.resolve('@cedar-policy/cedar-wasm/nodejs');
+    const cedarPkg = cedarRequire(path.join(path.dirname(cedarEntry), '..', 'package.json')) as { version: string };
+    expect(cedarEngineVersion()).toBe(cedarPkg.version);
 
     const evalTool = (tool: string, extra: { path?: string; host?: string } = {}) =>
       evaluateNativeCedar(synth.cedarText, {

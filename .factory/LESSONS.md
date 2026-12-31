@@ -80,3 +80,9 @@
 - **Root Cause:** A unit test asserted a tight absolute latency bound (`p95 < 10 ms`) via `performance.now()` with no warm-up loop; shared CI runner scheduling/GC jitter easily crosses tight wall-clock bounds.
 - **Permanent Rule:** Unit tests must not assert tight absolute wall-clock timings; performance checks in unit tests must include a warm-up loop and use a loose regression tripwire (`>= 5x` typical latency with a `// perf-tripwire` comment), while tight budgets belong in advisory benchmark jobs.
 - **Automated Guard:** Yes (`packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts` warm-up + `// perf-tripwire` 50 ms tripwire).
+
+### L-014 · 2026-12-30 · Never Pin Dependency Versions in Test Assertions
+- **Trigger:** Dependabot bump of `@cedar-policy/cedar-wasm` `4.15.0 -> 4.16.0` (PR #66) reddened `verify` on Ubuntu and Windows: `expect(cedarEngineVersion()).toBe('4.15.0')` at `packages/cedar-proxy/test/http-proxy-and-firewall.test.ts:423`.
+- **Root Cause:** A third-party dependency version was asserted as a hardcoded string literal, guaranteeing red CI on every minor bump; meanwhile `deploy/airgap/mirror-manifest.json` silently stayed at `4.15.0`.
+- **Permanent Rule:** Tests must never hardcode third-party dependency versions — derive the expected value from the dependency's own `package.json` via `createRequire(import.meta.url)('<dep>/package.json').version`, and update `deploy/airgap/mirror-manifest.json` in the same dependency-bump PR.
+- **Automated Guard:** Yes (`packages/cedar-proxy/test/http-proxy-and-firewall.test.ts` dynamic `package.json` assertion + `deploy/airgap/mirror-manifest.json` sync).

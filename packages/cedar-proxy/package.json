@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@arx-sec/ir": "2.2.0",
-    "@cedar-policy/cedar-wasm": "^4.15.0"
+    "@cedar-policy/cedar-wasm": "^4.16.0"
   },
   "engines": {
     "node": ">=24"
