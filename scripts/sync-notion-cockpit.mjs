@@ -117,7 +117,7 @@ function chunkRichText(text) {
 }
 
 const NOTION_CODE_LANGS = new Set([
-  'bash', 'c', 'cpp', 'css', 'diff', 'dockerfile', 'go', 'graphql', 'hcl', 'html',
+  'bash', 'c', 'c++', 'css', 'diff', 'docker', 'go', 'graphql', 'html',
   'java', 'javascript', 'json', 'kotlin', 'markdown', 'mermaid', 'plain text',
   'powershell', 'python', 'ruby', 'rust', 'shell', 'sql', 'toml', 'typescript', 'yaml',
 ]);
@@ -130,6 +130,8 @@ function mapCodeLang(raw) {
   if (norm === 'yml') return 'yaml';
   if (norm === 'md') return 'markdown';
   if (norm === 'ps1' || norm === 'pwsh') return 'powershell';
+  if (norm === 'dockerfile') return 'docker';
+  if (norm === 'cpp') return 'c++';
   return NOTION_CODE_LANGS.has(norm) ? norm : 'plain text';
 }
 
