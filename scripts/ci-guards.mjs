@@ -8,6 +8,8 @@
  *      depend on cloud SDKs or dockerode.
  *   3. ir-boundary    (I-1): packages other than `ir` consume IR only via the `@arx-sec/ir`
  *      entrypoint — no deep/relative imports into packages/ir, no redefined IR contracts.
+ *   4. dependabot-toolchain-majors (L-013): no Dependabot npm group covering toolchain deps
+ *      imported by shipped code (typescript, @types/node) may allow major updates.
  *
  * Usage: node scripts/ci-guards.mjs [--root <repoRoot>]
  */
@@ -233,12 +235,109 @@ export function checkIrBoundary(root) {
   return violations;
 }
 
+export const TOOLCHAIN_PROTECTED_DEPS = ['typescript', '@types/node'];
+
+const unquote = (s) => s.replace(/^['"]|['"]$/g, '');
+
+function flowList(value) {
+  const m = /^\[(.*)\]$/.exec(value.trim());
+  if (!m) return null;
+  return m[1].split(',').map((s) => unquote(s.trim())).filter(Boolean);
+}
+
+// Minimal indent-based parser for the dependabot.yml subset: for every npm ecosystem entry,
+// each group's name, `patterns` and `update-types` (block or flow lists). updateTypes stays
+// null when omitted — which matters, because Dependabot then defaults to allowing majors.
+export function parseDependabotGroups(text) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => ({ indent: raw.length - raw.trimStart().length, text: raw.trim() }))
+    .filter((l) => l.text !== '' && !l.text.startsWith('#'));
+  const groups = [];
+  let ecosystem = null;
+  let groupsIndent = -1;
+  let childIndent = -1;
+  let current = null;
+  let section = null;
+  for (const { indent, text } of lines) {
+    const eco = /^-\s+package-ecosystem:\s*(.+)$/.exec(text);
+    if (eco) {
+      ecosystem = unquote(eco[1]);
+      groupsIndent = childIndent = -1;
+      current = null;
+      section = null;
+      continue;
+    }
+    if (ecosystem !== 'npm') continue;
+    const key = /^(?:-\s+)?("[^"]*"|'[^']*'|[^\s:][^:]*):(?:\s+(.*))?$/.exec(text);
+    if (key) {
+      const [name, value] = [unquote(key[1]), key[2]];
+      if (name === 'groups' && value === undefined) {
+        groupsIndent = indent;
+        childIndent = -1;
+        current = null;
+        section = null;
+        continue;
+      }
+      if (groupsIndent >= 0 && indent > groupsIndent) {
+        if (childIndent < 0) childIndent = indent; // first key under groups: is a group name
+        if (indent === childIndent) {
+          current = { name, patterns: [], updateTypes: null };
+          groups.push(current);
+          section = null;
+          continue;
+        }
+        if (current && (name === 'patterns' || name === 'update-types')) {
+          section = name === 'patterns' ? 'patterns' : 'updateTypes';
+          if (value !== undefined && value.trim() !== '') {
+            const parsed = flowList(value);
+            if (parsed) current[section] = parsed;
+            section = null;
+          }
+          continue;
+        }
+        section = null; // unrelated deeper key (e.g. exclude-patterns)
+        continue;
+      }
+    }
+    if (section && current) {
+      const item = /^-\s+(.+)$/.exec(text);
+      if (item) {
+        if (current[section] === null) current[section] = [];
+        current[section].push(unquote(item[1]));
+      }
+      continue;
+    }
+    if (groupsIndent >= 0 && indent <= groupsIndent) {
+      groupsIndent = childIndent = -1;
+      current = null;
+      section = null;
+    }
+  }
+  return groups;
+}
+
+// L-013: toolchain deps whose API is imported by shipped code must never get automated
+// major updates. update-types omitted also fails (Dependabot defaults to allowing majors).
+export function checkDependabotToolchainMajors(root) {
+  const file = path.join(root, '.github', 'dependabot.yml');
+  if (!existsSync(file)) return [];
+  const text = readFileSync(file, 'utf8');
+  const coveredBy = (group) => group.patterns.filter((p) => p === '*' || TOOLCHAIN_PROTECTED_DEPS.includes(p));
+  return parseDependabotGroups(text)
+    .map((group) => ({ group, covered: coveredBy(group) }))
+    .filter(({ group, covered }) => covered.length > 0 && (group.updateTypes === null || group.updateTypes.includes('major')))
+    .map(({ group, covered }) =>
+      `.github/dependabot.yml: npm group "${group.name}" covers ${covered.map((p) => `"${p}"`).join(', ')} and allows major updates — pin update-types: ["minor", "patch"]`);
+}
+
 export function runGuards(root) {
   return {
     'legal-wording': checkLegalWording(root),
     'package-inventory': checkPackageInventory(root),
     'cloud-sdk-leak': checkCloudSdkLeak(root),
     'ir-boundary': checkIrBoundary(root),
+    'dependabot-toolchain-majors': checkDependabotToolchainMajors(root),
   };
 }
 

@@ -19,6 +19,9 @@ updates:
           - "tsx"
           - "vitest"
           - "@types/node"
+        update-types:
+          - "minor"
+          - "patch"
       runtime-minor-patch:
         patterns:
           - "*"
