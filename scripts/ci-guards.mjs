@@ -8,6 +8,8 @@
  *      depend on cloud SDKs or dockerode.
  *   3. ir-boundary    (I-1): packages other than `ir` consume IR only via the `@arx-sec/ir`
  *      entrypoint — no deep/relative imports into packages/ir, no redefined IR contracts.
+ *   4. dependabot-toolchain-majors (L-013): no Dependabot npm group covering toolchain deps
+ *      imported by shipped code (typescript, @types/node) may allow major updates.
  *
  * Usage: node scripts/ci-guards.mjs [--root <repoRoot>]
  */
@@ -233,12 +235,154 @@ export function checkIrBoundary(root) {
   return violations;
 }
 
+export const TOOLCHAIN_PROTECTED_DEPS = ['typescript', '@types/node'];
+
+const unquote = (s) => s.replace(/^['"]|['"]$/g, '');
+
+function flowList(value) {
+  const m = /^\[(.*)\]$/.exec(value.trim());
+  if (!m) return null;
+  return m[1].split(',').map((s) => unquote(s.trim())).filter(Boolean);
+}
+
+// Minimal indent-based parser for the dependabot.yml subset: for every npm ecosystem entry,
+// each group's name, `patterns` and `update-types`, plus each `ignore` entry's
+// `dependency-name` and `update-types` (block or flow lists). List values stay null when
+// omitted — which matters, because Dependabot then defaults to allowing majors (groups) or
+// ignoring all updates (ignore entries).
+export function parseDependabotConfig(text) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => ({ indent: raw.length - raw.trimStart().length, text: raw.trim() }))
+    .filter((l) => l.text !== '' && !l.text.startsWith('#'));
+  const config = { groups: [], ignores: [], npmEntry: false };
+  let ecosystem = null;
+  let blockKind = null; // 'groups' | 'ignore'
+  let blockIndent = -1;
+  let childIndent = -1;
+  let current = null;
+  let section = null;
+  const resetBlock = () => {
+    blockKind = null;
+    blockIndent = childIndent = -1;
+    current = null;
+    section = null;
+  };
+  const startList = (key, value) => {
+    section = key;
+    if (value !== undefined && value.trim() !== '') {
+      const parsed = flowList(value);
+      if (parsed) current[section] = parsed;
+      section = null;
+    }
+  };
+  for (const { indent, text } of lines) {
+    const eco = /^-\s+package-ecosystem:\s*(.+)$/.exec(text);
+    if (eco) {
+      config.npmEntry = config.npmEntry || unquote(eco[1]) === 'npm';
+      ecosystem = unquote(eco[1]);
+      resetBlock();
+      continue;
+    }
+    if (ecosystem !== 'npm') continue;
+    if (blockIndent >= 0 && indent <= blockIndent) resetBlock();
+    const item = /^-\s+(.+)$/.exec(text);
+    const bare = item ? item[1] : text;
+    const key = /^(("[^"]*"|'[^']*'|[^:\s][^:]*)):(?:\s+(.*))?$/.exec(bare);
+    if (key && !blockKind && key[3] === undefined && (key[1] === 'groups' || key[1] === 'ignore')) {
+      blockKind = key[1];
+      blockIndent = indent;
+      current = null;
+      section = null;
+      continue;
+    }
+    if (!blockKind) continue;
+    if (key && indent > blockIndent) {
+      if (childIndent < 0) childIndent = indent;
+      if (indent === childIndent) {
+        if (blockKind === 'groups') {
+          current = { name: unquote(key[1]), patterns: [], updateTypes: null };
+          config.groups.push(current);
+          section = null;
+        } else if (item && key[1] === 'dependency-name') {
+          current = { name: unquote(key[3] ?? ''), updateTypes: null };
+          config.ignores.push(current);
+          section = null;
+        } else if (item) {
+          current = { name: unquote(key[1]), updateTypes: null };
+          config.ignores.push(current);
+          section = null;
+        } else {
+          section = null; // non-item key at entry level — not a valid ignore entry
+        }
+        continue;
+      }
+      const name = unquote(key[1]);
+      if (!current) {
+        section = null;
+      } else if (blockKind === 'groups' && name === 'patterns') {
+        startList('patterns', key[3]);
+      } else if (name === 'update-types') {
+        startList('updateTypes', key[3]);
+      } else if (blockKind === 'ignore' && name === 'dependency-name') {
+        current.name = unquote(key[3] ?? '');
+        section = null;
+      } else {
+        section = null; // unrelated deeper key (e.g. exclude-patterns)
+      }
+      continue;
+    }
+    if (item && !key) {
+      // Plain scalar list item: a list value when a section is open, otherwise a
+      // bare-name ignore entry ("- some-dep" ignores all updates for that dep).
+      if (section && current) {
+        if (current[section] === null) current[section] = [];
+        current[section].push(unquote(bare));
+      } else if (blockKind === 'ignore' && !section) {
+        current = { name: unquote(bare), updateTypes: null };
+        config.ignores.push(current);
+      }
+      continue;
+    }
+  }
+  return config;
+}
+
+// L-013: toolchain deps whose API is imported by shipped code must never get automated
+// major updates. groups.*.update-types alone does NOT stop individual major PRs, so the
+// npm ignore: block must also ignore version-update:semver-major for every protected dep.
+export function checkDependabotToolchainMajors(root) {
+  const file = path.join(root, '.github', 'dependabot.yml');
+  if (!existsSync(file)) return [];
+  const config = parseDependabotConfig(readFileSync(file, 'utf8'));
+  const violations = [];
+  for (const group of config.groups) {
+    const covered = group.patterns.filter((p) => p === '*' || TOOLCHAIN_PROTECTED_DEPS.includes(p));
+    if (covered.length > 0 && (group.updateTypes === null || group.updateTypes.includes('major'))) {
+      violations.push(`.github/dependabot.yml: npm group "${group.name}" covers ${covered.map((p) => `"${p}"`).join(', ')} and allows major updates — pin update-types: ["minor", "patch"]`);
+    }
+  }
+  if (config.npmEntry) {
+    for (const dep of TOOLCHAIN_PROTECTED_DEPS) {
+      const matching = config.ignores.filter((e) => e.name === dep || e.name === '*');
+      const blocksMajor = matching.some((e) => e.updateTypes === null || e.updateTypes.includes('version-update:semver-major'));
+      if (matching.length === 0) {
+        violations.push(`.github/dependabot.yml: npm ignore block is missing "${dep}" — add dependency-name "${dep}" with update-types ["version-update:semver-major"] (groups.update-types alone does not stop individual major PRs)`);
+      } else if (!blocksMajor) {
+        violations.push(`.github/dependabot.yml: npm ignore entry for "${dep}" lacks "version-update:semver-major" — majors still open individual PRs`);
+      }
+    }
+  }
+  return violations;
+}
+
 export function runGuards(root) {
   return {
     'legal-wording': checkLegalWording(root),
     'package-inventory': checkPackageInventory(root),
     'cloud-sdk-leak': checkCloudSdkLeak(root),
     'ir-boundary': checkIrBoundary(root),
+    'dependabot-toolchain-majors': checkDependabotToolchainMajors(root),
   };
 }
 

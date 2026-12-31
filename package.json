@@ -27,7 +27,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "ci:guards": "node scripts/ci-guards.mjs",
+    "ci:guards": "node scripts/ci-guards.mjs && node scripts/ci-guards.test.mjs",
     "schemas:export": "npm run schemas:export --workspace @arx-sec/ir",
     "benchmark:offline": "node benchmarks/validate-suites.mjs && node benchmarks/run-benchmark.mjs --mode offline",
     "benchmark:remediation": "node benchmarks/remediation/run-remediation-bench.mjs --mode replay",

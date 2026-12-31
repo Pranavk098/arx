@@ -82,11 +82,27 @@
       "addedAt": "2026-12-29"
     },
     {
+      "lessonId": "L-011",
+      "guardType": "deploy-version-drift-check",
+      "file": "deploy/validate-deploy.mjs",
+      "testOrFixtureId": "deploy:verify:version-derived-from-root-package-json",
+      "addedByPR": "3f4cc17",
+      "addedAt": "2026-12-29"
+    },
+    {
       "lessonId": "L-012",
       "guardType": "perf-tripwire-warmup-no-absolute-latency",
       "file": "packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts",
       "testOrFixtureId": "it:p95 < 50 ms regression tripwire",
       "addedByPR": "S4-P95-FLAKE",
+      "addedAt": "2026-12-30"
+    },
+    {
+      "lessonId": "L-013",
+      "guardType": "ci-invariant-guard",
+      "file": "scripts/ci-guards.mjs",
+      "testOrFixtureId": "dependabot-toolchain-majors",
+      "addedByPR": "factory/pr65-dependabot-guard",
       "addedAt": "2026-12-30"
     }
   ]

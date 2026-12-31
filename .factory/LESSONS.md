@@ -75,8 +75,20 @@
 - **Permanent Rule:** Whenever a spec states legacy behavior is unchanged, assert exact legacy wire-output parity in tests; always parse wire framing per spec (`\n`, `\r\n`, `\r`, split chunks) and emit only strictly allowlisted rebuilt fields.
 - **Automated Guard:** Yes (`packages/cedar-proxy/src/http-proxy.ts` `SseFramer` + `packages/cedar-proxy/test/mcp-2026-oauth.test.ts`).
 
+### L-011 · 2026-12-29 · Release Versioning / Deploy Artifact Drift
+- **Trigger:** `release(v2.1.0)` push (`b824701`) reddened `deploy-acceptance` (`validate-deploy` FAIL `mirror-manifest.json: tarballs match packages/*/package.json`) while deploy artifacts stayed at `2.0.0`.
+- **Root Cause:** Release bump updated only `package.json` files while `deploy/airgap/mirror-manifest.json`, `deploy/helm/arx/Chart.yaml`, and hardcoded `'2.0.0'` literals in `deploy/validate-deploy.mjs` drifted.
+- **Permanent Rule:** Every version bump must propagate atomically to `deploy/airgap/mirror-manifest.json` and `deploy/helm/arx/Chart.yaml`, and validators must derive expected versions from root `package.json` instead of hardcoding version literals.
+- **Automated Guard:** Yes (`deploy/validate-deploy.mjs` derives expected version dynamically from root `package.json`, fixed in `3f4cc17`).
+
 ### L-012 · 2026-12-30 · No Absolute Wall-Clock Budgets in Unit Tests
 - **Trigger:** Main push `ee9f403`, `windows-latest` `npm test` failed `expected 10.357 to be less than 10` in `packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts` `p95` check while Ubuntu and subsequent pushes passed.
 - **Root Cause:** A unit test asserted a tight absolute latency bound (`p95 < 10 ms`) via `performance.now()` with no warm-up loop; shared CI runner scheduling/GC jitter easily crosses tight wall-clock bounds.
 - **Permanent Rule:** Unit tests must not assert tight absolute wall-clock timings; performance checks in unit tests must include a warm-up loop and use a loose regression tripwire (`>= 5x` typical latency with a `// perf-tripwire` comment), while tight budgets belong in advisory benchmark jobs.
 - **Automated Guard:** Yes (`packages/cedar-proxy/test/arg-guard-otel-mtls.test.ts` warm-up + `// perf-tripwire` 50 ms tripwire).
+
+### L-013 · 2026-12-30 · Toolchain Deps With API Surface Are Product Dependencies
+- **Trigger:** Dependabot weekly `dev-tooling` PR #65 bundled majors `typescript ~5.7.3 -> ~7.1.2` and `@types/node ^24 -> ^26`, failing `npm run build` across Ubuntu, Windows, and `postgres-live` (run `52669733143`).
+- **Root Cause:** `.github/dependabot.yml` `dev-tooling` lacked `update-types`, yet ARX imports the TypeScript compiler API in shipped code (`packages/workflow-scanner/src/graph/ts-ast.ts`, `packages/verifier-kernel/src/ast-diff-guard.ts`) and TS 7 removes the JS compiler API; `@types/node` 26 broke `packages/enterprise-sinks`.
+- **Permanent Rule:** Dependencies whose API is imported by shipped code (`typescript`, `@types/node`) must never receive automated major updates. Note that `groups.<name>.update-types: ["minor", "patch"]` only filters the grouped PR — ungrouped matching deps still get individual major PRs (PRs #67-#71) — so every Dependabot npm entry must ALSO carry `ignore:` rules with `version-update:semver-major` for each protected dep; major toolchain upgrades require a tracked Founder-gated migration.
+- **Automated Guard:** Yes (`scripts/ci-guards.mjs` + `scripts/ci-guards.test.mjs` — `dependabot-toolchain-majors` guard enforces BOTH the group `update-types` filter AND the npm `ignore:` `version-update:semver-major` rules).
