@@ -88,6 +88,14 @@
       "testOrFixtureId": "it:p95 < 50 ms regression tripwire",
       "addedByPR": "S4-P95-FLAKE",
       "addedAt": "2026-12-30"
+    },
+    {
+      "lessonId": "L-014",
+      "guardType": "dependency-version-not-hardcoded",
+      "file": "packages/cedar-proxy/test/http-proxy-and-firewall.test.ts",
+      "testOrFixtureId": "dynamic-package-json-assertion+mirror-manifest-sync",
+      "addedByPR": "#66",
+      "addedAt": "2026-12-30"
     }
   ]
 }
