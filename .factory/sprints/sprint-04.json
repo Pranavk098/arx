@@ -95,8 +95,8 @@
     {
       "id": "W3-CLI-GATE",
       "track": "4E",
-      "github": null,
-      "status": "IN_PROGRESS",
+      "github": 77,
+      "status": "DONE",
       "wave": 3,
       "dependsOn": ["S4-APPLICABILITY", "S4-DISCOVERY", "S4-CORPUS"],
       "model": "opencode-go/glm-5.3-flash",

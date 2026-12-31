@@ -5,19 +5,28 @@
 
 ---
 
-## Active Sprint: Sprint 4 (`v2.2.0`) — Dynamic Client Scope, 3-Valued Applicability Calculus & Full-Snapshot Discovery
-**Approved:** 2026-12-29 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-04.json` · compiled spec `.factory/specs/S4-SCOPE.md` · Wave 1 solo IR freeze → Wave 2 3-way parallel Flash → Wave 3 CLI & CI gate)
+## Active / Proposed Backlog (Awaiting Founder Sprint 5 Selection)
 
 | ID | GitHub | Track | Status | Wave | Recommended Model (L-007 Flash) | Allowed Write Scope | Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `S4-IR-ADR` | PR `#72` | 4A | **DONE** | W1 | `opencode-go/deepseek-v4.1-flash` | `docs/adr/{0007-*,README.md}`, `packages/ir/**`, `scripts/ci-guards.mjs` | Solo contract-freeze ADR (`ADR-0007`) + 4 additive IR contracts (`AssetSnapshot`, `ScopeDecision`, `PopulationManifest`, `ObservationRecord`) + `scopeDigest` + schemas (tagged `contract-freeze-v2.2.0`) |
-| `S4-APPLICABILITY` | PR `#75` | 4B | **DONE** | W2 | `opencode-go/qwen3.8-flash` | `package-lock.json`, `packages/control-registry/{package.json,src/applicability/**,src/index.ts,test/{applicability-evaluator,waiver-signing,compliance-profile}.test.ts}` | Kleene 3-valued applicability evaluator, Ed25519 waiver/exclusion signing & `arx.compliance.yaml` parser/validator/renderer |
-| `S4-DISCOVERY` | PR `#76` | 4C | **DONE** | W2 | `opencode-go/glm-5.3-flash` | `packages/workflow-scanner/{src/snapshot/**,src/index.ts,test/snapshot-*.test.ts}`, `benchmarks/discovery-10k/**` | Full-snapshot discovery, dual native/content identity, 2-snapshot tombstone reconciliation, canonical `PopulationManifest` & 10k-asset rehearsal |
-| `S4-CORPUS` | PR `#74` | 4D | **DONE** | W2 | `opencode-go/deepseek-v4.1-flash` | `benchmarks/applicability-corpus/**` | Deterministic 2,000-case applicability corpus (`100%` explained, `>=99%` `UNKNOWN` detection, `0` unsigned exclusions, bit-identical replay) |
-| `W3-CLI-GATE` | — | 4E | **IN_PROGRESS** | W3 | `opencode-go/glm-5.3-flash` | `packages/cli/**`, `package.json`, `.github/workflows/ci.yml`, `docs/guides/COMPLIANCE-SCOPE.md` | Solo CLI & CI integration: `arx init --compliance`, `arx scope`, `arx snapshot`, npm scripts & CI gates |
 | `E6-03-LIVE` | `#3` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `benchmarks/compile-eval/results/**`, `docs/research/COMPILE-HELD-OUT-EVAL.md` | Execute `--mode live` multi-trial runs for `arx compile` held-out harness & close `#3` |
 | `E6-04-LIVE` | `#4` | 3C-live | **PROPOSED** | — | `opencode-go/deepseek-v4.1-flash` + Claude | `spike/gate3/results/**`, `docs/research/DESTRUCTIVE-AGENCY-NON-DEPLOY-EVAL.md` | Execute `--mode live` multi-trial runs for Case 9 non-deploy destructive-agency harness & close `#4` |
 | `E6-05-PILOTS` | `#5` | 3D-live | **PROPOSED** | — | Founder + `herald` | `docs/enterprise/**` | Run 3 external design-partner pilots + blind external red-team & close `#5` (**Market Gate #1**) |
+
+---
+
+## Completed / Archived — Sprint 4 (`v2.2.0` Ready · 6/6 DONE — Dynamic Client Scope, 3-Valued Applicability & Full-Snapshot Discovery)
+**Approved:** 2026-12-29 · **Completed:** 2026-12-30 (`docs/sprints/ARX-FRONTIER-MASTER-PLAN.md` §4 · `.factory/sprints/sprint-04.json` · `.factory/specs/S4-SCOPE.md` · tagged `contract-freeze-v2.2.0`)
+
+| ID | GitHub | PR | Merged | Model (L-007 Flash) | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `S4-IR-ADR` | — | `#72` | 2026-12-30 | `opencode-go/deepseek-v4.1-flash` | Wave 1 solo IR freeze (`ADR-0007`, 4 additive IR contracts `AssetSnapshot`/`ScopeDecision`/`PopulationManifest`/`ObservationRecord`, `scopeDigest`, schemas, `IR_CONTRACT_NAMES`, tagged `contract-freeze-v2.2.0`). |
+| `README-REFRESH` | — | `#73` | 2026-12-30 | `opencode-go/qwen3.8-flash` | Professional `README.md` overhaul verified against `arx 2.1.0` CLI flags & `dx-phase2.test.ts`. |
+| `S4-CORPUS` | — | `#74` | 2026-12-30 | `opencode-go/deepseek-v4.1-flash` | Deterministic 2,000-case applicability corpus & gate runner (`2,000/2,000` explained/matched, `1,120/1,120` `UNKNOWN`, `0` unsigned exclusions, bit-identical replay). |
+| `S4-APPLICABILITY` | — | `#75` | 2026-12-30 | `opencode-go/qwen3.8-flash` | Kleene 3-valued applicability evaluator, pure `node:crypto` Ed25519 waivers/exclusions/confirmations & strict `arx.compliance.yaml` parser/renderer in `@arx-sec/control-registry`. |
+| `S4-DISCOVERY` | — | `#76` | 2026-12-30 | `opencode-go/glm-5.3-flash` | Full-snapshot discovery, dual `aid1_`/`cid1_` identity, 2-snapshot tombstones, resurrections, non-heuristic rename candidates, canonical `PopulationManifest` & 10k rehearsal. |
+| `S4-B2-REJECTED-GUARD` | — | `#78` | 2026-12-30 | `opencode-go/deepseek-v4.1-flash` | Fail-closed `counts.rejected > 0` guard in `buildAssetSnapshot` & `reconcileSnapshots` + 9th planted-malformed gate in 10k rehearsal (`L-023`). |
+| `W3-CLI-GATE` | — | `#77` | 2026-12-30 | `opencode-go/glm-5.3-flash` | `arx init --compliance`, `arx scope` (`validate`/`evaluate`), `arx snapshot` (`build`/`reconcile`), `scope:corpus` & `scope:discovery` npm scripts/CI gates & `docs/guides/COMPLIANCE-SCOPE.md`. |
 
 ---
 
