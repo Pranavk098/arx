@@ -75,8 +75,6 @@
 - **Permanent Rule:** Whenever a spec states legacy behavior is unchanged, assert exact legacy wire-output parity in tests; always parse wire framing per spec (`\n`, `\r\n`, `\r`, split chunks) and emit only strictly allowlisted rebuilt fields.
 - **Automated Guard:** Yes (`packages/cedar-proxy/src/http-proxy.ts` `SseFramer` + `packages/cedar-proxy/test/mcp-2026-oauth.test.ts`).
 
-<<<<<<< HEAD
-=======
 ### L-011 · 2026-12-29 · Release Versioning / Deploy Artifact Drift
 - **Trigger:** `release(v2.1.0)` push (`b824701`) reddened `deploy-acceptance` (`validate-deploy` FAIL `mirror-manifest.json: tarballs match packages/*/package.json`) while deploy artifacts stayed at `2.0.0`.
 - **Root Cause:** Release bump updated only `package.json` files while `deploy/airgap/mirror-manifest.json`, `deploy/helm/arx/Chart.yaml`, and hardcoded `'2.0.0'` literals in `deploy/validate-deploy.mjs` drifted.
@@ -92,6 +90,5 @@
 ### L-013 · 2026-12-30 · Toolchain Deps With API Surface Are Product Dependencies
 - **Trigger:** Dependabot weekly `dev-tooling` PR #65 bundled majors `typescript ~5.7.3 -> ~7.1.2` and `@types/node ^24 -> ^26`, failing `npm run build` across Ubuntu, Windows, and `postgres-live` (run `52669733143`).
 - **Root Cause:** `.github/dependabot.yml` `dev-tooling` lacked `update-types`, yet ARX imports the TypeScript compiler API in shipped code (`packages/workflow-scanner/src/graph/ts-ast.ts`, `packages/verifier-kernel/src/ast-diff-guard.ts`) and TS 7 removes the JS compiler API; `@types/node` 26 broke `packages/enterprise-sinks`.
-- **Permanent Rule:** Dependencies whose API is imported by shipped code (`typescript`, `@types/node`) must never receive automated major updates; every Dependabot npm group covering them must pin `update-types: ["minor", "patch"]`, and major toolchain upgrades require a tracked Founder-gated migration.
-- **Automated Guard:** Yes (`scripts/ci-guards.mjs` + `scripts/ci-guards.test.mjs` — `dependabot-toolchain-majors` guard).
->>>>>>> 5c149a7 (guard(deps): restrict Dependabot dev-tooling majors + dependabot-toolchain-majors ci guard (L-011, L-013))
+- **Permanent Rule:** Dependencies whose API is imported by shipped code (`typescript`, `@types/node`) must never receive automated major updates. Note that `groups.<name>.update-types: ["minor", "patch"]` only filters the grouped PR — ungrouped matching deps still get individual major PRs (PRs #67-#71) — so every Dependabot npm entry must ALSO carry `ignore:` rules with `version-update:semver-major` for each protected dep; major toolchain upgrades require a tracked Founder-gated migration.
+- **Automated Guard:** Yes (`scripts/ci-guards.mjs` + `scripts/ci-guards.test.mjs` — `dependabot-toolchain-majors` guard enforces BOTH the group `update-types` filter AND the npm `ignore:` `version-update:semver-major` rules).
