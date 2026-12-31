@@ -260,7 +260,7 @@ describe('evaluatePreToolUseHook with the shell AST', () => {
     expect(evaluatePreToolUseHook({ tool_name: 'Read', tool_input: { file_path: 'x' } }, { cedarPolicyText: policy }).hookSpecificOutput.permissionDecision).toBe('allow');
   });
 
-  it('stays fast with the parser in the loop (p95 < 10 ms)', () => {
+  it('stays fast with the parser in the loop (p95 < 50 ms regression tripwire)', () => {
     const cmd = `cd /repo && FOO=bar npm run build 2>&1 | tee build.log; bash -c "echo $(git rev-parse HEAD)" <<'EOF'\nhi\nEOF\n`;
     for (let i = 0; i < 50; i++) bash(cmd);
     const samples: number[] = [];
@@ -270,7 +270,8 @@ describe('evaluatePreToolUseHook with the shell AST', () => {
       samples.push(performance.now() - t);
     }
     samples.sort((a, b) => a - b);
-    expect(samples[Math.ceil(0.95 * samples.length) - 1]!).toBeLessThan(10);
+    // perf-tripwire: typical p95 is ~1 ms; 50 ms catches catastrophic regressions without shared-runner jitter (L-012).
+    expect(samples[Math.ceil(0.95 * samples.length) - 1]!).toBeLessThan(50);
   });
 });
 
