@@ -88,6 +88,24 @@ function sha256(text) {
   return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+/**
+ * Extracts a canonical hyphenated Notion UUID (8-4-4-4-12) from a raw UUID,
+ * 32-char hex ID, slug-prefixed ID, or full Notion page URL (incl. ?source=copy_link).
+ */
+export function normalizeNotionPageId(raw) {
+  const cleaned = String(raw ?? '').trim().split(/[?#]/)[0].trim();
+  const uuidMatch = cleaned.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/)?$/i);
+  if (uuidMatch) return uuidMatch[1].toLowerCase();
+  const hexMatch = cleaned.match(/([0-9a-f]{32})(?:\/)?$/i);
+  if (hexMatch) {
+    const h = hexMatch[1].toLowerCase();
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+  throw new Error(
+    'NOTION_ROOT_PAGE_ID must contain a 32-hex Notion page ID (bare ID, hyphenated UUID, or full Notion page URL)',
+  );
+}
+
 function chunkRichText(text) {
   const clean = text.replace(/\r\n/g, '\n');
   if (clean.length === 0) return [{ type: 'text', text: { content: ' ' } }];
@@ -278,7 +296,7 @@ export function markdownToNotionBlocks(markdown, sourcePath, digest) {
   return blocks;
 }
 
-async function notionFetch(token, endpoint, method = 'GET', body = null) {
+async function notionFetch(token, endpoint, method = 'GET', body = null, attempt = 0) {
   const res = await fetch(`https://api.notion.com/v1${endpoint}`, {
     method,
     headers: {
@@ -289,6 +307,12 @@ async function notionFetch(token, endpoint, method = 'GET', body = null) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
+  if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+    const retrySec = Number(res.headers.get('retry-after') || '0');
+    const waitMs = Math.max(retrySec * 1000, 500 * (attempt + 1));
+    await new Promise((r) => setTimeout(r, waitMs));
+    return notionFetch(token, endpoint, method, body, attempt + 1);
+  }
   if (!res.ok) {
     throw new Error(`Notion API ${method} ${endpoint} failed (${res.status}): ${text.slice(0, 300)}`);
   }
@@ -390,12 +414,13 @@ async function main() {
     return;
   }
 
-  const token = process.env.NOTION_TOKEN;
-  const rootPageId = process.env.NOTION_ROOT_PAGE_ID;
-  if (!token || !rootPageId) {
+  const token = process.env.NOTION_TOKEN?.trim();
+  const rawRootPageId = process.env.NOTION_ROOT_PAGE_ID?.trim();
+  if (!token || !rawRootPageId) {
     console.error('error: set NOTION_TOKEN and NOTION_ROOT_PAGE_ID (or pass --dry-run / --export-dir <dir>)');
     process.exit(1);
   }
+  const rootPageId = normalizeNotionPageId(rawRootPageId);
 
   let updated = 0;
   let unchanged = 0;
